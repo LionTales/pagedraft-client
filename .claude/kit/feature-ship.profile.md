@@ -23,3 +23,9 @@ This repo is the PageDraft client side. Its contract partner is `../Pagedraft.Ap
 
 - Before the PR, re-check the page-convention items the diff touches: he/en i18n parity, `[dir]` and an RTL or narrow-viewport pass, timezone-aware dates, no em-dash in user-facing text.
 - After the PR is green, run `review-retro` as the kit's feature-ship closes the cycle; one-off lessons go to memory, durable ones to the kit.
+
+## CR bots
+
+| Bot | Login | Completion signal |
+|---|---|---|
+| CodeRabbit | `coderabbitai[bot]` | check run `CodeRabbit` on the head SHA, `.output.title` `Finished` (`Review in progress` while running); quote its review's first line, or "no review comments" |
