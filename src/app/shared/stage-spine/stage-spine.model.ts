@@ -2,16 +2,14 @@ import { BookReviewStatusDto } from '../../core/models/book-review';
 import { BookSummaryStatusDto } from '../../core/models/book-summary';
 
 /**
- * Wave 3 / w2 - the RECONCILED five-stage model, and the pure derivation from real signals to stage
- * state. This file holds no DOM and no services so the derivation can be asserted directly, seeded
- * signal by seeded signal, without a TestBed.
+ * The five-stage model, and the pure derivation from real signals to stage state. This file holds no DOM
+ * and no services so the derivation can be asserted directly, seeded signal by seeded signal, without a
+ * TestBed.
  *
  * THE ONE RULE THIS FILE EXISTS TO ENFORCE: nothing is presented as done unless the app computed it.
- * The component it replaced (FunnelStepperComponent) hardcoded `Structure` to `done` and shipped a
- * permanently grey `Polish` step that no endpoint could ever back. Both are gone. Every state below is
- * a function of a payload field, and where the app genuinely cannot know something it says so
- * (`unknown`) or declines to make a book-level claim at all (stage 4, see {@link StageStatus.perChapter})
- * rather than inventing a token.
+ * Every state below is a function of a payload field, and where the app genuinely cannot know something
+ * it says so (`unknown`) or declines to make a book-level claim at all (stage 4, see
+ * {@link StageStatus.perChapter}) rather than inventing a token.
  *
  * Canonical order: Import -> Book briefs -> Developmental review -> Chapter editing passes -> Export.
  * The field-by-field contract is PAGEDRAFT_DESIGN.md section "Stage spine signals (Wave 3)".
@@ -34,19 +32,15 @@ export const SPINE_STAGE_ORDER: readonly SpineStageId[] = [
  *
  *  - `blocked`      something NAMED is missing; the row must say what, and offer the fix when there is one
  *                   to offer. What is missing is usually an earlier stage ({@link StageStatus.blockedBy});
- *                   it can also be content that no stage produces ({@link BlockedNeed}), and naming the
- *                   nearest stage in that case is what final-r03 removed.
+ *                   it can also be content that no stage produces ({@link BlockedNeed}).
  *  - `not-started`  nothing built yet. The inviting state, where a first-run user lives.
  *  - `running`      a build is in flight.
  *  - `behind`       built, but what it was built from has moved. NOT an error, and it has a magnitude
  *                   and a reason (see {@link BehindReason}).
  *  - `ready`        built and current.
- *  - `unavailable`  no surface exists for this stage yet. Honest greying, WITH the reason. NIT 54: since
- *                   w4 shipped the export screen ({@link EXPORT_SURFACE_AVAILABLE} is `true`), no stage
- *                   in a shipped build can currently reach this state - it stays in the vocabulary as the
- *                   deliberate build-fact seam {@link EXPORT_SURFACE_AVAILABLE} documents, so one of the
- *                   six states here is presently unreachable rather than dead: a future stage without a
- *                   screen yet, or a build flag flipped back, would use it again.
+ *  - `unavailable`  no surface exists for this stage in this build. Unreachable while
+ *                   {@link EXPORT_SURFACE_AVAILABLE} is `true`; kept as the build-fact seam that constant
+ *                   documents, for a stage without a screen or the flag flipped back.
  */
 export type StageState = 'blocked' | 'not-started' | 'running' | 'behind' | 'ready' | 'unavailable';
 
@@ -59,7 +53,7 @@ export type StageState = 'blocked' | 'not-started' | 'running' | 'behind' | 'rea
  *                            per-chapter work behind it.
  *  - `briefs-rebuilt`        review: `staleVsBriefs` - the briefs moved under the review.
  *  - `configuration-changed` either: `builtWithDifferentModel`. Deliberately NOT named as a model or a
- *                            provider on any user-facing surface (brief section 5.6).
+ *                            provider on any user-facing surface.
  */
 export type BehindReason =
   | 'chapters-changed'
@@ -68,43 +62,34 @@ export type BehindReason =
   | 'configuration-changed';
 
 /**
- * WHAT A BLOCKED ROW IS WAITING FOR WHEN THE ANSWER IS NOT AN EARLIER STAGE (final-r03).
- *
- * `blocked` has always carried a two-part contract: name what is missing, and offer the way to fix it. Until
- * the closing render gate there was exactly one KIND of missing thing - an earlier stage - so `blockedBy`
- * (a {@link SpineStageId}) was the whole of the first half. The gate found the case that does not fit: a book
- * with eight imported chapters and `exportableChapterCount: 0` rendered stage 1 `ready` and stage 5
- * `blocked` / "Needs first: Import" in ONE viewport, with an action button offering to upload a manuscript
- * over the manuscript that was already there. The named prerequisite was not missing; it was DONE.
- *
- * So the missing thing gets its own vocabulary rather than borrowing the nearest stage name:
+ * WHAT A BLOCKED ROW IS WAITING FOR WHEN THE ANSWER IS NOT AN EARLIER STAGE. `blocked` names what is
+ * missing and offers the fix; naming a stage the author has already finished breaks that as surely as
+ * naming nothing, so the missing thing gets its own vocabulary rather than borrowing the nearest stage name:
  *
  *  - `exportable-content`  chapters exist and not one of them holds anything the exporter can put in a file.
  *                          The blocker is content, not a step, and no stage in the spine produces it: it is
  *                          made by writing in a chapter, which is stage 4's row and not a whole-book build.
  *
- * EXACTLY ONE of {@link StageStatus.blockedBy} and {@link StageStatus.blockedNeed} is set on a blocked row.
- * That is what keeps the contract's first half intact: the row still always names something, and now it names
- * the true thing.
+ * EXACTLY ONE of {@link StageStatus.blockedBy} and {@link StageStatus.blockedNeed} is set on a blocked row,
+ * so the row always names something.
  */
 export type BlockedNeed = 'exportable-content';
 
-/** The next action a stage row can offer. `open-export` is inert until w4 builds the screen. */
+/** The next action a stage row can offer. */
 export type StageActionId =
   | 'open-import'
   | 'build-briefs'
   | 'build-review'
   | 'open-findings'
   | 'open-export'
-  // c6: stage 4's way into the whole-book proofread row. It scrolls to the row, it starts nothing, and it
+  // Stage 4's way into the whole-book proofread row. It scrolls to the row, it starts nothing, and it
   // claims nothing about the stage: stage 4 stays a per-chapter picture with no book-level state.
   | 'open-book-proofread';
 
 /**
- * One chapter, as stage 4 sees it. Stage 4 is a PER-CHAPTER picture by decision (Q2-A): there is no
- * book-level rollup of chapter-pass state and one was deliberately not built, so a book-level tick here
- * would be the second hardcoded lie. `running` is the one thing the app CAN know book-wide, from the
- * job registry's in-flight chapter analysis jobs.
+ * One chapter, as stage 4 sees it. Stage 4 is a PER-CHAPTER picture by decision: there is no book-level
+ * rollup of chapter-pass state, so a book-level tick here would be a claim the app cannot make. `running`
+ * is the one thing the app CAN know book-wide, from the job registry's in-flight chapter analysis jobs.
  */
 export interface ChapterPassSignal {
   chapterId: string;
@@ -125,12 +110,12 @@ export interface ChapterPassSignal {
 export interface StageSpineSignals {
   /**
    * The book's chapters, for stage 4's per-chapter picture. Null on a surface that has no chapter list
-   * (the books list, which w3's compact variant renders from counts alone).
+   * (the books list, whose compact spine renders from counts alone).
    */
   chapters: ChapterPassSignal[] | null;
   /**
    * How many chapters the book has. Explicit rather than always `chapters.length`, so the books-list
-   * payload's `chapterCount` (w1's M1) can drive stage 1 on a surface that never loads a chapter list.
+   * payload's `chapterCount` can drive stage 1 on a surface that never loads a chapter list.
    * Falls back to `chapters.length` when not given.
    */
   chapterCount?: number | null;
@@ -148,11 +133,11 @@ export interface StageSpineSignals {
   /** The same, for the developmental review build. */
   reviewRunning: boolean;
   /**
-   * Whether an export SCREEN exists in this build of the client. Every host now passes
-   * {@link EXPORT_SURFACE_AVAILABLE}, which w4 set to true when it built `/books/:bookId/export`.
+   * Whether an export SCREEN exists in this build of the client. Every host passes
+   * {@link EXPORT_SURFACE_AVAILABLE}.
    *
-   * It is a fact about the CLIENT BUILD, not about the book, which is why flipping it is not a hardcoded
-   * "done": with it true, stage 5 still derives its state from the chapters, exactly like stage 1.
+   * It is a fact about the CLIENT BUILD, not about the book, which is why it is not a hardcoded "done":
+   * with it true, stage 5 still derives its state from the chapters, like stage 1.
    */
   exportSurfaceAvailable: boolean;
   /**
@@ -161,35 +146,27 @@ export interface StageSpineSignals {
    */
   chaptersWithText: number | null;
   /**
-   * How many of those chapters THE EXPORTER could put in a file - the book payload's
+   * How many of those chapters THE EXPORTER could put in a file: the book payload's
    * `exportableChapterCount`, computed by the export service itself. Stage 5's whole `ready` test, and
-   * deliberately a SECOND number rather than a reuse of {@link chaptersWithText} (w8 / F2).
-   *
-   * The two answer different questions and a book can satisfy one and fail the other: "has text" is
-   * `WordCount > 0`, "can be exported" is whether the stored SFDT holds a renderable block, plus the scene
-   * rule. A book imported and never opened in the editor has word counts and no renderable document, and
-   * stage 5 used to read `ready` on it while `GET /api/document/export/book/{id}` answered 409
-   * `nothingWritten` - the spine speaking for the exporter off a predicate the exporter does not use.
+   * deliberately not {@link chaptersWithText}: "has text" is `WordCount > 0`, "can be exported" is whether
+   * the stored SFDT holds a renderable block, plus the scene rule, and a book imported but never opened in
+   * the editor has the first and not the second.
    *
    * NULL ON EVERY SURFACE THAT DOES NOT LOAD THE BOOK PAYLOAD, which is the books list: the count cannot be
-   * expressed in SQL and putting it on the list would turn a metadata query into a full-manuscript read per
-   * row. Stage 5 therefore reads `unknown` there, which the compact density already says honestly for the
-   * stages it cannot compute. Null is never coalesced to zero: that would turn "not known here" into
-   * "nothing can be exported".
+   * expressed in SQL, and computing it per row would read the whole manuscript. Stage 5 reads `unknown`
+   * there. Never coalesced to zero: that would turn "not known here" into "nothing can be exported".
    */
   chaptersExportable: number | null;
 }
 
 /**
- * WHETHER THIS BUILD OF THE CLIENT HAS AN EXPORT SCREEN. w4 built it (`/books/:bookId/export`), so it is
- * true, and it is a CONSTANT rather than a literal repeated in each host for one reason: five surfaces mount
- * a spine (the books-list dashboard, the book dashboard, the editor, the import page and the export page
- * itself), and five copies of a boolean is how one of them keeps saying "no export screen" for a release
- * after the screen shipped - a stage lying in the safe direction is still the class of lie this wave removes.
+ * WHETHER THIS BUILD OF THE CLIENT HAS AN EXPORT SCREEN (`/books/:bookId/export`). A CONSTANT rather than a
+ * literal repeated per host: five surfaces mount a spine (the books-list dashboard, the book dashboard, the
+ * editor, the import page and the export page), and five copies of a boolean is how one of them keeps
+ * saying "no export screen" after the screen ships.
  *
- * It stays a signal rather than being deleted from the model because it is genuinely a build fact: the seam
- * that lets a spec render stage 5 without a screen is the same seam that would let a deployment ship without
- * one. What it may never become is a per-book claim.
+ * It stays a signal because it is a build fact: the seam that lets a spec render stage 5 without a screen
+ * would let a deployment ship without one. It may never become a per-book claim.
  */
 export const EXPORT_SURFACE_AVAILABLE = true;
 
@@ -197,9 +174,8 @@ export const EXPORT_SURFACE_AVAILABLE = true;
  * Signals with NOTHING known. The starting value for every host: each stage renders `unknown` (or, for the
  * two that need no signal, its honest constant) rather than a guess.
  *
- * Shared rather than re-declared per host on purpose. Five surfaces now mount a spine, and a per-host copy
- * of this literal is how one of them eventually seeds `chaptersWithText: 0` instead of `null` and quietly
- * turns "not known yet" into "no text", which is the exact class of claim the wave exists to remove.
+ * Shared rather than re-declared per host: a per-host copy of this literal is how one host seeds
+ * `chaptersWithText: 0` instead of `null` and turns "not known yet" into "no text".
  */
 export function emptyStageSpineSignals(): StageSpineSignals {
   return {
@@ -222,14 +198,14 @@ export interface StageStatus {
    * The stage's state, or `null` when the app makes NO book-level claim. Two different reasons for a
    * null, distinguished by the two flags below and never conflated:
    *   - {@link unknown} true:    the signals have not arrived. Renders as loading, never as a state.
-   *   - {@link perChapter} true: stage 4 in its steady state. There IS no book-level answer (Q2-A) and
-   *                              inventing one is the defect this wave removes; the row renders the
-   *                              per-chapter breakdown instead.
+   *   - {@link perChapter} true: stage 4 in its steady state. There IS no book-level answer and the app
+   *                              may not invent one; the row renders the per-chapter breakdown instead.
+   * `perChapter` is also true while stage 4 is `running`, so the flag alone never means a null state.
    */
   state: StageState | null;
   /** The signals this stage needs have not landed yet. */
   unknown: boolean;
-  /** Stage 4's steady state: no book-level claim, the chapter list is the content. */
+  /** Stage 4's chapter list is the content: in its steady state (null `state`) and while `running`. */
   perChapter: boolean;
   /**
    * When `blocked` ON AN EARLIER STAGE, the stage that must happen first. Null when the row is blocked on
@@ -238,8 +214,7 @@ export interface StageStatus {
    */
   blockedBy: SpineStageId | null;
   /**
-   * When `blocked` on something that is NOT a stage, what that is. See {@link BlockedNeed} for why this
-   * exists and what naming a completed stage instead used to cost.
+   * When `blocked` on something that is NOT a stage, what that is. See {@link BlockedNeed}.
    */
   blockedNeed: BlockedNeed | null;
   /** When `behind`, every reason that holds, in report order. Empty otherwise. */
@@ -303,40 +278,17 @@ export function deriveStageSpine(signals: StageSpineSignals): StageStatus[] {
 }
 
 /**
- * WHAT A WHOLE-BOOK BUILD HAS TO READ, from the only two counts that answer it.
- *
- *   'unknown'     - one of the two counts has not landed. Nothing may be refused on an absent fact.
- *   'no-chapters' - the book has no chapter rows at all.
- *   'no-text'     - rows exist and not one of them carries a word.
- *   'has-text'    - at least one chapter carries text, so a build has something to read.
- *
- * IT CLASSIFIES A PAIR OF COUNTS, and the second count is the CALLER's. The whole-book builds pass
- * `chaptersWithText`; stage 5 passes `chaptersExportable`, because the exporter's precondition is not "is
- * there text" but "is there a renderable document" (w8 / F2, and see {@link deriveExport}). The shape of the
- * answer - unknown before no-chapters before the empty case - is what is shared, not the number.
- *
- * WHY THIS IS ONE FUNCTION AND NOT A COMPARISON SPELLED PER CALLER. Every whole-book build in the product
- * reads chapter TEXT: the briefs builder, the developmental review that consumes them, and the writing-style
- * measurement. They therefore have exactly one precondition, and it was spelled twice with
- * two different answers - the spine's stages 1 and 5 read both counts (c01) while the dashboard's three
- * build rows read `chapterCount === 0` alone (c02). On a book with three chapters created empty that put
- * two surfaces on one screen in direct contradiction: the spine said "there are 3 chapters but nothing has
- * been written in them, so a file made now would be empty" while, 200px below, `Build now` sat enabled and
- * offered to spend a real model run on them. That is the same one-surface-denies-the-other class this wave
- * retired from the stage strip, reintroduced one surface over. Both sides now call this.
- *
- * `no-text` IS REFUSED, NOT WARNED ABOUT, because the server answers it as a total no-op and not as a
- * smaller build. Both per-chapter builders short-circuit on empty text before any model call
- * (`ChapterBriefService.LoadOrBuildChapterBriefAsync`, `AnalysisContextService.LoadOrBuildChapterStyleProfileAsync`),
- * and the briefs rollup then reports "not enough chapter briefs to build a book summary" and persists
- * nothing. A permitted build would therefore run a progress bar, write an activity entry and finish leaving
- * the row exactly where it started - a ceremony that produces nothing, which is this wave's own definition
- * of claiming work that will not be done. The prerequisite is walkable (write in a chapter, or import a
- * manuscript), so `blocked` keeps both halves of its contract.
- *
- * THE ORDER OF THE TWO NULL CHECKS IS LOAD-BEARING. `chapterCount === null` is asked first because with no
- * rows there is no text question to ask; `chaptersWithText === null` is then its own answer rather than
- * being coalesced to zero, because an absent fact may never become the positive claim "nothing is written".
+ * What a whole-book build has to read, from the two counts that answer it:
+ *   'unknown'     - a count has not landed; nothing may be refused on an absent fact.
+ *   'no-chapters' - the book has no chapter rows.
+ *   'no-text'     - rows exist and none carries a word.
+ *   'has-text'    - at least one chapter carries text.
+ * The second count is the caller's: whole-book builds pass `chaptersWithText`, stage 5 passes
+ * `chaptersExportable` ({@link deriveExport}). One function, so the spine and the dashboard's build rows
+ * answer alike. `no-text` is refused, not warned about: the server answers it as a total no-op (the
+ * per-chapter builders short-circuit on empty text and the briefs rollup persists nothing).
+ * The order of the null checks is load-bearing: with no rows there is no text question, and
+ * `chaptersWithText === null` is its own answer, never coalesced to zero.
  */
 export type BuildInputs = 'unknown' | 'no-chapters' | 'no-text' | 'has-text';
 
@@ -350,7 +302,7 @@ export function buildInputsFor(chapterCount: number | null, chaptersWithText: nu
 
 /**
  * True when {@link buildInputsFor} says a whole-book build has nothing to read. The one predicate the
- * dashboard's three build rows disable on, so their answer and the spine's cannot drift apart again.
+ * dashboard's build rows disable on, so their answer and the spine's cannot drift apart.
  */
 export function buildIsRefused(inputs: BuildInputs): boolean {
   return inputs === 'no-chapters' || inputs === 'no-text';
@@ -365,29 +317,18 @@ function blockedByImport(base: StageStatus): StageStatus {
 }
 
 /**
- * THE OTHER BLOCKED ANSWER (final-r03): the row is waiting on CONTENT, not on a step.
+ * THE OTHER BLOCKED ANSWER: the row is waiting on CONTENT, not on a step. It names {@link BlockedNeed}
+ * `exportable-content` and offers NO action.
  *
- * It names {@link BlockedNeed} `exportable-content` and offers NO action, and both halves are deliberate.
+ * Not {@link blockedByImport}: on a book with imported chapters Import is DONE, and naming it would tell the
+ * author to redo finished work beside a stage 1 that reads `ready`.
  *
- * WHY NOT `blockedByImport` HERE. That is what shipped, and the closing render gate read it back: on a book
- * with eight imported chapters, stage 1 said `ready` and stage 5 said "Needs first: Import" over a button
- * offering to upload a manuscript. Import was not the missing thing - it was the finished thing - so the row
- * told the author to redo completed work, and contradicted the row four places above it in the same column.
- * That is the same class as the defect w8 / F2 fixed on this very code path (stage 5 claiming a state the
- * server contradicts), only inverted: there the stage over-claimed readiness, here it under-claims the work
- * the author has already done.
- *
- * WHY NO ACTION, rather than a new one. The thing that is missing is made by writing in a chapter, and
- * {@link StageActionId} is a closed union whose every member is a whole-book move that the hosts route
- * explicitly (`book-dashboard.component.ts`'s `onSpineAction` switch, and the same event handled by the
- * editor, import and export hosts). A new id would be a fifth thing to wire in five hosts, and the switch
- * has no exhaustiveness assertion, so a host that missed it would render a button that silently does
- * nothing - which is a worse version of this very finding. And the walkable door is already ON THIS SPINE
- * and one row up: stage 4 renders the chapter list and every entry opens a chapter, which
- * {@link deriveChapterPasses} keeps walkable on exactly this book for exactly this reason. The row's third
- * line says what a file made now would contain, and the row's guide link explains the stage; what the row
- * no longer does is offer a step that is already complete. "Absent rather than disabled when there is
- * nothing honest to offer" is the template's standing rule, and this is that case.
+ * No action rather than a new one: what is missing is made by writing in a chapter, and every
+ * {@link StageActionId} is a whole-book move the host routes in an explicit switch
+ * (`book-dashboard.component.ts`'s `onSpineAction`) with no exhaustiveness assertion, so an id it missed
+ * would render a button that silently does nothing. The walkable door is already on the spine: stage 4's
+ * chapter list, which {@link deriveChapterPasses} keeps walkable on this book. "Absent rather than disabled
+ * when there is nothing honest to offer" is the template's rule.
  */
 function blockedOnExportableContent(base: StageStatus): StageStatus {
   base.state = 'blocked';
@@ -397,25 +338,14 @@ function blockedOnExportableContent(base: StageStatus): StageStatus {
 }
 
 /**
- * Stage 1, Import. From the chapter list (inside a book) or `chapterCount` / `chaptersWithTextCount`
- * (on the books list) - the same two numbers either way.
- *
- *   chapterCount === null     -> unknown. The list has not landed.
- *   chapterCount === 0        -> not-started, and the action is to import. No text is possible with no
- *                                rows, so this answer needs no second number.
- *   chaptersWithText === null -> unknown. Rows exist and whether any of them carries text is NOT KNOWN.
+ * Stage 1, Import, from the chapter list or the books list's `chapterCount` / `chaptersWithTextCount`:
+ *   chapterCount === null     -> unknown.
+ *   chapterCount === 0        -> not-started, and the action is to import.
+ *   chaptersWithText === null -> unknown: whether any row carries text is NOT KNOWN.
  *   chaptersWithText > 0      -> ready.
- *   chapters but no text yet  -> not-started, with a DIFFERENT sentence: something exists, nothing usable.
- *
- * WHY THE NULL BRANCH IS ITS OWN CASE, and not `(chaptersWithText ?? 0) > 0`. That coalesce read an
- * ABSENT fact as the positive fact "zero chapters carry text" and rendered the assertive sentence
- * "12 chapters exist, but none of them has any text yet" from a payload that had said nothing of the
- * kind - against this file's own contract at {@link StageSpineSignals} ("null means NOT KNOWN YET, never
- * empty"). Every host that knows `chapterCount` also knows `chaptersWithText` today (they are computed
- * from one source), so this branch is a guard on a future host, which is exactly when it would be wrong.
- *
- * There is deliberately NO `running`. Import is a fire-and-forget POST pair with no persisted job, so
- * there is nothing to report and none may be invented.
+ *   chapters but no text yet  -> not-started, with a different sentence.
+ * The null branch is its own case, never `(chaptersWithText ?? 0) > 0`, which would render "none of them
+ * has any text yet" from a payload that said nothing. No `running`: Import has no persisted job.
  */
 function deriveImport(chapterCount: number | null, chaptersWithText: number | null): StageStatus {
   const base = emptyStatus('import');
@@ -443,27 +373,17 @@ function deriveImport(chapterCount: number | null, chaptersWithText: number | nu
  *
  *   no chapters              -> blocked by Import. A build here would have nothing to read, and saying so
  *                               is more useful than the payload's literal `not-started`.
- *   a build is running       -> running (a live job is the strongest available fact, and it outranks the
- *                               refusal below: a run that IS in flight may not be called blocked).
- *   no chapter carries text  -> blocked by Import, for the same reason as the line above it and on the same
- *                               shared predicate ({@link buildInputsFor}). See below.
+ *   a build is running       -> running. A live job outranks the refusal below: a build started before the
+ *                               chapters were emptied keeps reporting running until it finishes.
+ *   no chapter carries text  -> blocked by Import, on the shared predicate ({@link buildInputsFor}): the
+ *                               server answers that build as a total no-op, the dashboard's briefs row
+ *                               refuses it, and Import is the prerequisite walkable from here.
  *   !hasSummary              -> not-started.
  *   ready                    -> ready.
  *   hasSummary && !ready     -> behind, with magnitude `staleCount` and every reason that holds.
  *
- * WHY `no-text` REFUSES THIS STAGE AND NOT ONLY STAGES 1 AND 5. c01 taught the two stages that RENDER the
- * counts to read both of them, which left this stage offering `Build briefs` on a book whose chapters are
- * all empty - a build the server answers as a total no-op, and one the dashboard's briefs row (which reads
- * the same predicate) refuses. An offered action the neighbouring row refuses is the walkability defect c02
- * closed for the zero-chapter book, so it is closed here on the same terms: name the ONE prerequisite that
- * is walkable from here, which is the same door stages 1, 3 and 5 point at on this book.
- *
- * It is placed AFTER both running checks deliberately. `blocked` and `running` are both facts, but only one
- * of them can be observed to be happening; a build started before the chapters were emptied must keep
- * reporting that it is running until it finishes.
- *
- * `behind` is the state users hit most and the state the old strip could not express at all. It is not
- * an error: the user edited their book, which is the point of the product, and a derived artifact lags.
+ * `behind` is not an error: the user edited their book, which is the point of the product, and a derived
+ * artifact lags.
  */
 function deriveBriefs(
   summary: BookSummaryStatusDto | null,
@@ -476,8 +396,7 @@ function deriveBriefs(
     base.state = 'running';
     return base;
   }
-  // Reordered ahead of the `!summary` guard so a live server-side job still outranks the refusal below.
-  // With no payload the optional chain is undefined and this falls through exactly as it did before.
+  // Ahead of the `no-text` refusal so a live server-side job outranks it; with no payload this falls through.
   if (summary?.activeBuildJobId) {
     base.state = 'running';
     return base;
@@ -519,34 +438,17 @@ function behindReasonsForBriefs(summary: BookSummaryStatusDto): BehindReason[] {
 }
 
 /**
- * Stage 3, Developmental review. From `BookReviewStatusDto`.
- *
- *   no chapters              -> blocked by IMPORT, offering the import. See the walkability rule below.
- *   activeBuildJobId != null -> running.
- *   no chapter carries text  -> blocked by IMPORT too, on the same shared predicate ({@link buildInputsFor})
- *                               and for the same walkability reason: the briefs this stage needs cannot be
- *                               built from empty chapters either, so naming them would point the author at
- *                               a row that is itself refused. See the note on {@link deriveBriefs}.
- *   !hasBriefs               -> blocked BY THE BOOK BRIEFS, and the row offers building them. This is the
- *                               product's one hard prerequisite: a review build with no briefs spends zero
- *                               model calls and comes back `briefsMissing`. It is the single most common
- *                               wasted action in the product, and the strip this replaces structurally
- *                               could not warn about it because it fused the two stages into one box.
+ * Stage 3, Developmental review, from `BookReviewStatusDto`:
+ *   no chapters              -> blocked by Import, offering the import.
+ *   a build is running       -> running (this client's build, or `activeBuildJobId`).
+ *   no chapter carries text  -> blocked by Import ({@link buildInputsFor}).
+ *   !hasBriefs               -> blocked by the briefs, offering to build them: a review build with no
+ *                               briefs spends zero model calls and comes back `briefsMissing`.
  *   !hasReview               -> not-started.
- *   !ready                   -> behind, naming `staleVsBriefs` / `builtWithDifferentModel` as the reason(s).
- *   ready                    -> ready. TRUSTS `review.ready` rather than re-deriving it from the two
- *                               booleans above, exactly as `deriveBriefs` trusts `summary.ready` - the DTO's
- *                               own doc says `ready` is the gate and callers must use it.
- *
- * THE WALKABILITY RULE FOR `blocked`, and why zero chapters names Import rather than the briefs. The
- * `blocked` contract is two halves: name the prerequisite AND offer the way to fix it. An offered action
- * the user cannot actually walk satisfies the letter and breaks the point. With zero chapters this stage
- * used to name the briefs and offer `build-briefs`, while stage 2 in the SAME derivation was itself
- * `blocked` by Import and retargeted to `open-import`: one empty book therefore rendered two contradictory
- * primary CTAs, and pressing this row's action landed the user on a briefs row that also could not build.
- * So the empty book names the ONE prerequisite that is walkable from here, exactly as stages 4 and 5 do -
- * all four downstream stages say the same thing and point at the same door. The briefs prerequisite is
- * still named the moment it is the real one: chapters exist and `hasBriefs` is false, below.
+ *   !ready                   -> behind, naming `staleVsBriefs` / `builtWithDifferentModel`.
+ *   ready                    -> ready. Trusts `review.ready` and never re-derives it.
+ * A blocked row must offer a fix the user can walk: with no chapters or no text the briefs row is itself
+ * blocked by Import, so this stage names Import, and names the briefs only once chapters with text exist.
  */
 function deriveReview(
   review: BookReviewStatusDto | null,
@@ -559,9 +461,8 @@ function deriveReview(
     base.state = 'running';
     return base;
   }
-  // The findings counts are carried on every branch that HAS a payload, including the running one, exactly
-  // as before - only the two `inputs` refusals below can now return without them, and on a book with no
-  // text there are no findings to carry.
+  // From here on every branch with a payload carries the findings counts, the server-side running one
+  // included.
   if (review) {
     base.findingTotal = review.findingCount;
     base.findingResolved = review.resolvedFindingCount;
@@ -588,11 +489,9 @@ function deriveReview(
     base.action = 'build-review';
     return base;
   }
-  // Trust the server's `ready`, exactly as `deriveBriefs` trusts `summary.ready`: `BookReviewStatus.IsReady`
-  // (and its wire twin `BookReviewStatusDto.ready`) already state the readiness gate
-  // (`hasBriefs && hasReview && !builtWithDifferentModel && !staleVsBriefs`) and their own doc says callers
-  // must trust it rather than re-derive it. `staleVsBriefs` / `builtWithDifferentModel` are read below only
-  // to NAME the reason a not-ready review is behind, never to decide ready vs. not.
+  // Trust the server's `ready` (`BookReviewStatus.IsReady`: `hasBriefs && hasReview &&
+  // !builtWithDifferentModel && !staleVsBriefs`); never re-derive it. `staleVsBriefs` /
+  // `builtWithDifferentModel` below only NAME why a not-ready review is behind, never decide ready vs. not.
   if (!review.ready) {
     base.state = 'behind';
     base.action = 'build-review';
@@ -606,7 +505,7 @@ function deriveReview(
 }
 
 /**
- * Stage 4, Chapter editing passes. THE STAGE THAT DOES NOT MAKE A BOOK-LEVEL CLAIM (Q2-A).
+ * Stage 4, Chapter editing passes. THE STAGE THAT DOES NOT MAKE A BOOK-LEVEL CLAIM.
  *
  *   no chapters   -> blocked by Import (gated on stage 1 only, never on 2 or 3).
  *   any chapter running -> running, and the breakdown says which chapters.
@@ -614,13 +513,9 @@ function deriveReview(
  *                    point. There is no book-level rollup of chapter-pass state, so `not-started` and
  *                    `ready` are both unknowable here and both would be a claim the app cannot make.
  *
- * WHY THIS STAGE DELIBERATELY DOES NOT TAKE THE `no-text` REFUSAL stages 2, 3 and 5 now take. Those three
- * offer a whole-book BUILD, and on a book with no text the build is a no-op, so offering it claims work
- * that will not happen. This row offers no build: its content is the chapter list, and every entry is a way
- * INTO the chapter - which on a rows-but-no-text book is precisely where the author has to go to fix the
- * thing that blocks the other three. Refusing it would remove the only walkable door on the screen while
- * four rows point at it. It also asserts nothing: `perChapter` with a null state is the absence of a claim,
- * so there is no contradiction for a refusal to resolve.
+ * It does NOT take the `no-text` refusal stages 2, 3 and 5 take: it offers no build, and its chapter list
+ * is the way INTO the chapters, which is where the author fixes what blocks the other stages. Refusing it
+ * would remove the only walkable door on the screen. A null state with `perChapter` asserts nothing.
  */
 function deriveChapterPasses(
   chapters: ChapterPassSignal[] | null,
@@ -640,10 +535,9 @@ function deriveChapterPasses(
     base.unknown = true;
     return base;
   }
-  // c6: the whole-book proofread row is a way to do this stage's work for every chapter at once. The
-  // action only scrolls to it, and only where that row CAN run: on a book whose chapters hold no text the
-  // row refuses, and an offered action the neighbouring row refuses is the walkability defect c02 fixed.
-  // It is offered in the running state too: that row is also where the run is followed and stopped.
+  // The whole-book proofread row does this stage's work for every chapter at once. The action only scrolls
+  // to it, and only where that row CAN run: on a book with no text the row refuses, and an action the
+  // neighbouring row refuses is not walkable. Offered while running too: that row follows and stops the run.
   base.action = buildIsRefused(inputs) ? null : 'open-book-proofread';
   if (chapters.some(c => c.running)) {
     base.state = 'running';
@@ -655,57 +549,18 @@ function deriveChapterPasses(
 }
 
 /**
- * Stage 5, Export. Gated on stage 1 only, and independent of 2, 3 and 4: it consumes nothing they make.
- *
- *   no export screen in this build -> unavailable. Unreachable in a shipped build since w4
- *                                     ({@link EXPORT_SURFACE_AVAILABLE}), and kept as the build-fact seam.
- *   chapterCount unknown           -> unknown. The screen exists but this surface cannot say if there is
- *                                     anything to put in a file.
- *   no chapters                    -> blocked by Import. This is exactly the server's own 409 answer
- *                                     (`noChapters`), said before the user spends a click on it.
- *   chaptersExportable unknown     -> unknown. Rows exist, but whether a file made from them would hold
- *                                     anything is not known here, and `ready` would be a guess. This is
- *                                     the permanent answer on the books list, which does not carry the
- *                                     count (see {@link StageSpineSignals.chaptersExportable}).
- *   chapters, none exportable      -> blocked ON CONTENT, not on a stage ({@link blockedOnExportableContent}),
- *                                     with its own sentence and NO action. The server's second 409 answer
- *                                     (`nothingWritten`), said before the click.
- *   otherwise                      -> ready, and the action opens the export screen.
- *
- * THE TWO BLOCKED CASES ARE NOT THE SAME BLOCKED, and final-r03's closing render gate is where that stopped
- * being a nicety. With no chapters, Import is genuinely the missing step and `open-import` is genuinely the
- * fix, so that case is unchanged. With chapters that hold nothing renderable, Import is DONE - the gate read
- * stage 1 "Ready" four rows above stage 5 "Blocked / Needs first: Import" with an "upload a manuscript"
- * button, in Hebrew and again in English, on a book with eight imported chapters. `blockedSentence`'s
- * contract is to name what is MISSING, and a completed stage is not it. See
- * {@link blockedOnExportableContent} for the second answer and for why it offers no action at all.
- *
- * WHY THIS DOES NOT READ STAGE 1's SIGNAL, and what each version of that cost. It first read `ready` off
- * `chapterCount > 0` alone, so a book whose three chapters were created empty rendered stage 1
- * `not-started` ("none of them has any text yet") and stage 5 `ready` IN THE SAME COLUMN - and the user
- * who followed it downloaded a .docx containing nothing, HTTP 200, no error. c01 fixed that by reading
- * stage 1's `chaptersWithText`, and that was the right shape with the wrong number.
- *
- * THE NUMBER IS NOW THE EXPORTER'S OWN (w8 / F2). `WordCount > 0` and "the stored SFDT holds a renderable
- * block" are two different questions, and a book satisfies the first and fails the second the moment it is
- * imported and not yet opened in the editor - which is most books, on their first visit to this screen. The
- * live gate found exactly that: `ייצוא: מוכן` above a 409 `nothingWritten`. The argument that used to sit
- * here - that the difference is an honest WARNING rather than a prediction - holds for a PARTIAL skip,
- * where a file really is produced and the chapters left out of it come back on the response headers and are
- * rendered from the server's answer (`export.service.ts`). It does not hold for the all-or-nothing claim
- * this stage makes, because there the two predicates do not differ in detail, they contradict each other.
- * One claim, one source: `BookDetailDto.exportableChapterCount` comes from
- * `BookExportService.CountExportableChaptersAsync`, which calls the same underlying rule the export
- * endpoints do (`RenderableUnitsOf`), one level down - not the endpoints' own helper, `ResolveUnitsFor`,
- * which adds a warning log on top of that rule and nothing else. The two callers' agreement is held by
- * `BookExportServiceTests.cs`, not by construction; a filter added inside `ResolveUnitsFor`, or a conversion
- * failure that leaves an export with zero buffers, would reopen the drift silently.
- *
- * `blocked` rather than `not-started`: nothing about export is ever the user's own unstarted work, and
- * naming what is missing is what the `blocked` contract is for. On the empty book that is Import, the same
- * door every other blocked stage points at; on the book whose chapters hold nothing renderable it is the
- * content itself, because Import there is already done. `ready` still means only "there is something to
- * download and a screen to download it from", never that the author is finished.
+ * Stage 5, Export, gated on stage 1's chapter count and the exporter's own count, never on 2, 3 or 4:
+ *   no export screen in this build -> unavailable ({@link EXPORT_SURFACE_AVAILABLE}).
+ *   chapterCount unknown           -> unknown.
+ *   no chapters                    -> blocked by Import: the server's 409 `noChapters`, said before the click.
+ *   chaptersExportable unknown     -> unknown; permanent on the books list, which lacks the count.
+ *   chapters, none exportable      -> blocked on content ({@link blockedOnExportableContent}), no action:
+ *                                     the server's second 409, `nothingWritten`.
+ *   otherwise                      -> ready: something to download, never "the author is finished".
+ * It reads the exporter's count, not `chaptersWithText`; they differ on a book imported and not yet opened
+ * in the editor. `BookExportService.CountExportableChaptersAsync` calls the endpoints' rule
+ * (`RenderableUnitsOf`, not `ResolveUnitsFor`); only `BookExportServiceTests.cs` keeps the two in step.
+ * `blocked` rather than `not-started`: nothing about export is the user's own unstarted work.
  */
 function deriveExport(
   surfaceAvailable: boolean,
@@ -720,11 +575,8 @@ function deriveExport(
     base.state = 'unavailable';
     return base;
   }
-  // The five-way answer this stage used to spell inline is now {@link buildInputsFor}, shared with stages
-  // 1, 2 and 3 and with the dashboard's three build rows. `no-chapters` and `no-text` are the server's own
-  // two 409 answers (`noChapters`, `nothingWritten`), said before the user spends a click on them - and
-  // they get TWO DIFFERENT blocked answers here, which is the whole of final-r03's fix. They used to share
-  // one.
+  // `no-chapters` and `no-text` are the server's two 409 answers (`noChapters`, `nothingWritten`), and they
+  // get TWO DIFFERENT blocked answers.
   switch (inputs) {
     case 'unknown':
       base.unknown = true;
@@ -765,35 +617,16 @@ function emptyStatus(id: SpineStageId): StageStatus {
 /**
  * The stage whose row opens expanded, so the user always sees one self-explaining row without clicking:
  * the FIRST stage in canonical order that wants something from them. `ready`, `unavailable` and the
- * per-chapter stage want nothing.
+ * per-chapter stage want nothing; a running stage wins positionally (`running` is in `wants`).
  *
- * When every stage is GENUINELY SETTLED the focus falls to stage 4, because that is where the ongoing
- * work lives once the book-level builds are current. It is a default, not a claim: stage 4 still shows no
- * tick. That default is guarded to fire only on real settlement, not merely on "nothing wants attention
- * yet" - the signals not having landed also produces a `find` miss (an `unknown` stage carries `state`
- * `null`), and defaulting to stage 4 there would open "Chapter editing passes" on first paint and then
- * visibly jump to whichever stage actually wants attention the instant real data lands.
+ * With none, the focus is the first stage still `unknown`, never a settled one: {@link compactSummaryLine}
+ * prefixes the focus stage with "Next", and a `ready` stage must never be named as next. On first paint
+ * every stage is unknown, so that is stage 1; on a compact surface that settles only some stages it moves
+ * past them, and compact renders it with `COMPACT_UNKNOWN_LABEL` ("not known here").
  *
- * ── THE UNKNOWN FALLBACK, AND WHY IT IS NOT STAGE 1 (w8 / E1) ────────────────────────────────────
- * This used to fall back to stage 1 whenever ANY stage read `unknown`, which is a permanent condition on
- * every surface the COMPACT density mounts on: the books list, the import screen and the export screen
- * all hold enough payload to settle stage 1 and nothing at all about stages 2 to 5. So the fallback did
- * not fire on first paint only - it fired forever, and because {@link compactSummaryLine} prefixes the
- * focus stage with "Next", a books-list row with an imported manuscript read `הבא: ייבוא, מוכן`:
- * a FINISHED stage announced as the next thing to do.
- *
- * The fallback is now the first stage that is still `unknown`, in canonical order. That preserves the
- * behaviour the paragraph above argues for - on genuine first paint every stage is `unknown`, so the
- * first one IS stage 1 - while on a surface that has settled the stages it can, the focus moves past
- * them to the first one this screen cannot speak for. That is the honest reading of "the first stage
- * that wants something": a settled `ready` stage wants nothing and must never be named as next, and an
- * unknown stage is the earliest point at which something may still be wanted. Compact renders it with
- * `COMPACT_UNKNOWN_LABEL` ("not known here"), so the line says which stage is next and admits it cannot
- * report its state from this screen, rather than making a false claim about a finished one.
- *
- * A RUNNING stage still wins ahead of all of this. It wins here positionally (`running` is in `wants`),
- * and the compact density additionally hoists a running stage over the focus stage regardless of order,
- * because carrying the running signal on every route is that density's job.
+ * Only when every stage is GENUINELY SETTLED does the focus fall to stage 4, where the ongoing work lives
+ * once the book-level builds are current. It is a default, not a claim: stage 4 still shows no tick.
+ * Taking that default before the signals land would open stage 4 on first paint and then jump.
  */
 export function focusStageId(statuses: StageStatus[]): SpineStageId {
   const wants: ReadonlySet<StageState> = new Set<StageState>([

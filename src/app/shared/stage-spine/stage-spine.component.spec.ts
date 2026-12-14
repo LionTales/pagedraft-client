@@ -15,15 +15,10 @@ import { StageGuideLink, stageGuideLink } from './stage-guide';
 import { ChapterPassSignal, EXPORT_SURFACE_AVAILABLE, SPINE_STAGE_ORDER, StageSpineSignals } from './stage-spine.model';
 
 /**
- * Wave 3 / w2 - the spine as rendered.
- *
- * The centrepiece of this suite is the LAYOUT CONTRACT at 300px, which is the constraint that killed the
- * component this one replaces. The panel the spine lives in is 300 to 380 pixels wide, and the four-label
- * horizontal strip that shipped there could not render its own four names at the 380 DEFAULT, in either
- * language. The reconciled model has five names, three of them multi-word in both languages, and the
- * brief forbids solving that with truncation or a tooltip. So the form is a vertical stack, and
- * `describe('the 300px layout contract')` below is the proof, asserted in Hebrew first and then mirrored
- * in English, rather than a claim in a comment.
+ * The spine as rendered. The centrepiece is the layout contract at 300px: the panel is 300 to 380 px
+ * wide, there are five stage names (three multi-word in both languages), and truncation or a tooltip is
+ * forbidden, so the form is a vertical stack. `describe('the 300px layout contract')` proves it in Hebrew
+ * first and then in English.
  */
 
 function summary(overrides: Partial<BookSummaryStatusDto> = {}): BookSummaryStatusDto {
@@ -54,7 +49,7 @@ function chapters(count: number, running: string[] = []): ChapterPassSignal[] {
 function signals(overrides: Partial<StageSpineSignals> = {}): StageSpineSignals {
   return {
     chapters: null, chaptersWithText: null, chaptersExportable: null, summary: null, review: null,
-    // The SHIPPED build fact, so every case below renders the spine the way users get it (w4).
+    // The SHIPPED build fact, so every case below renders the spine the way users get it.
     summaryRunning: false, reviewRunning: false, exportSurfaceAvailable: EXPORT_SURFACE_AVAILABLE, ...overrides,
   };
 }
@@ -67,12 +62,9 @@ function healthyBook(): StageSpineSignals {
 }
 
 /**
- * NIT 48. `healthyBook()` alone only ever renders `ready`, so the 300px contract never measured the
- * elements that ONLY appear on the other states: the `behind` action button carries the longest label in
- * the whole vocabulary ("בנייה מחדש של התקצירים" / "Rebuild the briefs"), the `blocked` row carries the
- * blocked sentence, and the `behind` row carries the magnitude badge and reason line. One book that is
- * simultaneously `ready` (import, export), `behind` (briefs, with a magnitude and a reason) and `blocked`
- * (review, on the missing briefs) exercises all three in a single render.
+ * `healthyBook()` never measures the elements that exist only on other states: the `behind` action
+ * button (a long label: "בנייה מחדש של התקצירים" / "Rebuild the briefs"), the `blocked` sentence, and the `behind` magnitude badge and reason line. This
+ * book is `ready` (import, export), `behind` (briefs) and `blocked` (review, on the missing briefs) at once.
  */
 function mixedStatesBook(): StageSpineSignals {
   return signals({
@@ -131,8 +123,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     if (!fixture.debugElement.query(By.css(`[data-testid="spine-stage-body-${id}"]`))) clickHead(id);
   }
 
-  // ── THE 300px LAYOUT CONTRACT ──────────────────────────────────────────────────────────────────────
-
   describe('the 300px layout contract (brief section 2.6)', () => {
     /**
      * Constrain the host to the NARROWEST the panel can be. Everything measured below is real layout in
@@ -161,10 +151,9 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     }
 
     /**
-     * NIT 48. The five clipping/ellipsis/zero-size checks the Hebrew name test always ran, factored out so
-     * every element this contract measures - name, state chip, action button, blocked sentence, behind
-     * block - gets the SAME checks in BOTH languages, including the zero-size guard the English name test
-     * used to skip (a box that trivially satisfies "no clipping" by rendering nothing).
+     * The clipping, ellipsis and zero-size checks every measured element (name, state chip, action button,
+     * blocked sentence, behind block) gets in both languages. The zero-size guard stops a box that renders
+     * nothing from trivially satisfying "no clipping".
      */
     function assertFits(el: HTMLElement, ctx: string): void {
       expect(el.scrollWidth).withContext(`${ctx} horizontal clip`).toBeLessThanOrEqual(el.clientWidth + 1);
@@ -318,8 +307,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
   });
 
-  // ── The empty book: the exact live contradiction the brief reproduced ──────────────────────────────
-
   describe('the empty book', () => {
     beforeEach(() => render(signals({ chapters: [], chaptersWithText: 0 })));
 
@@ -328,8 +315,8 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(stateOf('briefs')).toBe('blocked');
       expect(stateOf('review')).toBe('blocked');
       expect(stateOf('chapter-passes')).toBe('blocked');
-      // w4: the screen exists, so stage 5 says the TRUE thing about this book - there is nothing to put in
-      // a file yet - instead of the old "no export screen". Blocked by Import, which is the server's 409.
+      // Stage 5 says the true thing about this book: nothing to put in a file yet. Blocked by Import,
+      // which is the server's 409.
       expect(stateOf('export')).toBe('blocked');
       expect(root().querySelectorAll('[data-state="ready"]').length).toBe(0);
     });
@@ -345,11 +332,9 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     it('offers a WALKABLE fix on the blocked review row, not one that dead-ends on another blocked row', () => {
-      // The `blocked` contract is two halves: name the prerequisite AND offer the way to fix it. This row
-      // used to offer `build-briefs`, but stage 2 is itself blocked on an empty book, so pressing it landed
-      // the user on a briefs row that could not build - the diagnosis was right and the fix went nowhere.
-      // The only action a user can actually walk from an empty book is the import, and that is what it must
-      // emit; the briefs prerequisite is still named once chapters exist and it is the real one.
+      // The `blocked` contract is two halves: name the prerequisite AND offer a fix that can be walked.
+      // On an empty book stage 2 is itself blocked, so `build-briefs` would dead-end on a row that cannot
+      // build; the only walkable action is the import, and that is what must be emitted.
       expand('review');
       const emitted: StageActionEvent[] = [];
       component.stageAction.subscribe(e => emitted.push(e));
@@ -367,8 +352,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(emitted.map(e => e.action)).toEqual(['open-import', 'open-import', 'open-import', 'open-import']);
     });
   });
-
-  // ── Every state renders from seeded signals ───────────────────────────────────────────────────────
 
   describe('state rendering', () => {
     it('renders the state token for each of the six vocabulary states, in Hebrew', () => {
@@ -412,12 +395,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(text('[data-testid="spine-action-briefs"]')).toContain('מחדש');
     });
 
-    // ── w4: stage 5 is a real, computed stage ──────────────────────────────────────────────────────
-    //
-    // It used to render `unavailable` plus a sentence explaining that the app had no export screen. w4 built
-    // the screen, so both the state and the sentence are gone; what replaces them is a state derived from
-    // the chapters exactly like stage 1's, and an action with somewhere to go.
-
     it('reads ready and offers the export action on a book that has chapters', () => {
       render(healthyBook());
       expand('export');
@@ -434,16 +411,13 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(emitted).toEqual([{ stage: 'export', action: 'open-export' }]);
     });
 
-    /**
-     * The book with rows and no words. Stage 5 used to render `ready` beside a stage 1 saying "none of them
-     * has any text yet", and the download it offered was an empty file.
-     */
+    /** The book with rows and no words: stage 5 must not read ready, the download would be an empty file. */
     it('does not read ready on a book whose chapters are all empty, and says why', () => {
       render(signals({ chapters: chapters(3), chaptersWithText: 0, chaptersExportable: 0 }));
       expand('export');
       expect(stateOf('export')).toBe('blocked');
       expect(root().querySelectorAll('[data-state="ready"]').length).toBe(0);
-      // The prerequisite sentence names the missing CONTENT (final-r03), and the detail carries the count,
+      // The prerequisite sentence names the missing CONTENT, and the detail carries the count,
       // so a blocked row on a book that plainly HAS chapters does not read as the spine being wrong.
       expect(text('[data-testid="spine-blocked-export"]').length).toBeGreaterThan(10);
       const detail = text('[data-testid="spine-export-detail"]');
@@ -452,16 +426,10 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     /**
-     * THE CLOSING RENDER GATE'S FINDING (final-r03), pinned at the rendered surface it was seen on.
-     *
-     * On a book with eight imported chapters and `exportableChapterCount: 0`, ONE viewport showed stage 1
-     * "Ready" and stage 5 "Blocked" plus "Needs first: Import" over a button labelled "Import a manuscript".
-     * Every part of that except the state was wrong: the named prerequisite was the finished stage four rows
-     * above, and the offered action was to redo it.
-     *
-     * Asserted as the CONTRADICTION rather than as the new wording: the stage-1 name must not appear in
-     * stage 5's prerequisite sentence, and stage 1 must still read ready. Both languages, because the
-     * defect rendered in both.
+     * With eight imported chapters and `exportableChapterCount: 0`, stage 5 is blocked on content, so it
+     * must not name the finished stage 1 as its prerequisite nor offer to redo it. Asserted as the
+     * contradiction, not the wording: the stage-1 name is absent from stage 5's sentence while stage 1
+     * reads ready, in both languages.
      */
     it('does not name a FINISHED stage under stage 5 on a book whose manuscript is already in', () => {
       for (const lang of ['he', 'en'] as const) {
@@ -484,9 +452,8 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     /**
-     * The other pole, at the same surface: with NO chapters, naming Import and offering the upload is
-     * correct and must survive every future edit to the sentence above. One test holds both poles so a
-     * change that collapses them fails here and says which one moved.
+     * The other pole: with NO chapters, naming Import and offering the upload is correct. The pole above is
+     * the content case, so a change that collapses the two fails in one of them and says which moved.
      */
     it('still names Import and offers the upload when the book has no chapters at all', () => {
       for (const lang of ['he', 'en'] as const) {
@@ -508,10 +475,8 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     /**
-     * The two prerequisite sentences must DIFFER, in both languages. Asserted as a difference rather than
-     * against the constants that render them: comparing a rendered string to the same map it came from is
-     * the vacuity shape this cycle has already hit twice, and it would pass just as happily if both cases
-     * rendered one sentence again.
+     * Asserted as a difference rather than against the constants that render the sentences: comparing a
+     * rendered string to the map it came from is vacuous and would pass if both cases rendered one sentence.
      */
     it('gives the two blocked cases two different sentences, in both languages', () => {
       for (const lang of ['he', 'en'] as const) {
@@ -542,7 +507,7 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(fixture.debugElement.query(By.css('[data-testid="spine-export-detail"]'))).toBeNull();
     });
 
-    /** Finding 18: `null` is NOT KNOWN, and no sentence may be built from it. */
+    /** `null` is NOT KNOWN, and no sentence may be built from it. */
     it('renders NO count sentence on either stage when the text count has not landed', () => {
       render(signals({ chapters: null, chapterCount: 12, chaptersWithText: null }));
       expand('import');
@@ -572,10 +537,8 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     /**
-     * Finding 30: 23 findings, 7 resolved, 12 open leaves 4 `acknowledged` - a bucket neither field
-     * counts. The old sentence ("7 of 23 resolved, 12 still open") named only 19 of the 23, which visibly
-     * fails to reconcile beside a ledger that shows a third group. The reconciled sentence must name all
-     * three counts so 7 + 4 + 12 = 23 actually appears end to end.
+     * 23 findings, 7 resolved, 12 open leaves 4 `acknowledged`, a bucket neither field counts. The
+     * sentence must name all three counts so 7 + 4 + 12 = 23 reconciles end to end.
      */
     it('names the acknowledged bucket too, so the three counts add back up to the total', () => {
       render(healthyBook());
@@ -587,9 +550,8 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(progress).toContain('12');
     });
 
-    /** Finding 32: digits embedded inside this sentence are isolated (unicode-bidi), same as the marker/
-     *  chapter-order/behind-magnitude spans - just at the string level, since this count has no DOM
-     *  element of its own. */
+    /** Digits inside this sentence are isolated (unicode-bidi) like the marker, chapter-order and
+     *  behind-magnitude spans; here at the string level, since the count has no DOM element of its own. */
     it('isolates the digits inside the review progress sentence', () => {
       render(healthyBook());
       expand('review');
@@ -598,7 +560,7 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(nums.length).withContext('one isolated span per embedded count').toBeGreaterThanOrEqual(3);
     });
 
-    /** Finding 32: same treatment for stage 1's import detail. */
+    /** Same unicode-bidi isolation for stage 1's import detail. */
     it('isolates the digits inside the import detail sentence', () => {
       render(signals({ chapters: chapters(3), chaptersWithText: 2 }));
       expand('import');
@@ -607,8 +569,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(nums.length).toBeGreaterThanOrEqual(2);
     });
   });
-
-  // ── Stage 4: an entry point, never a tick ─────────────────────────────────────────────────────────
 
   describe('stage 4 renders as a per-chapter entry point', () => {
     it('shows a per-chapter marker instead of a book-level state', () => {
@@ -644,8 +604,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
   });
 
-  // ── Language and direction, both ways ─────────────────────────────────────────────────────────────
-
   describe('book-scoped language and direction', () => {
     it('renders Hebrew right to left for a Hebrew book', () => {
       render(healthyBook(), 'he');
@@ -675,8 +633,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       }
     });
   });
-
-  // ── Progressive disclosure ────────────────────────────────────────────────────────────────────────
 
   describe('self-explaining rows', () => {
     it('opens the stage that wants something, so one row always explains itself unprompted', () => {
@@ -717,8 +673,6 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       }
     });
   });
-
-  // ── The standing copy constraints ─────────────────────────────────────────────────────────────────
 
   describe('copy constraints', () => {
     /** Render every stage, expanded, in one language and return all of the spine's visible text. */
@@ -764,12 +718,9 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
   });
 
-  // ── THE COMPACT DENSITY (Wave 3 / w3) ─────────────────────────────────────────────────────────────
-  //
-  // Compact is a DENSITY of this component, not a second component: same derivation, same state
-  // vocabulary, same copy module with the same language argument. What it may do differently is show
-  // LESS - and these tests pin exactly how much less, and that the "less" is stated honestly rather than
-  // guessed, because that is the rule the books list would otherwise break by fetching per row.
+  // Compact is a density of this component, not a second one: same derivation, state vocabulary and copy
+  // module. It may show less, and the "less" must be stated honestly rather than guessed (the books list
+  // would otherwise fetch per row).
 
   describe('the compact density', () => {
     /** Render compact. Same inputs as the full density plus the density switch. */
@@ -858,17 +809,10 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     /**
-     * w8 / E1, and it is a RENDERED-OUTPUT claim rather than a focus-function one: the line is prefixed
-     * with `הבא:` / "Next:", so whatever stage it names is being called the next thing to do.
-     *
-     * The books-list payload is the whole defect. A row carries two counts and nothing else, so stage 1
-     * settles (`ready`, the manuscript is in) while stages 2 to 5 are permanently `unknown` - and the old
-     * unknown fallback read "any stage unknown -> stage 1", which on this payload is not a first-paint
-     * condition that resolves but the steady state of the surface. Every books-list row with a manuscript
-     * therefore rendered `הבא: ייבוא, מוכן`: a FINISHED stage announced as next.
-     *
-     * The assertion is deliberately about what the line must NOT say. A test that only pinned the new
-     * answer would pass again the moment the fallback drifted to any other settled stage.
+     * A rendered-output claim: the line is prefixed with `הבא:` / "Next:", so whatever stage it names
+     * is being called the next thing to do. A books-list row carries two counts only, so stage 1 settles
+     * (`ready`) while stages 2 to 5 stay `unknown` for good; the line must not fall back to the finished
+     * stage 1. Asserted on what the line must NOT say, so a drift to any other settled stage fails too.
      */
     it('never calls a SETTLED stage next: a books-list row with a manuscript does not summarise Import', () => {
       // Exactly what GET /api/books gives a row, on a book that has already been imported.
@@ -941,20 +885,11 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
   });
 
-  // ── THE GLANCE CONTRACT: BLOCKED MAY NOT READ AS PROGRESS ─────────────────────────────────────────
-  //
-  // These are RENDERED-PIXEL tests, not token tests: everything below is read back with
-  // getComputedStyle from a real Chrome layout, so they hold whatever the tokens are renamed to and
-  // fail if a later restyle puts `blocked` back into a progress tint.
-  //
-  // The defect they close was found live on /books. `blocked` was drawn in the secondary teal ramp -
-  // filled, saturated, solid-bordered - exactly the visual class `ready` occupies. In the compact
-  // density every pip's label is `pd-visually-hidden`, so colour is all a sighted reader gets, and the
-  // EMPTY book (one not-started stage plus four blocked ones) showed five filled pips while a book with
-  // real chapters showed two filled and three hollow. The book with nothing done read as further along
-  // than the books with work in them - the same glance-level lie, one surface over, that this whole wave
-  // exists to remove. The text and the accessible names were honest the entire time, which is why only
-  // the drawing changed.
+  // Rendered-pixel tests: everything below is read back with getComputedStyle from a real Chrome layout,
+  // so they hold whatever the tokens are renamed to. In the compact density every pip's label is
+  // `pd-visually-hidden`, so the pip's fill is the claim a sighted reader gets: `blocked` drawn in a progress tint
+  // would make the empty book (one not-started stage plus four blocked) look further along than a book
+  // with work in it.
 
   describe('the glance contract: blocked may not read as progress', () => {
     /** Parse any computed colour into channels. Chrome returns `rgb()` / `rgba()`. */
@@ -1008,16 +943,15 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     const workedBookRow = () => signals({ chapters: null, chapterCount: 5, chaptersWithText: 5 });
     /**
      * The same worked book on a surface that LOADED it, so stage 5's count is there too. The books-list
-     * row above cannot have it: the exportable count is not on that payload (w8 / F2), so stage 5 reads
-     * `unknown` there and its pip is one of the hollow ones.
+     * row above cannot have it: the exportable count is not on that payload, so stage 5 reads `unknown`
+     * there and its pip is one of the hollow ones.
      */
     const workedBookSurface = () => signals({
       chapters: chapters(5), chapterCount: 5, chaptersWithText: 5, chaptersExportable: 5,
     });
 
     it('THE FINDING: the empty book never shows more filled pips than a book with real work', () => {
-      // This is the defect stated as an assertion. The states themselves are unchanged and honest -
-      // what was wrong was that four of them were PAINTED as though something had happened.
+      // The states are honest; the drawing must not paint a blocked one as though something had happened.
       renderCompact(emptyBookRow());
       const empty = filledPips();
       expect(empty).toEqual(['not-started']);   // only the stage that is actually asking for a move
@@ -1027,13 +961,10 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       const workedRow = filledPips();
       // One, not two: stage 1 is real on the books list and stage 5 is not known there.
       expect(workedRow).toEqual(['ready']);
-      // NOT `toBeLessThan` on this surface: the books-list row has exactly one filled pip both empty
-      // (`not-started`) and worked (`ready`), so the strict w3 density guarantee ("empty never shows MORE
-      // filled pips, and shows fewer") does not hold here - it holds one-directionally, on COUNT alone.
-      // `expect(empty).not.toContain('ready')` above is what still proves the two are not painted the
-      // same: an empty book's one filled pip is `not-started`, never `ready`, even though the counts tie.
-      // The strict `toBeLessThan` guarantee returns below, on `workedBookSurface`, which has a real stage
-      // 5 count and two filled pips.
+      // Not `toBeLessThan` here: on the books-list row both the empty (`not-started`) and the worked
+      // (`ready`) book have exactly one filled pip, so the counts tie. The `not.toContain('ready')` above
+      // is what proves they are not painted the same. The strict `toBeLessThan` holds below, on
+      // `workedBookSurface`, which has a real stage 5 count and two filled pips.
       expect(empty.length).toBeLessThanOrEqual(workedRow.length);
 
       renderCompact(workedBookSurface());
@@ -1129,17 +1060,13 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
   });
 
-  // ── Wave 3 / w6 (Q13-A): the pointer from a row into the guide that answers it ────────────────────
-
   describe('the stage -> guide pointer (w6)', () => {
     /** A book with no chapters at all: four of the five rows are blocked, which is the point. */
     const emptyBook = () => signals({ chapters: [], chapterCount: 0, chaptersWithText: 0 });
 
     /**
-     * EVERY row, in EVERY state. "What is this stage" is asked at least as often from a blocked row as
-     * from a ready one, so a pointer that only appeared on rows with work done would be missing exactly
-     * where a first-run author needs it. The empty book is the state in which four of the five rows are
-     * blocked, which is what makes it the right fixture for this claim.
+     * Every row carries the pointer in every state: a blocked row is asked "what is this stage" as often
+     * as a ready one. The empty book (four of five rows blocked) is the fixture for that claim.
      */
     it('offers the guide link on every stage, on a book with nothing in it', () => {
       render(emptyBook());
@@ -1154,8 +1081,8 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
     });
 
     /**
-     * It EMITS rather than navigating. The spine owns no Router by design (adding one would put a
-     * provider in every host's TestBed), and the whole link travels so the host never re-derives the join.
+     * The spine owns no Router (a provider would be needed in every host's TestBed), so it emits the
+     * whole link and the host never re-derives the join.
      */
     it('emits the resolved link for the stage that was pressed, and navigates nowhere itself', () => {
       render(healthyBook());
@@ -1171,11 +1098,7 @@ describe('StageSpineComponent (Wave 3 / w2)', () => {
       expect(seen[0].guideId).toBe('whole-book-review');
     });
 
-    /**
-     * THE ONE ROW WHOSE GUIDE IS BROADER THAN ITS STAGE says so before the author follows it. Asserted
-     * against the rendered DOM on both sides, so "only briefs" is a property of the render and not only
-     * of the map.
-     */
+    /** "Only briefs" is asserted on the rendered DOM on both sides, not only on the map. */
     it('warns on the briefs row only, that its guide covers more than the stage', () => {
       render(healthyBook());
 

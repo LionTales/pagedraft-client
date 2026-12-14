@@ -1,11 +1,9 @@
 /**
- * wb3-c01: BookDashboardComponent host spec. Verifies the dashboard renders the relocated book-scoped
- * status rows and wires the summary-terminal -> review-refresh relationship (preserving the Phase-2
- * "a summary terminal also refreshes review status" behavior across the component split).
+ * BookDashboardComponent host spec. Verifies the dashboard renders the book-scoped status rows and wires
+ * the summary-terminal -> review-refresh relationship (a summary terminal also refreshes review status).
  *
- * NOTE: the dashboard now hosts BookSummaryStatusRowComponent + BookReviewStatusRowComponent, which inject
- * BookSummaryService / BookReviewService / AnalysisProgressService. Those MUST be provided here or the
- * children fail to construct with a NullInjectorError (the "new constructor dep breaks the TestBed" trap).
+ * The hosted rows inject BookSummaryService / BookReviewService / AnalysisProgressService. Those MUST be
+ * provided here or the children fail to construct with a NullInjectorError.
  */
 import { SimpleChange } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -45,20 +43,19 @@ import { SHOW_POINTER_STRINGS_EN, SHOW_POINTER_STRINGS_HE } from '../../core/i18
 describe('BookDashboardComponent (wb3-c01 host)', () => {
   let component: BookDashboardComponent;
   let fixture: ComponentFixture<BookDashboardComponent>;
-  // rf-c02: the hosted status rows publish their build to the registry. Spy so the real (root) registry is
-  // not pulled in and so we can assert the row->registry publish when a build is driven through the host.
+  // The hosted status rows publish their build to the registry. Spy so the real (root) registry is not
+  // pulled in and the row->registry publish can be asserted when a build is driven through the host.
   let jobRegistrySpy: jasmine.SpyObj<JobRegistryService>;
-  /** a1: the review build the registry reports for this book; the handle the a1 specs drive. */
+  /** The review build the registry reports for this book; the handle the registry-driven specs drive. */
   let reviewJob$: BehaviorSubject<TrackedJob | null>;
 
   beforeEach(async () => {
-    // `activeJobs$` is read by the dashboard itself since Wave 3 / w2 (the spine's stage-4 running marks),
-    // so the spy must carry it or every spec in this file dies on `.subscribe of undefined`.
-    // `jobs$` joined it in c04: the hosted briefs row injects the shared profile continuation, which
-    // watches the registry for briefs builds reaching their terminal - the wiring that makes the profile
-    // get built when nothing is mounted to see it happen.
-    // a1: `jobByKindForBook$` joined them: the dashboard now watches this book's REVIEW build in the
-    // registry, so a build that finishes while the status row is unmounted still refreshes the ledger.
+    // `activeJobs$` is read by the dashboard itself (the spine's stage-4 running marks), so the spy must
+    // carry it or every spec dies on `.subscribe of undefined`.
+    // `jobs$`: the hosted briefs row injects the shared profile continuation, which watches the registry
+    // for briefs builds reaching their terminal, so the profile gets built with nothing mounted to see it.
+    // `jobByKindForBook$`: the dashboard watches this book's REVIEW build, so a build that finishes while
+    // the status row is unmounted still refreshes the ledger.
     reviewJob$ = new BehaviorSubject<TrackedJob | null>(null);
     jobRegistrySpy = jasmine.createSpyObj<JobRegistryService>(
       'JobRegistryService',
@@ -68,11 +65,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jobRegistrySpy },
         {
@@ -83,14 +78,14 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
           useValue: jasmine.createSpyObj('BookService', {
             getProfile: NEVER,
             refreshProfile: NEVER,
-            // The hosted chapter-summaries child (wb3-c04) fetches the chapter list on init.
+            // The hosted chapter-summaries child fetches the chapter list on init.
             getById: NEVER,
           }),
         },
         // Transitive deps of the hosted status-row children (NullInjector guard).
-        // w5 (MOVE-1): transitive dep of the relocated writing-style row hosted by the dashboard.
+        // Transitive dep of the hosted writing-style row.
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         {
           provide: BookSummaryService,
@@ -105,7 +100,7 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
             getReviewStatus: () => NEVER,
             buildReview: () => NEVER,
             getReviewProgress: () => NEVER,
-            // The hosted findings panel (wb3-c02) fetches findings when mounted (review ready/stale).
+            // The hosted findings panel fetches findings when mounted (review ready/stale).
             getReviewFindings: () => NEVER,
             patchFindingStatus: () => NEVER,
           },
@@ -116,7 +111,7 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
           pollBookSummaryProgress: () => NEVER,
           },
         },
-        // Transitive dep of the hosted chapter-summaries child (wb3-c04) (NullInjector guard).
+        // Transitive dep of the hosted chapter-summaries child (NullInjector guard).
         {
           provide: ChapterSummaryService,
           useValue: {
@@ -125,10 +120,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
             rederiveChapterSummary: () => NEVER,
           },
         },
-        // Transitive dep of the hosted character-register child (character-register-editing c2)
-        // (NullInjector guard): the register section fetches on init, so without this stub EVERY test in
-        // this suite fails with "No provider for HttpClient", naming the transitive dep rather than the
-        // component that introduced it.
+        // Transitive dep of the hosted character-register child (NullInjector guard): the register
+        // fetches on init, so without this stub EVERY test in this suite fails with "No provider for
+        // HttpClient".
         {
           provide: CharacterRegisterService,
           useValue: {
@@ -136,15 +130,14 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
             applyEdits: () => NEVER,
           },
         },
-        // Transitive dep of the hosted tier toggles (tier-ux-rework c3): the book-default row at the foot of
-        // the dashboard AND the one inside the hosted review status row (NullInjector guard). Without this
-        // every test in this suite fails with "No provider for HttpClient", naming the transitive dep rather
-        // than the component that introduced it.
+        // Transitive dep of the hosted tier toggles: the book-default row at the foot of the dashboard AND
+        // the one inside the hosted review status row (NullInjector guard). Without this every test in
+        // this suite fails with "No provider for HttpClient".
         {
           provide: AiTierService,
           useValue: {
-            // `watch` is the shared per-book answer channel (tier-ux-rework fixes c02): the toggle subscribes
-            // to it on every mount, so a stub without it fails this suite with a TypeError from a grandchild.
+            // `watch` is the shared per-book answer channel: the toggle subscribes on every mount, so a
+            // stub without it fails this suite with a TypeError from a grandchild.
             watch: () => NEVER,
             refresh: () => NEVER,
             get: () => NEVER,
@@ -156,9 +149,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       ],
     }).compileComponents();
 
-    // w5: the collapse directive persists per book in localStorage. Karma shares one origin across the
-    // whole run, so without this a test that folds a section would leak that fold into every later test
-    // and into other suites. Cleared before AND after each case, so the leak cannot travel either way.
+    // The collapse directive persists per book in localStorage and Karma shares one origin across the
+    // run, so a folded section would leak into later tests and other suites. Cleared before AND after
+    // each case.
     localStorage.removeItem('pd:dashboard-collapse:book-1');
 
     fixture = TestBed.createComponent(BookDashboardComponent);
@@ -174,10 +167,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
   });
 
   /**
-   * w5: open a collapsible section by clicking its real header button, the way a reader does. Used by the
-   * cases that assert on content inside a section which DEFAULTS to collapsed (the two long content
-   * lists). Deliberately drives the DOM rather than setting the child's `collapsed` field, so a change
-   * that breaks the toggle breaks these tests too.
+   * Opens a collapsible section by clicking its real header button, the way a reader does. Drives the
+   * DOM rather than setting the child's `collapsed` field, so a change that breaks the toggle breaks
+   * these tests too. Needed for the sections that default to collapsed (the two long content lists).
    */
   function expandSection(sectionId: string): void {
     const toggle = fixture.debugElement.query(By.css(`[data-testid="collapse-toggle-${sectionId}"]`));
@@ -187,44 +179,20 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
   }
 
   /**
-   * w8, THE 300px LAYOUT CONTRACT FOR THE HEADER (brief section 2.6, the same constraint the spine's own
-   * suite pins for the five stage names).
+   * The header (title plus a non-shrinking action cluster: "How this works", "Export") must fit inside
+   * the 300px minimum panel width without overflowing its own container. In English the two labels
+   * measure about 211px of the 257px content width, so without `flex-wrap` on the header and on the
+   * cluster the Export button is drawn past the panel. English is the case that fails and is asserted
+   * first; Hebrew labels are shorter and pass either way, so Hebrew is the mirror.
    *
-   * The header holds the book title plus an action cluster that does not shrink, and the cluster grew a
-   * second button in w6 ("How this works" beside "Export"). At the 300px minimum panel width in ENGLISH
-   * the two labels measure roughly 211px of the roughly 257px of content width available, so the row
-   * could not fit on one line: the header overflowed its own container (`scrollWidth` past `clientWidth`)
-   * by 41px, in a panel the user cannot widen without a drag. Because the Export button is the LAST
-   * control in the row, its right edge IS the row's own overflow edge, so "the Export button was drawn
-   * 41px past the panel" names the same 41px, not a second number - see the non-vacuity note below for
-   * the measured coordinates. The live gate found it; the fix is `flex-wrap` on the header and on the
-   * cluster, so the cluster takes its own line instead of pushing a control out of view.
-   *
-   * ENGLISH IS THE CASE THAT FAILS, and it is asserted first for that reason: the Hebrew labels are
-   * shorter and fitted on one line the whole time, so a Hebrew-only test would have passed over the
-   * defect. Hebrew is asserted after it, as the mirror.
-   *
-   * This measures real layout - Karma runs Chrome and the TestBed applies the component's own styles -
-   * rather than asserting the CSS property, because what matters is that nothing lands outside the box.
-   *
-   * NON-VACUITY, CHECKED RATHER THAN ASSUMED (RE-MEASURED r01, replacing an earlier hand-copied figure
-   * that had drifted from this same repro - see `wave3-w6-orientation-fixes-2026-08-11.plan.md`). With
-   * the header CSS as it stood before this contract (`.dashboard-header` and `.header-actions` not
-   * wrapping, and `.dashboard-title` at its default `min-width: auto`) the English case fails here
-   * exactly as it failed in the browser: header `scrollWidth` 298 against a `clientWidth` of 257, i.e.
-   * overflowing its own container by 41px, with the Export button - the row's last control, so its right
-   * edge is the row's own overflow edge - drawn from 223 to 298, the same 41px outside the panel.
-   * Hebrew passes either way, which is why the English case is the one that had to exist.
+   * Measures real layout (Karma runs Chrome and the TestBed applies the component's own styles) rather
+   * than the CSS property, because what matters is that nothing lands outside the box.
    */
   describe('the 300px header layout contract (brief section 2.6)', () => {
     /**
-     * THE HOST IS 257px, NOT 300px, AND THAT NUMBER IS THE POINT. 300 is the width of the PANEL; the
-     * dashboard is drawn inside it, and the panel's own padding takes roughly 21px a side, so the content
-     * box this component actually lays out in measures 257px. Measured on the running app at :4201 with
-     * the panel dragged to its minimum: `aside.review-panel` 300, `.review-body` 299, `.book-dashboard`
-     * 257. Asserting at a 300px host would be a test of a width the component never gets, and it would
-     * pass over the defect this contract exists to hold: 213px of buttons and a title fit in 300 and do
-     * not fit in 257, which is exactly the band the bug lived in.
+     * The host is 257px, not 300px: 300 is the PANEL width, and its own padding (about 21px a side)
+     * leaves 257px for `.book-dashboard`. A 300px host tests a width the component never gets, and
+     * the buttons and a title fit in 300 but not in 257, which is the band the overflow lives in.
      */
     const PANEL_MIN_CONTENT_WIDTH = '257px';
 
@@ -268,9 +236,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
   });
 
   /**
-   * tier-ux-rework c3. The verbose per-book tier card is GONE from the dashboard hero position: the decision
-   * that matters is per edit type and now lives on each run surface. What remains here is one compact
-   * book-DEFAULT toggle at the FOOT of the page, which only seeds the types nobody has decided individually.
+   * The per-edit-type tier decision lives on each run surface. The dashboard keeps one compact
+   * book-DEFAULT toggle at the FOOT of the page, which only seeds the types nobody has decided.
    */
   it('no longer renders the old central model-tier control', () => {
     expect(fixture.debugElement.query(By.css('app-book-ai-tier'))).toBeNull();
@@ -292,15 +259,14 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
   });
 
   /**
-   * character-register-editing c2. The register is BOOK-scoped, so it mounts on the book-level
-   * intelligence/settings page (here), not in the per-chapter editor. It must render OUTSIDE the profile
-   * guard: this suite's default BookService stub returns NEVER for getProfile, so `profile` is null and
-   * anything inside that guard would be absent - which is exactly the case a book with no profile hits.
+   * The register is BOOK-scoped, so it mounts on the book-level page, not in the per-chapter editor. It
+   * must render OUTSIDE the profile guard: the default BookService stub returns NEVER for getProfile, so
+   * `profile` is null, which is the case a book with no profile hits.
    */
   it('mounts the book-scoped character register, outside the profile guard, with the book context', () => {
-    // w5: the register is one of the two LONG CONTENT LISTS the collapse directive defaults to collapsed,
-    // so its body is not in the DOM until the section is opened. The card and its toggle still are: what
-    // the directive may hide is content, never the affordance that reveals it.
+    // The register is one of the two LONG CONTENT LISTS that default to collapsed, so its body is not in
+    // the DOM until opened. The card and its toggle still are: the directive hides content, never the
+    // affordance that reveals it.
     expect(component.profile).toBeNull();
     expect(fixture.debugElement.query(By.css('.book-dashboard > .character-register-card'))).not.toBeNull();
     expect(
@@ -341,8 +307,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(() => component.onSummaryTerminal()).not.toThrow();
   });
 
-  // ── wb3-c02: scorecard/ledger gating + navigation seam ──────────────────────
-
   it('does NOT mount the findings panel until the review row reports ready/stale', () => {
     expect(component.showFindings).toBeFalse();
     expect(fixture.debugElement.query(By.css('app-book-review-findings'))).toBeNull();
@@ -364,12 +328,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(fixture.debugElement.query(By.css('app-book-review-findings'))).not.toBeNull();
   });
 
-  // ── a1: the review build's terminal, observed where it cannot be unmounted ────
-  //
-  // The terminal used to be observed ONLY by the status row's own progress poll, which its ngOnDestroy
-  // tears down - so a build that finished while that row was off screen left the ledger showing the
-  // PREVIOUS review with nothing to correct it. The registry polls the same job regardless of who is
-  // mounted, so the dashboard watches it there.
+  // The status row's own progress poll is torn down in its ngOnDestroy, so a build that finishes while
+  // the row is off screen would leave the ledger on the PREVIOUS review. The registry polls the same job
+  // regardless of who is mounted, so the dashboard watches the terminal there.
   describe('a1: the review build terminal is observed on the dashboard, not only on the row', () => {
     /** A tracked whole-book review build for this book. */
     function reviewJob(status: TrackedJob['status'], id = 'review-job-1'): TrackedJob {
@@ -382,10 +343,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       };
     }
 
-    // finding 58: the spy answers `reviewJob$` for ANY (bookId, kind), so every assertion below is blind
-    // to WHICH job this dashboard asked for. A regression that watched the book SUMMARY build - or
-    // another book's review - would drive the ledger off the wrong job and pass all three cases. The
-    // arguments are the only place that distinction exists in this suite.
+    // The spy answers `reviewJob$` for ANY (bookId, kind), so the other assertions are blind to WHICH job
+    // the dashboard asked for: a regression watching the book SUMMARY build, or another book's review,
+    // would pass them. The call arguments are the only place that distinction exists in this suite.
     it('watches THIS book\'s REVIEW build, and asks for nothing else', () => {
       expect(jobRegistrySpy.jobByKindForBook$.calls.allArgs())
         .withContext('a summary build finishing must not bump the review findings ledger')
@@ -417,13 +377,12 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       expect(component.findingsRefreshToken).toBe(before + 1);
     });
 
-    // finding 58: the dedupe is keyed on the JOB ID, and this pair is what says so. The negative alone
-    // is satisfied by "a mounted row suppresses the bump", which would silently swallow the refresh for
-    // every build after the first one the row ever handled.
+    // The dedupe is keyed on the JOB ID, and the next two cases are the pair that says so: the negative
+    // alone is satisfied by "a mounted row suppresses the bump", which would swallow the refresh for every
+    // build after the first one the row handled.
     //
-    // The stand-in is the REAL row's shape, not a literal: `handledTerminalJobId` is a getter over the
-    // row's private loop guard, and a literal object here would keep passing after that getter was
-    // renamed or stopped tracking the guard. Its own contract is pinned in
+    // The stand-in is typed against the REAL row's shape, not a free literal: `handledTerminalJobId` is a
+    // getter over the row's private loop guard. Its own contract is pinned in
     // `book-review-status-row.component.spec.ts` ("a1: handledTerminalJobId is the dashboard's dedupe key").
     function rowHandling(jobId: string | null): Pick<BookReviewStatusRowComponent, 'handledTerminalJobId'> & {
       loadBookReviewStatus: () => void;
@@ -496,11 +455,10 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(component.findingsRefreshToken).toBe(before + 1);
   });
 
-  // ── c01: a user-initiated rebuild cycle must refresh the findings panel ──────
-  // The row now emits 'building' at the START of a rebuild, so the panel unmounts during the build and
-  // the return to ready/stale is a fresh transition INTO a showing state -> the token bumps and the
-  // findings panel re-reads. Without the 'building' emit a ready->ready rebuild would be a no-op bump and
-  // the user would keep seeing the PREVIOUS findings.
+  // The row emits 'building' at the START of a rebuild, so the panel unmounts during the build and the
+  // return to ready/stale is a fresh transition INTO a showing state: the token bumps and the panel
+  // re-reads. Without the 'building' emit a ready->ready rebuild would not bump and the reader would keep
+  // the PREVIOUS findings.
   it('rebuild cycle (ready -> building -> ready) bumps the findings token so the panel re-reads', () => {
     // Establish a showing state first (the review already built once).
     component.onReviewStateChange('ready');
@@ -539,8 +497,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(emitted[0].title).toBe('Ch 1');
   });
 
-  // ── wb3-c03: Findings | Story Bible tab toggle ──────────────────────────────
-
   it('shows the Findings tab by default and toggles to the Story Bible tab (review ready)', () => {
     component.onReviewStateChange('ready');
     fixture.detectChanges();
@@ -558,8 +514,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(fixture.debugElement.query(By.css('app-book-story-bible'))).not.toBeNull();
     expect(fixture.debugElement.query(By.css('app-book-review-findings'))).toBeNull();
   });
-
-  // ── d1: openFinding waits for the ledger to mount, then forwards ────────────
 
   it('d1: openFinding selects the Findings tab and forwards to the ledger once it has mounted', (done) => {
     component.onReviewStateChange('ready');
@@ -626,11 +580,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(component.reviewTabLabel('bible')).toBe('Story Bible');
   });
 
-  // ── rf-c02: registry-derived build state ─────────────────────────────────────
-  // rf-c02: the dashboard NO LONGER owns the host "review running" affordance (the deleted buildRunningChange
-  // @Output). That affordance is now derived by the editor from the job registry, which the status rows publish
-  // to via track(). The dashboard's OWN aggregate `buildRunning` getter is kept (it reflects its internal
-  // review/summary state) and the hosted summary row must publish its build to the registry when it starts.
+  // The dashboard does not own the host "review running" affordance (no buildRunningChange @Output): the
+  // editor derives it from the job registry, which the status rows publish to via track(). The
+  // dashboard's own aggregate `buildRunning` getter reflects its internal review/summary state.
   describe('rf-c02: registry-derived build state (buildRunningChange @Output removed)', () => {
     it('no longer exposes a buildRunningChange @Output', () => {
       expect((component as any).buildRunningChange).toBeUndefined();
@@ -672,7 +624,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
   });
 
-  // ── c01: summary-build-complete fan-out to EVERY summary-derived surface (rf-f04) ──
   // When a book-summary build COMPLETES (buildingChange true->false), the dashboard must re-fetch every
   // summary-derived surface: the chapter-summaries list + the Story Bible (both via [refreshSignal]) AND the
   // dashboard-owned profile card (via loadProfile()). Only a true->false transition fans out; a build START
@@ -714,9 +665,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
 
     it('binds summaryDerivedRefresh to the chapter-summaries surface', () => {
-      // w5 / Q8-C: the chapter-brief list is now the "inputs to this build" group inside stage 2's row
-      // group, and it is a long content list, so it defaults to collapsed. Open it before asserting the
-      // binding it still carries.
+      // The chapter-brief list is the "inputs to this build" group inside stage 2's row group and a long
+      // content list, so it defaults to collapsed. Open it before asserting the binding.
       expandSection('inputs');
       const cs = fixture.debugElement.query(By.css('app-book-chapter-summaries')).componentInstance;
       expect(cs.refreshSignal).toBe(component.summaryDerivedRefresh);
@@ -762,10 +712,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     expect(fixture.debugElement.query(By.css('.overview-card'))).not.toBeNull();
   });
 
-  // ── c02: reset the dashboard's OWN state when the editor switches book in place ──
   // The host keeps THIS instance alive and just changes [bookId]; the dashboard-owned profile card and
   // active review tab must reset and the profile must reload, without double-loading on init.
-  // (The Ask answer was a third member of that set until Wave 3 / w7 removed the ask card.)
   describe('reset on book switch (c02)', () => {
     function profileFor(genre: string): BookProfileDto {
       return {
@@ -836,10 +784,10 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       component.bookId = 'book-2';
       component.ngOnChanges({ bookId: new SimpleChange(previous, 'book-2', false) });
 
-      // rf-c02: the cached review state is reset immediately, so the stale 'building' from book A cannot keep
-      // the dashboard's own aggregate lit for book B across the async status-load gap. (The HOST "review
-      // running" affordance's wrong-book guard now lives in the editor: it re-subscribes anyRunningForBook$ to
-      // the new bookId, so a book-A job can never light book B - covered in the editor spec.)
+      // The cached review state is reset immediately, so the stale 'building' from book A cannot keep the
+      // dashboard's own aggregate lit for book B across the async status-load gap. (The HOST "review
+      // running" affordance's wrong-book guard lives in the editor, whose one activeJobs$ subscription
+      // filters on the current bookId; covered in the editor spec.)
       expect(component.reviewState).toBe('unknown');
       expect(component.buildRunning).toBeFalse();
     });
@@ -861,15 +809,10 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
   });
 
-  // ── rf-f04: staging/prominence: profile readable + review as primary next action ────────────────
-  //
   // (e) Profile/Story-Bible must stay readable (not blocked by a full-panel spinner) while the
   //     review is building. The `loading && !profile` guard only shows the "טוען" text when there
   //     is NO profile at all; once a profile exists it is always shown regardless of loading state.
-  //
-  // (f) When summary is READY but the review is NOT built, the stepper Assess CTA is present and
-  //     represents the primary next action. The review is the leading visible next step.
-
+  // (f) When summary is READY but the review is NOT built, the review build is the leading next action.
   describe('rf-f04: staging/prominence', () => {
     it('(e) profile sections remain rendered during a review build (loading && !profile guard is false when profile exists)', () => {
       // Simulate a profile already loaded and a review build starting.
@@ -931,8 +874,7 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
 
     it('(f) the review build is the spine\'s offered action when briefs are ready and the review is not built', () => {
-      // Wave 3 / w2: the four-step stepper is gone; the spine derives stage 3 from the review payload.
-      // Briefs present, review never built -> stage 3 is `not-started` and offers the build.
+      // The spine derives stage 3 from the review payload. Briefs present, review never built -> stage 3 is `not-started` and offers the build.
       component.chapters = [
         { id: 'ch-1', title: 'One', partName: null, order: 0, wordCount: 120, updatedAt: '2026-01-01T00:00:00Z' },
       ];
@@ -965,11 +907,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
   });
 
-  // ── Wave 3 / w2: the spine's actions land on the mechanisms this page already has ─────────────────
-  //
-  // The spine NAMES an intent; the dashboard maps it. The distinction that has to survive is the one the
-  // retired stepper's two CTAs encoded: going to the BUILD (the status rows) and going to the FINDINGS
-  // (the ledger) are different destinations, and the second one also has to select the Findings tab.
+  // The spine NAMES an intent; the dashboard maps it. Going to the BUILD (the status rows) and going to
+  // the FINDINGS (the ledger) are different destinations, and the second also has to select the Findings
+  // tab.
 
   describe('w2: spine action dispatch', () => {
     it('open-findings selects the Findings tab, emits switchToReview and scrolls to the findings anchor', () => {
@@ -1052,8 +992,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       expect(() => component.onSpineAction({ stage: 'export', action: 'open-export' })).not.toThrow();
     });
 
-    // ── w4: the two ways to reach the export screen ────────────────────────────────────────────────
-
     it('the spine Export action leaves the page through the openExport output (the host owns routing)', () => {
       let exports = 0;
       component.openExport.subscribe(() => exports++);
@@ -1073,8 +1011,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
 
       expect(exports).toBe(1);
     });
-
-    // ── c6: the whole-book proofread row ────────────────────────────────────────────────────────────
 
     it('mounts the whole-book proofread row inside the status card, bound to the book context', () => {
       const row = fixture.debugElement.query(By.directive(BookProofreadStatusRowComponent));
@@ -1117,12 +1053,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
   });
 
-  // ── Wave 3 / w2: the live contradiction the brief reproduced, asserted on the HOST ────────────────
-  //
-  // On a book with no chapters the retired strip reported `Structure: Done` and `Revise: Available` and
-  // offered a prominent `Build review`, while the panel one scroll below said the briefs were not built.
-  // That is the single clearest demonstration of why this wave exists, so it is pinned here as well as
-  // in the spine's own suite: it has to be dead through the real host wiring, not only in isolation.
+  // On a book with no chapters the page must not report a stage as done or offer `Build review` while
+  // the panel below says the briefs are not built. Pinned here as well as in the spine's own suite: it
+  // has to hold through the real host wiring, not only in isolation.
 
   describe('w2: an empty book contradicts nothing', () => {
     it('shows Import as the lit stage and the review as blocked, with nothing reading done', () => {
@@ -1139,7 +1072,7 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       expect(stateOf('briefs')).toBe('blocked');
       expect(stateOf('review')).toBe('blocked');
       expect(stateOf('chapter-passes')).toBe('blocked');
-      // w4: the export screen exists, so stage 5 states this BOOK's truth (nothing to export yet).
+      // Stage 5 states this BOOK's truth (nothing to export yet).
       expect(stateOf('export')).toBe('blocked');
       // The Import row is the one that opens, and it is the one that offers the action.
       expect(fixture.debugElement.query(By.css('[data-testid="spine-stage-body-import"]'))).not.toBeNull();
@@ -1156,8 +1089,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       (component as any).rebuildSpineSignals();
       fixture.detectChanges();
 
-      // The review row used to offer build-briefs here, landing the user on a briefs row that also could
-      // not build. Every blocked stage now points at the one door that opens.
+      // Every blocked stage points at the one door that opens (a build-briefs CTA would land the user on
+      // a briefs row that also cannot build).
       let imports = 0;
       component.openImport.subscribe(() => imports++);
       for (const stage of ['briefs', 'review', 'chapter-passes', 'export']) {
@@ -1204,10 +1137,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
 
     /**
-     * final-r02. `chapterCount` alone answered only the empty book. On a book whose chapters were all
-     * created empty the spine (which reads both counts since c01) rendered stage 1 "there are 3 chapters,
-     * but nothing has been written in them" and stage 5 `blocked`, while these three rows stayed ENABLED
-     * roughly 200px below and offered a real model run. The host now feeds BOTH counts from one getter
+     * `chapterCount` alone answers only the empty book. On a book whose chapters were all created empty
+     * the spine says "nothing has been written in them" and stage 5 is `blocked`, so the three rows must
+     * be blocked too instead of offering a real model run. The host feeds BOTH counts from one getter
      * each, and the rows and the spine read them through the same predicate.
      */
     it('hands the build rows the TEXT count too, so rows-with-no-text cannot escape the precondition', () => {
@@ -1216,8 +1148,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
         { id: 'ch-2', title: 'Two', partName: null, order: 1, wordCount: 0, updatedAt: '2026-01-01T00:00:00Z' },
         { id: 'ch-3', title: 'Three', partName: null, order: 2, wordCount: 0, updatedAt: '2026-01-01T00:00:00Z' },
       ];
-      // Stage 5's own signal, which the host binds from the book payload (w8 / F2): nothing here can be
-      // exported either, which is what the server would say about three chapters with nothing in them.
+      // Stage 5's own signal, which the host binds from the book payload: nothing here can be exported
+      // either, which is what the server would say about three chapters with nothing in them.
       component.exportableChapterCount = 0;
       (component as any).rebuildSpineSignals();
       fixture.detectChanges();
@@ -1236,8 +1168,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
           .toBeTrue();
       }
       // And the spine beside them is derived from the SAME two numbers, so the screen cannot contradict
-      // itself: stage 5 blocked is what made this visible live. Stage 5 reads a THIRD number since
-      // w8 / F2 (the exporter's own count, an @Input from the host); this book has none of the three.
+      // itself. Stage 5 reads a THIRD number (the exporter's own count, an @Input from the host); this
+      // book has none of the three.
       expect(component.spineSignals.chapterCount).toBe(3);
       expect(component.spineSignals.chaptersWithText).toBe(0);
       expect(component.spineSignals.chaptersExportable).toBe(0);
@@ -1248,12 +1180,10 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
 
     /**
-     * D14. `ngOnChanges` rebuilt the spine on `bookId`, `bookLanguage` and `chapters` and not on
-     * `exportableChapterCount`, which is a SEPARATE input that can move on its own: a chapter's stored
-     * document becomes renderable without the chapter list changing at all, which is exactly what the
-     * first save into a freshly imported book does. Both of today's hosts rebind the pair off one
-     * refreshed `book` object, so `chapters` covered for it; a host that re-asks the server for the count
-     * alone left stage 5 rendering the previous answer with nothing to notice it by.
+     * `exportableChapterCount` is a SEPARATE input that can move on its own: a chapter's stored document
+     * becomes renderable without the chapter list changing (the first save into a freshly imported
+     * book). A host that re-asks the server for the count alone must still rebuild the spine, or stage 5
+     * renders the previous answer.
      *
      * The rebind goes through `ngOnChanges` explicitly because setting an `@Input` FIELD fires none.
      */
@@ -1297,10 +1227,6 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       }
     });
   });
-
-  // ══════════════════════════════════════════════════════════════════════════════════════════════════
-  // Wave 3 / w5: the dashboard consolidation
-  // ══════════════════════════════════════════════════════════════════════════════════════════════════
 
   describe('w5 / Q4-A: the bare circular arrow is folded into the formal build row', () => {
     it('renders NO icon-only refresh control anywhere in the header', () => {
@@ -1368,8 +1294,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     it('carries the explanation OUTSIDE the fold, so the relationship survives a collapse', () => {
       const explainer = fixture.debugElement.query(By.css('[data-testid="inputs-to-this-build"] .inputs-explainer'));
       expect(explainer).not.toBeNull();
-      // Option C's accepted cost: the copy has to carry the whole explanation, so it must name both the
-      // build it feeds and the effect of editing one by hand.
+      // The copy carries the whole explanation, so it must name both the build it feeds and the effect of
+      // editing one by hand.
       expect(explainer.nativeElement.textContent).toContain('תקצירי הספר');
       expect(explainer.nativeElement.textContent).toContain('עריכה ידנית');
       // It is outside the collapsible, so folding the list does not fold the explanation away.
@@ -1416,12 +1342,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
 
     /**
-     * THE NEVER-COLLAPSE CLASS, asserted against the rendered DOM (wave3-spine fixes c08, findings 25+26).
-     *
-     * `collapse-store.ts` used to claim this class was "enforced by placement ... so no key for them can
-     * ever exist". Nothing enforced it: the review found `settings` wrapped with the tier toggle's
-     * server-driven fallback warning inside the fold, and the key `settings` duly in the stored map. This
-     * spec is what enforcement looks like. It fails in BOTH directions a regression can take:
+     * THE NEVER-COLLAPSE CLASS, asserted against the rendered DOM: an element whose visibility IS a
+     * warning must never sit in a fold. It fails in BOTH directions a regression can take:
      *
      *  - wrapped in an EXPANDED collapsible -> the element has a `[data-testid^="collapse-body-"]`
      *    ancestor, and the ancestor assertion goes red;
@@ -1440,10 +1362,10 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
         ['app-book-summary-status-row', 'a blocked / stale / building / consent state must not be foldable'],
         ['app-book-review-status-row', 'a blocked / stale / building / consent state must not be foldable'],
         ['app-book-style-baseline-status-row', 'a blocked / stale / building / consent state must not be foldable'],
-        // Finding 25. It renders `fallbackWarning` off a server flag that arrives with NO user action, plus
+        // It renders `fallbackWarning` off a server flag that arrives with NO user action, plus
         // `saveError` and the consent prompt. Scoped to the foot-of-page card because the OTHER mounted
         // toggle lives inside the review status row, and a bare `app-tier-toggle` would let that one
-        // satisfy the presence assertion for a settings row that had been folded back out of the DOM.
+        // satisfy the presence assertion for a settings row that had been folded out of the DOM.
         ['.book-tier-default-card app-tier-toggle', 'the book-default tier row carries the server-driven fallback warning'],
       ];
 
@@ -1463,9 +1385,9 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
       fixture.detectChanges();
       // The collapsible set, DISCOVERED from the DOM rather than restated, against the sections whose
       // collapse verdict is argued in the component template. A NEW `app-collapsible-section` goes red here
-      // until its verdict is written down beside the others - which is how `settings` should have been
-      // caught. The four profile cards and Ask carry the sixth verdict (the comment above them in the
-      // template) and are absent here only because this fixture's `getProfile` never answers.
+      // until its verdict is written down beside the others. The four profile cards carry their own
+      // verdict (the comment above them in the template) and are absent here only because this fixture's
+      // `getProfile` never answers.
       expect(sectionIds().sort()).toEqual(
         ['character-register', 'inputs', 'review-findings'].sort(),
       );
@@ -1481,9 +1403,8 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
     });
 
     it('restores the remembered fold on the next mount of the same book', () => {
-      // `review-findings` rather than `settings`: c08 gave settings a never-collapse verdict, so it has no
-      // stored key any more. This one defaults EXPANDED, so a stored `true` proves storage outranks the
-      // default rather than merely agreeing with it.
+      // `review-findings` defaults EXPANDED, so a stored `true` proves storage outranks the default
+      // rather than merely agreeing with it.
       localStorage.setItem('pd:dashboard-collapse:book-1', JSON.stringify({ 'review-findings': true }));
 
       const second = TestBed.createComponent(BookDashboardComponent);
@@ -1504,16 +1425,16 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
 });
 
 /**
- * tier-ux-rework fixes c04: a tier change on the dashboard re-reads BOTH model-dependent statuses.
+ * A tier change on the dashboard re-reads BOTH model-dependent statuses.
  *
  * The dashboard mounts TWO tier toggles against one book - the book-default row at the foot and the one
  * inside the review status row - and both the summary status and the review status carry a
  * `builtWithDifferentModel` flag computed against the ACTIVE MODEL. So whichever toggle is used, both rows'
- * cross-model staleness verdicts are stale the instant the write lands, and used to stay stale until reload.
+ * cross-model staleness verdicts are stale the instant the write lands.
  *
  * The two things this suite is really for:
  *  - BOTH dispatch branches inherit the SAME guarded loaders. A branch that refreshed only one row, or that
- *    issued a fetch of its own beside the row's, is the shape this codebase has already shipped once.
+ *    issued a fetch of its own beside the row's, is the shape to avoid.
  *  - the re-read SUPERSEDES an in-flight status read rather than racing it, asserted on the older request
  *    being cancelled - which needs the request held OPEN across assertions, not an `of()` that has already
  *    closed the window by the time the assertion runs.
@@ -1574,11 +1495,9 @@ describe('BookDashboardComponent tier-change refresh (tier-ux-rework fixes c04)'
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$: of([]), jobs$: of([]) }) },
         {
@@ -1589,9 +1508,9 @@ describe('BookDashboardComponent tier-change refresh (tier-ux-rework fixes c04)'
             getById: NEVER,
           }),
         },
-        // w5 (MOVE-1): transitive dep of the relocated writing-style row hosted by the dashboard.
+        // Transitive dep of the hosted writing-style row.
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         {
           provide: BookSummaryService,
@@ -1619,7 +1538,7 @@ describe('BookDashboardComponent tier-change refresh (tier-ux-rework fixes c04)'
             rederiveChapterSummary: () => NEVER,
           },
         },
-        // Transitive dep of the hosted character-register child (character-register-editing c2).
+        // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
         {
           provide: AiTierService,
@@ -1705,11 +1624,8 @@ describe('BookDashboardComponent tier-change refresh (tier-ux-rework fixes c04)'
 });
 
 /**
- * Book-scoped chrome i18n parity. The dashboard's own profile card was originally Hebrew-only: the root
- * container was hardcoded dir="rtl" and roughly 30 strings were inline literals, so an English book rendered
- * a half-Hebrew, right-to-left page while every CHILD component on the same page correctly followed
- * [bookLanguage]. Found by loading an English book in a real browser; no spec covered it because the
- * existing suite only ever set bookLanguage = 'he'. These lock the rule in both directions.
+ * Book-scoped chrome i18n parity: the root container's direction and every dashboard-own string follow
+ * [bookLanguage], like every CHILD component on the page. Locked in both directions (he and en).
  */
 describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
   let component: BookDashboardComponent;
@@ -1719,11 +1635,9 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$: of([]), jobs$: of([]) }) },
         {
@@ -1733,7 +1647,7 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
           }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         { provide: BookSummaryService, useValue: { getBookSummaryStatus: () => NEVER, buildBookSummary: () => NEVER } },
         {
@@ -1748,7 +1662,7 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
           provide: ChapterSummaryService,
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
-        // Transitive dep of the hosted character-register child (character-register-editing c2).
+        // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
         {
           provide: AiTierService,
@@ -1847,17 +1761,15 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
     expect(title.textContent).toContain('Book dashboard');
     expect(HEBREW.test(title.textContent ?? '')).withContext('English book must not render Hebrew chrome').toBeFalse();
 
-    // w5 (Q4-A): the bare circular-arrow refresh button is GONE, so there is no `.refresh-btn` to check a
-    // localized tooltip on. The English-chrome guarantee is now carried by the Export action beside it and
-    // by the collapse headings, which are the header's remaining localized strings.
+    // There is no `.refresh-btn` to check a localized tooltip on; the English-chrome guarantee is carried
+    // by the Export action and by the collapse headings, the header's remaining localized strings.
     expect(fixture.nativeElement.querySelector('.refresh-btn'))
       .withContext('the unmetered icon-only whole-book build must not come back')
       .toBeNull();
     const exportBtn = fixture.nativeElement.querySelector('[data-testid="dashboard-export-btn"]') as HTMLElement;
     expect(exportBtn.textContent?.trim()).toBe('Export');
-    // c08 finding 25: `.settings-heading` is in this list because the settings heading LEFT the collapsible
-    // when that section took its never-collapse verdict; without it, unwrapping a section would silently
-    // drop its heading out of this i18n sweep.
+    // `.settings-heading` is listed because the settings section is never collapsible, so its heading is
+    // not a `.cs-title`; without it the heading would drop out of this i18n sweep.
     const headings = Array.from(
       fixture.nativeElement.querySelectorAll('app-collapsible-section .cs-title, .settings-heading')
     ) as HTMLElement[];
@@ -1885,21 +1797,12 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
 });
 
 /**
- * c01 (history) / w5+w7 (what is left): the dashboard's own SERVER calls, and the closing statement of
- * two removals.
- *
- * c01 found that the chrome was made book-scoped while onRefresh/onAsk still called the service with no
- * language argument, so both fell through to the service default of 'he' and then the controller default
- * of "he" - not display-only, since RefreshProfileAsync threads the language into the chapter summarize
- * and profile build, which STAMP it onto ChunkSummary.Language and BookProfile.Language. That drove FIVE
- * language-threading cases over `onAsk`, plus a `driveAsk` helper, which lived in this describe.
- *
- * Both callers are gone now: `refreshProfile`'s bare-arrow caller moved to the Book briefs row in w5
- * (asserted there, in `book-summary-status-row.component.spec.ts`, describe 'Q4-A'), and `onAsk` /
- * `BookService.ask` were removed outright in w7. The property did NOT weaken, it EMPTIED - there is
- * nothing left on this component to thread a language INTO - so this describe no longer asserts anything
- * about language (finding C7); it is honestly retitled below to what the one surviving test actually
- * checks: that after both removals, a full mount issues exactly one BookService call and no others.
+ * The dashboard's own SERVER calls. Whole-book builds that thread a language into the server (it is
+ * stamped onto ChunkSummary.Language and BookProfile.Language, so it is not display-only) live on the
+ * status rows: the refreshProfile caller is the Book briefs row (asserted in
+ * `book-summary-status-row.component.spec.ts`, describe 'Q4-A'). This component has nothing left to
+ * thread a language into, so the one test here checks that a full mount issues exactly one BookService
+ * call and no others.
  */
 describe('BookDashboardComponent issues no extra whole-book server call, now that w5 and w7 removed its other two (c01 history)', () => {
   let component: BookDashboardComponent;
@@ -1910,11 +1813,9 @@ describe('BookDashboardComponent issues no extra whole-book server call, now tha
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$: of([]), jobs$: of([]) }) },
         {
@@ -1924,7 +1825,7 @@ describe('BookDashboardComponent issues no extra whole-book server call, now tha
           }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         { provide: BookSummaryService, useValue: { getBookSummaryStatus: () => NEVER, buildBookSummary: () => NEVER } },
         {
@@ -1939,7 +1840,7 @@ describe('BookDashboardComponent issues no extra whole-book server call, now tha
           provide: ChapterSummaryService,
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
-        // Transitive dep of the hosted character-register child (character-register-editing c2).
+        // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
         {
           provide: AiTierService,
@@ -1958,23 +1859,13 @@ describe('BookDashboardComponent issues no extra whole-book server call, now tha
   });
 
   /**
-   * Wave 3 / w7: the FIVE language-threading cases over `onAsk` LIVED HERE, and so did the `driveAsk`
-   * helper that fed them. They asserted that the ask card sent the book's language rather than falling
-   * through to the service default, which was the c01 defect. The card is gone, `BookService.ask` is
-   * gone with it, and there is nothing left on this component to thread a language INTO.
-   *
-   * The property did not weaken, it emptied: this suite's other subject, `refreshProfile`, had already
-   * moved to the Book briefs row in w5 (asserted there, in `book-summary-status-row.component.spec.ts`,
-   * describe 'Q4-A'), and the language threading for every remaining book-level call is asserted on the
-   * row that issues it. What is left here is the closing statement of both removals, phrased as a
-   * property of the component rather than of a handler: after a full mount, the dashboard has issued
-   * exactly one BookService call, the profile GET, and no build or ask call of its own.
+   * After a full mount the dashboard has issued exactly one BookService call, the profile GET, and no
+   * build or ask call of its own. Language threading for every build call is asserted on the row that
+   * issues it (see the describe doc comment).
    */
   it('issues no whole-book server call of its own beyond the profile read (w5 arrow + w7 ask, both gone)', () => {
-    // No `component.bookLanguage = 'en'` here: that assignment was inert (setting an `@Input` field
-    // directly fires no `ngOnChanges`, and nothing this test asserts reads the language anyway - see
-    // the describe doc comment for where language threading IS still covered). `bookId` alone, set in
-    // `beforeEach`, is enough to drive `ngOnInit`'s profile load.
+    // No `bookLanguage` is set: setting an `@Input` field directly fires no `ngOnChanges`, and nothing
+    // asserted here reads the language. `bookId` alone, set in `beforeEach`, drives `ngOnInit`'s load.
     fixture.detectChanges();
 
     expect(bookService.getProfile)
@@ -1983,26 +1874,22 @@ describe('BookDashboardComponent issues no extra whole-book server call, now tha
     expect(bookService.refreshProfile)
       .withContext('w5: the bare refresh arrow folded into the Book briefs build row')
       .not.toHaveBeenCalled();
-    // The w7 `BookService.ask` pin used to live here, asserted at the class rather than at this
-    // TestBed's spy for the same reason given above. Moved to `book.service.spec.ts` (finding C7): it
-    // is a fact about `BookService`, not about this component, and a future feature legitimately
-    // re-adding `ask()` should not turn a dashboard spec red with a misleading message.
+    // That `BookService.ask` is gone is a fact about `BookService`, pinned in `book.service.spec.ts`: a
+    // feature legitimately re-adding `ask()` should not turn a dashboard spec red.
   });
 });
 
 /**
- * c02: the dashboard must watch bookLanguage, not just bookId, and must drop responses from the language it
+ * The dashboard must watch bookLanguage, not just bookId, and must drop responses from the language it
  * has left behind.
  *
  * The book language is mutable in-session (BookService.update writes it; the editor binds
- * [bookLanguage]="book.language" off that same record), and ngOnChanges only keyed on bookId. So on a
- * language switch the chrome flipped (pure getters) while the profile card kept content generated in the
- * PREVIOUS language and no reload was issued. There was also no language in the in-flight guard, so a load
- * started under one language was accepted after the switch.
+ * [bookLanguage]="book.language" off that same record). On a language switch the profile card must
+ * reload, and the in-flight guard must include the language so a load started under one language is not
+ * accepted after the switch.
  *
  * Every request here is driven through an rxjs Subject held OPEN across the assertions. of()/throwError()
- * resolve synchronously, which closes the in-flight window before the context can change, and would pass
- * against the unfixed code.
+ * resolve synchronously, which closes the in-flight window before the context can change.
  */
 describe('BookDashboardComponent watches bookLanguage and drops stale responses (c02)', () => {
   let component: BookDashboardComponent;
@@ -2035,11 +1922,9 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$: of([]), jobs$: of([]) }) },
         {
@@ -2049,7 +1934,7 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
           }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         { provide: BookSummaryService, useValue: { getBookSummaryStatus: () => NEVER, buildBookSummary: () => NEVER } },
         {
@@ -2064,7 +1949,7 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
           provide: ChapterSummaryService,
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
-        // Transitive dep of the hosted character-register child (character-register-editing c2).
+        // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
         {
           provide: AiTierService,
@@ -2147,18 +2032,10 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
       .toBeTrue();
   });
 
-  // w5 (Q4-A): four `onRefresh` stale-response tests LIVED HERE. They pinned the abandoned-request
-  // contract for the bare arrow's refreshProfile call, which is no longer issued by this component. The
-  // same contract is asserted on the component that issues it now, the Book briefs row, against the same
-  // (book, language) key (see `book-summary-status-row.component.spec.ts`, describe 'Q4-A'). The
-  // getProfile and ask halves of the contract are untouched and still covered above and below.
-
-  // Wave 3 / w7 (Q5): THREE `onAsk` stale-response tests LIVED HERE, exactly parallel to the four
-  // `onRefresh` ones noted just above and removed for the same reason: the handler they pinned is gone
-  // with the ask card. What each asserted (guard-before-latch-clear in the next handler, the same in
-  // the error handler, and the switch settling an abandoned request's latch) is a property of the
-  // CONTRACT rather than of `onAsk`, and the contract's remaining participant on this component,
-  // `loadProfile`, is asserted on all three counts by the three tests above.
+  // The stale-response contract (guard before latch clear in the next and error handlers, and the switch
+  // settling an abandoned request's latch) is asserted here for `loadProfile`; the refreshProfile caller,
+  // the Book briefs row, asserts it against the same (book, language) key in
+  // `book-summary-status-row.component.spec.ts`, describe 'Q4-A'.
 
   it('still drops a response abandoned by a bookId switch (the pre-existing axis stays guarded)', () => {
     const staleLoad = profileLoads[0];
@@ -2175,27 +2052,15 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
 });
 
 /**
- * c03: the three localized error labels must actually render.
+ * BookService has no catchError and the app registers no HttpInterceptor (provideHttpClient() is bare in
+ * app.config.ts), so every error reaching the handlers is an HttpErrorResponse whose `message` Angular
+ * always fills: `err.message || label` would show an English transport string in a Hebrew card.
  *
- * All three handlers used to read `err.message || this.label(...)`. BookService wraps nothing in catchError
- * and the app registers no HttpInterceptor (app.config.ts calls provideHttpClient() bare), so every error
- * reaching these handlers is an HttpErrorResponse whose `message` Angular ALWAYS generates non-empty. The
- * left operand was therefore always truthy: the labels were unreachable in BOTH maps, and the user was shown
- * a raw English transport string inside a Hebrew right-to-left card.
- *
- * These specs use a REAL HttpErrorResponse rather than a hand-rolled object, so the `message` under test is
- * the one Angular actually produces; a precondition on every case asserts it is populated, which is what
- * keeps the whole block from passing vacuously against a hypothetical empty-message error.
- *
- * Every request is answered through a Subject held open, and no bookId/language change happens between the
- * request and the error, so the c02 stale guard at the top of each handler PASSES and the assertions really
- * reach the message line.
- *
- * final-r02: the body cases assert the label wins over the SERVER STRING too, not just over the transport
- * string. This API has no user-presentable error body: every deliberate one is `{ error: "..." }` or a bare
- * string, none carries a `message` field, and all of them are English-only internal text written without
- * reference to the request language. Letting one through would reintroduce the same defect from the other
- * side, so the card shows the label whatever the body is and the body stays in the console.
+ * Fixtures: a REAL HttpErrorResponse, with a precondition that its `message` is populated, so no case
+ * passes against an empty message. Each request is answered through a Subject held open, with no
+ * bookId/language change before the error, so each handler's stale guard passes and the assertions reach
+ * the message line. The body cases pin the label over the server string: no error body this API sends
+ * is user-presentable.
  */
 describe('BookDashboardComponent surfaces localized error messages, not transport text (c03)', () => {
   let component: BookDashboardComponent;
@@ -2238,11 +2103,9 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$: of([]), jobs$: of([]) }) },
         {
@@ -2252,7 +2115,7 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
           }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         { provide: BookSummaryService, useValue: { getBookSummaryStatus: () => NEVER, buildBookSummary: () => NEVER } },
         {
@@ -2267,7 +2130,7 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
           provide: ChapterSummaryService,
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
-        // Transitive dep of the hosted character-register child (character-register-editing c2).
+        // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
         {
           provide: AiTierService,
@@ -2337,17 +2200,10 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
       expect(component.loading).toBeFalse();
     });
   });
-  // w5 (Q4-A): `describe('onRefresh')` LIVED HERE. Its three cases pinned that a failed profile refresh
-  // shows a localized label rather than Angular's English transport string. This component no longer
-  // issues that call, and the row that does reports the failure of the profile HALF specifically (so a
-  // succeeded briefs build is not misreported as a total failure), covered in
-  // `book-summary-status-row.component.spec.ts`. The loadProfile cases above are untouched.
-  //
-  // Wave 3 / w7 (Q5): `describe('onAsk')` LIVED HERE, with four cases parallel to loadProfile's. Same
-  // reason again: the handler is gone with the ask card. `failureMessage` itself is unchanged and its
-  // whole contract (always the localized label, never `err.message`, never a server body, raw error to
-  // the console) is still asserted by the loadProfile block above and the diagnostic case below, which
-  // is what those four were re-proving for a second caller.
+  // The `failureMessage` contract (always the localized label, never `err.message`, never a server body,
+  // raw error to the console) is asserted by the loadProfile block above and the diagnostic case below.
+  // The profile refresh failure is reported by the Book briefs row, covered in
+  // `book-summary-status-row.component.spec.ts`.
 
   it('keeps the diagnostic on the developer surface: the raw error is logged, not shown', () => {
     startIn('he');
@@ -2363,25 +2219,16 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
 });
 
 /**
- * c03. THE REAL TRANSITION, not a first mount: a book whose language changes while the dashboard stays
- * mounted and both status rows already hold a loaded status.
+ * A language change while the dashboard stays mounted and both status rows hold a loaded status. Each
+ * row resets from `ngOnChanges`, inside this component's change-detection pass, and a synchronous publish
+ * would make this host replace `spineSignals`, which `<app-stage-spine>` (declared above the rows) has
+ * already been checked against. That does not throw NG0100 (`devModeEqual` treats two non-iterable
+ * objects as equal), so these cases assert that the mounted spine holds the host's current
+ * `spineSignals` and that it describes the new language.
  *
- * The hosted rows reset their context from `ngOnChanges`, which runs INSIDE this component's
- * change-detection pass. The reset nulls the row's status, the row publishes it, and this host assigns a
- * new `spineSignals` object - a binding that `<app-stage-spine>` (declared ABOVE the rows in the template)
- * has already been checked against in the same pass.
- *
- * PREMISE CORRECTION, measured here: this does NOT throw NG0100 on the shipped template. Angular's
- * dev-mode verification pass compares with `devModeEqual`, which treats any two non-iterable objects as
- * equal, and `spineSignals` is an object - so the verification tolerates it. What is observable is the
- * write itself: the mounted spine is left holding an object the host has already replaced, and nothing in
- * this pass corrects it. That is what these cases assert, plus the row-level rule (in the two row specs)
- * that the publish must land outside the pass at all, which is what keeps the first primitive the host
- * ever derives from a row status from turning this into a hard error.
- *
- * The `===` early-return in each row's status setter is what keeps a FIRST MOUNT quiet (null -> null does
- * not publish), which is why no happy-path spec saw this. These cases load a status first, so the reset is
- * a real value change, and then drive the switch the way the editor does.
+ * Each row's status setter returns early on `===`, so a first mount (null -> null) publishes nothing.
+ * These cases load a status first, so the reset is a real value change, then switch the language the
+ * way the editor does.
  */
 describe('BookDashboardComponent survives an in-session language change with loaded row statuses (c03)', () => {
   let component: BookDashboardComponent;
@@ -2428,11 +2275,9 @@ describe('BookDashboardComponent survives an in-session language change with loa
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$: of([]), jobs$: of([]) }) },
         {
@@ -2442,7 +2287,7 @@ describe('BookDashboardComponent survives an in-session language change with loa
           }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         {
           provide: BookSummaryService,
@@ -2519,8 +2364,7 @@ describe('BookDashboardComponent survives an in-session language change with loa
 
     // The verification half of a dev-mode tick, run explicitly (the fixture's detectChanges() does not run
     // it in this Angular version). It tolerates an object-to-object change, so it cannot catch the defect
-    // above on its own - it is here as the guard for the day a primitive above the rows derives from a
-    // row status, which is the same write with a harder failure mode.
+    // above on its own; it guards the day a primitive above the rows derives from a row status.
     expect(() => fixture.checkNoChanges()).not.toThrow();
   });
 
@@ -2567,7 +2411,6 @@ describe('BookDashboardComponent survives an in-session language change with loa
   });
 });
 
-// ─── c07 finding 19: the per-chapter running mark is scoped to CHAPTER_SCOPED_KINDS ──────────────────
 describe('BookDashboardComponent finding 19: the chapter breakdown reads an explicit kind allowlist', () => {
   let component: BookDashboardComponent;
   let fixture: ComponentFixture<BookDashboardComponent>;
@@ -2583,16 +2426,14 @@ describe('BookDashboardComponent finding 19: the chapter breakdown reads an expl
 
   beforeEach(async () => {
     // A live BehaviorSubject, held open, so a test can push a second snapshot AFTER the component has
-    // already mounted and subscribed - mirrors RegistryStub.active in editor-page.component.spec.ts.
+    // already mounted and subscribed (as RegistryStub.pushActive does in editor-page.component.spec.ts).
     activeJobs$ = new BehaviorSubject<TrackedJob[]>([]);
     await TestBed.configureTestingModule({
       imports: [BookDashboardComponent],
       providers: [
-        // w6: the first-run orientation panel reads the served guides through GuidesService, which
-        // injects HttpClient. Stubbed in EVERY TestBed in this file rather than only in the ones that
-        // render the panel: the "new constructor dep breaks the TestBed" trap names the transitive dep
-        // (HttpClient), not the component that introduced it, so a future test that happens to open the
-        // panel would fail somewhere that reads nothing like this change.
+        // The first-run orientation panel reads guides through GuidesService, which injects HttpClient.
+        // Stubbed in EVERY TestBed in this file, not only those that render the panel: a missing
+        // provider names the transitive dep (HttpClient), not the component that introduced it.
         { provide: GuidesService, useValue: { get: () => NEVER, list: () => NEVER } },
         { provide: JobRegistryService, useValue: jasmine.createSpyObj<JobRegistryService>('JobRegistryService', { track: undefined, jobByKindForBook$: of(null) }, { activeJobs$, jobs$: of([]) }) },
         {
@@ -2600,7 +2441,7 @@ describe('BookDashboardComponent finding 19: the chapter breakdown reads an expl
           useValue: jasmine.createSpyObj('BookService', { getProfile: NEVER, refreshProfile: NEVER, getById: NEVER }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         { provide: BookSummaryService, useValue: { getBookSummaryStatus: () => NEVER, buildBookSummary: () => NEVER } },
         {
@@ -2636,15 +2477,11 @@ describe('BookDashboardComponent finding 19: the chapter breakdown reads an expl
   });
 
   /**
-   * Verified independently before this fix (not just trusted from the review): today only `proofread`
-   * ever carries a `chapterId` - `job-registry.service.ts`'s `analysisJobToSource` (the ONLY place a
-   * `TrackedJob.chapterId` is ever set from a reattach) hardcodes `kind: 'proofread'`, and the three
-   * book-level reattach sources (summary/review/style-baseline) never set `chapterId` at all. So this
-   * exact scenario - a NON-proofread kind carrying a chapterId - cannot happen in the shipped product
-   * today. It is exactly the scenario `CHAPTER_SCOPED_KINDS` exists to guard against: a future kind that
-   * starts carrying a chapterId without this reader being updated to know about it. Fails on the reverted
-   * code, which read the bare presence of `chapterId` with no kind check at all (the twin of the
-   * editor-page.component.spec.ts regression test for the same finding).
+   * Today only `proofread` carries a `chapterId` (`analysisJobToSource` in `job-registry.model.ts`
+   * hardcodes `kind: 'proofread'`; the book-level reattach sources never set one), so a NON-proofread
+   * kind carrying a chapterId does not occur yet. It is the scenario `CHAPTER_SCOPED_KINDS` guards
+   * against: a future kind that starts carrying a chapterId. The reader must check the kind, not the bare
+   * presence of `chapterId` (the twin of the regression test in editor-page.component.spec.ts).
    */
   it('ignores a chapterId on a job whose kind is not in CHAPTER_SCOPED_KINDS', () => {
     activeJobs$.next([
@@ -2668,8 +2505,6 @@ describe('BookDashboardComponent finding 19: the chapter breakdown reads an expl
   });
 });
 
-// ─── Wave 3 / w6 (Q10-D): the first-run orientation lifecycle ────────────────────────────────────────
-//
 // The panel itself is pinned by `first-run-orientation.component.spec.ts`. What is pinned HERE is the
 // half the page owns and the panel cannot see: WHEN it is offered, that a dismissal is permanent and per
 // book, that the re-open affordance survives that dismissal, and that a status which has not arrived is
@@ -2736,7 +2571,7 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
           useValue: jasmine.createSpyObj('BookService', { getProfile: NEVER, refreshProfile: NEVER, getById: NEVER }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         // An un-fed Subject behaves exactly like the NEVER these were: the read is issued and stays
         // outstanding, which is the state every test below that does not touch it relies on.
@@ -2777,8 +2612,6 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
     localStorage.removeItem(orientationStorageKey('book-2'));
   });
 
-  // ── FIRST VISIT ──────────────────────────────────────────────────────────────────────────────────
-
   it('offers the panel on a first visit to a book with no builds', () => {
     expect(panel()).withContext('nothing may be decided before the statuses land').toBeNull();
 
@@ -2802,16 +2635,13 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
     expect(panel()).toBeTruthy();
   });
 
-  // ── A READ THAT FAILED IS NOT A READ THAT HAS NOT ANSWERED (w6 fixes c01) ────────────────────────
-  //
-  // Both status rows used to publish NOTHING when their status GET failed, so the host's payload stayed
-  // null for the life of the mount and the decision deferred forever - on the one book the panel exists
-  // for, in a state that renders exactly like a decided-closed one, which is why nothing surfaced it.
+  // A read that FAILED is not a read that has not answered: if a status row publishes nothing on a
+  // failed GET, the host's payload stays null and the decision defers forever, which renders exactly
+  // like a decided-closed one.
   //
   // These drive the REAL rows over Subjects held OPEN across the assertions. A synchronous `of()` or
-  // `throwError()` would collapse the very window the defect lives in: the point is the interval during
-  // which one half has answered and the other has not, and what the page concludes when the second half
-  // ends in a failure instead of an answer.
+  // `throwError()` would collapse the window under test: one half has answered, the other has not, and
+  // the second half ends in a failure instead of an answer.
 
   it('resolves the decision when a status read FAILS, instead of deferring it forever', () => {
     reviewStatus$.next(w6Review());
@@ -2845,9 +2675,8 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
   });
 
   /**
-   * THE OTHER DIRECTION, and the one the fix must not trade away: a read that has simply not come back
-   * yet still decides nothing. The window is held open by an un-fed Subject for the whole assertion,
-   * exactly as a slow network holds it open in the product.
+   * The other direction: a read that has simply not come back yet still decides nothing. The window is
+   * held open by an un-fed Subject for the whole assertion, as a slow network holds it open.
    */
   it('still defers while a status is merely outstanding, and resolves when it lands', () => {
     reviewStatus$.next(w6Review());
@@ -2867,8 +2696,7 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
 
   /**
    * The not-offered answer taken on an unreadable half is PROVISIONAL: it was taken under a fault the
-   * row offers a retry for. This is behavior the page had BEFORE the fix (the state was still undecided
-   * when the retry answered), so resolving the decision must not cost it.
+   * row offers a retry for, so resolving the decision must not stop a later retry from re-taking it.
    */
   it('re-takes the decision when the failed read is retried and answers', () => {
     reviewStatus$.next(w6Review());
@@ -2899,8 +2727,7 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
 
   /**
    * It does not vanish under the author because a build they started while reading it finished. Builds
-   * take minutes and the panel must survive them; a panel that disappeared mid-sentence would be the
-   * blocking failure Q10 constraint names, in its other direction.
+   * take minutes and the panel must survive them.
    */
   it('stays open once offered, even after the book gains a build', () => {
     landStatuses();
@@ -2910,8 +2737,6 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
 
     expect(panel()).toBeTruthy();
   });
-
-  // ── DISMISS, AND RE-OPEN ─────────────────────────────────────────────────────────────────────────
 
   it('dismisses permanently, per book, and remembers it in storage', () => {
     landStatuses();
@@ -2933,8 +2758,8 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
   });
 
   /**
-   * THE FAILURE MODE THE BRIEF NAMES for option C, "undiscoverable when they want it back". The re-open
-   * control is in the header, in every state, and it works after a permanent dismissal.
+   * The re-open control must stay discoverable: it is in the header, in every state, and it works after a
+   * permanent dismissal.
    */
   it('keeps a visible re-open affordance, and it works after the dismissal', () => {
     landStatuses();
@@ -2972,8 +2797,6 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
     expect(panel()).toBeTruthy();
   });
 
-  // ── The guide pointers this page owns ────────────────────────────────────────────────────────────
-
   it('raises ONE output for both guide entry points, carrying the book language', () => {
     const opened: { guideId: string; lang: string }[] = [];
     component.openGuide.subscribe(e => opened.push(e));
@@ -2997,12 +2820,9 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
     expect(opened).toEqual([{ guideId: 'export', lang: 'en' }]);
   });
 
-  // ── Chatbot phase B: a citation chip's focus request lands on a real surface ───────────────────────
-  //
-  // Without these the chips would navigate to the book page and stop there, which is the exact
-  // "half-dead chip" the todo rules out. The assertions are on the mechanisms the dashboard ALREADY
-  // owns (the review-mode output, the review tab, the open tokens), because that is the rule this
-  // handler follows: a chip must not open a second way of doing something a surface already owns.
+  // A citation chip's focus request must land on a real surface, not stop at the book page. The
+  // assertions are on the mechanisms the dashboard already owns (the review-mode output, the review
+  // tab, the open tokens): a chip must not open a second way of doing something a surface already owns.
 
   describe('a citation chip asked for a surface', () => {
     let focus: BookSurfaceFocusService;
@@ -3064,20 +2884,14 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
     });
   });
 
-  // ── c01: the deep link has to land on the FIRST (cold) click ──────────────────────────────────────
-  //
-  // Review finding #4, measured live at a 900px viewport: the findings heading sat at `top: 1442` on the
-  // first click (the dashboard was not mounted when the chip was pressed) and at `top: 556` on the
-  // second, and a cold `?focus=register` left the register card at `top: 3691` WITH ITS SECTION
-  // CORRECTLY EXPANDED. The mode switch, the open token and the anchor were all already right; the
-  // scroll was measured against a page that had not been built yet and the arriving content then pushed
-  // the anchor out from under it.
+  // The deep link has to land on the FIRST (cold) click. When the dashboard is not mounted yet at the
+  // click, a scroll measured against the not-yet-built page is pushed out from under the anchor by the
+  // arriving content, even with the mode switch, open token and anchor all right.
   //
   // THESE TESTS DRIVE THE WINDOW RATHER THAN COLLAPSING IT. The profile GET is a Subject held OPEN
   // across the assertions, so "the content is still arriving" is a state each case OCCUPIES. A
-  // synchronous `of()` would deliver every byte before the request was ever made, which makes the
-  // broken one-shot scroll pass: the old code lands correctly whenever the page is already complete,
-  // and that is precisely the second click, the one that does not matter.
+  // synchronous `of()` would deliver every byte before the request was made, which lets a broken
+  // one-shot scroll pass: it lands correctly whenever the page is already complete (the second click).
   describe('c01: a cold deep link lands on the surface it cites', () => {
     let focus: BookSurfaceFocusService;
     let profile$: Subject<BookProfileDto>;
@@ -3158,9 +2972,9 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
       expect(seen[0].contentLanded)
         .withContext('the held-open profile has deliberately NOT arrived yet').toBeFalse();
 
-      // The load lands. On the live page this is one of eight such arrivals (the two status rows, the
-      // spine, the orientation panel, the ledger, the register and the baseline row are the others);
-      // it is the one a TestBed can hold open deterministically.
+      // The load lands. The profile is one of several late arrivals on the live page (status rows,
+      // spine, orientation panel, ledger, register, baseline row) and the one a TestBed can hold open
+      // deterministically.
       profile$.next(loadedProfile());
       fixture.detectChanges();
 
@@ -3242,20 +3056,16 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
 });
 
 /**
- * ── Wave 3 / w7 (Q5): THE ASK CARD IS GONE, AND A POINTER TO SHOW STANDS WHERE IT STOOD ───────────
- *
- * The card had an input, a send button, an in-flight line, an answer block and a citation strip; Show
- * is the ask surface now. What replaces it is deliberately NOT a second ask box: it is a sentence and
- * a button that opens the dock, kept at the old address for one release so the capability is
- * discoverable where the author last saw it.
+ * The dashboard has no ask card, only a pointer to Show. Show is the ask surface; the pointer
+ * is deliberately NOT a second ask box: it is a sentence and a button that opens the dock.
  *
  * Everything here is asserted against the RENDERED dashboard rather than against the component's
  * fields, because "the handler is deleted" and "the affordance is off the screen" are different
  * claims and only the second one is the removal. Both languages and both directions, since the
  * dashboard is book-scoped chrome.
  *
- * The card only rendered once a profile had loaded, and so does the pointer, so this TestBed answers
- * `getProfile` rather than leaving it open the way most suites in this file do.
+ * The pointer renders only once a profile has loaded, so this TestBed answers `getProfile` rather than
+ * leaving it open the way most suites in this file do.
  */
 describe('BookDashboardComponent - the ask card is gone and Show is pointed to (w7)', () => {
   let component: BookDashboardComponent;
@@ -3283,7 +3093,7 @@ describe('BookDashboardComponent - the ask card is gone and Show is pointed to (
           useValue: jasmine.createSpyObj('BookService', { getProfile: of(profile), refreshProfile: NEVER, getById: NEVER }),
         },
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
-        // c6: transitive dep of the hosted whole-book proofread row (NullInjector guard).
+        // Transitive dep of the hosted whole-book proofread row (NullInjector guard).
         { provide: BookProofreadService, useValue: { getStatus: () => NEVER, start: () => NEVER, cancel: () => NEVER } },
         { provide: BookSummaryService, useValue: { getBookSummaryStatus: () => NEVER, buildBookSummary: () => NEVER } },
         {
@@ -3325,21 +3135,18 @@ describe('BookDashboardComponent - the ask card is gone and Show is pointed to (
     localStorage.removeItem(orientationStorageKey('book-1'));
   });
 
-  // ── (a) the card ────────────────────────────────────────────────────────────────────────────────
-
   it('renders no ask card, and no free-text input in the region the ask card used to occupy', () => {
     // A RENDERED precondition, not a component-state one: a template that drew nothing at all below
-    // the `@else` would still satisfy `component.profile` being truthy, so assert the region the ask
-    // card stood in actually rendered something (finding C6). `.show-pointer-card` is what replaced
-    // the card at that address (see the note at the template).
+    // the `@else` would still satisfy `component.profile` being truthy, so assert the pointer region
+    // actually rendered something. `.show-pointer-card` is that region.
     const region = fixture.debugElement.query(By.css('.show-pointer-card'));
     expect(region)
       .withContext('precondition: the profile-loaded branch actually rendered the region the card stood in')
       .toBeTruthy();
 
-    // Scoped to that region rather than swept over the whole fixture (finding C5): a query over the
-    // entire fixture would also catch an unrelated future input elsewhere on the page (the character
-    // register, for instance) and fail this w7-removal test while naming the ask card.
+    // Scoped to that region rather than swept over the whole fixture: a fixture-wide query would also
+    // catch an unrelated input elsewhere on the page (the character register, for instance) and fail
+    // this test while naming the ask card.
     expect(region.query(By.css('.ask-card')))
       .withContext('the ask card is removed')
       .toBeNull();
@@ -3351,14 +3158,9 @@ describe('BookDashboardComponent - the ask card is gone and Show is pointed to (
       .toBeNull();
   });
 
-  // `carries none of the ask card's strings in either language map` (finding C6) is deleted, not
-  // strengthened: DASHBOARD_LABELS_HE/EN are typed `Record<DashboardLabelKey, string>` over a closed
-  // union, so a leftover retired key is already a compile error and this assertion could never fail at
-  // runtime without also failing to build. The removal (above) and the compiler between them are the
-  // coverage; this test named neither a rendered fact nor anything the type system does not already
-  // guarantee.
-
-  // ── the pointer, in both languages and both directions ──────────────────────────────────────────
+  // No test asserts the ask card's strings are absent from the language maps: DASHBOARD_LABELS_HE/EN
+  // are typed `Record<DashboardLabelKey, string>` over a closed union, so a leftover retired key is
+  // already a compile error.
 
   it('renders the Show pointer in Hebrew, right to left', () => {
     const card = fixture.debugElement.query(By.css('.show-pointer-card'));
@@ -3403,12 +3205,9 @@ describe('BookDashboardComponent - the ask card is gone and Show is pointed to (
     expect(fixture.debugElement.query(By.css('.overview-card'))).toBeTruthy();
   });
 
-  // ── C9: one shared string set, two visual weights ───────────────────────────────────────────────
-  //
-  // The SAME pointer content sits in two slots (here, and the analysis panel). Before this fix the
-  // dashboard's copy carried a heading that was a peer of the page <h3> title and a filled-primary
-  // button, making it the strongest call to action on the page, while the panel's copy was a quiet
-  // outline button under a body-sized heading. One shared string set must not read two different ways.
+  // The SAME pointer content sits in two slots (here, and the analysis panel). One shared string set must
+  // not read two different ways: here it is a card-level h4 and a quiet outline button, not a peer of the
+  // page <h3> title with a filled-primary button (the strongest call to action on the page).
 
   it('uses an h4 heading, a peer of the settings row\'s heading, not h3 (C9)', () => {
     const card = fixture.debugElement.query(By.css('.show-pointer-card'));

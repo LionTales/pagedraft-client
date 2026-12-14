@@ -347,75 +347,35 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   @Output() rewriteApplied = new EventEmitter<ApplyCorrectionEvent>();
 
   /**
-   * Chrome language: 'he' default, 'en' only for an English book.
-   *
-   * P3-36: routed through the shared `resolveCardLang` (card-lang.ts) instead of a local
-   * re-implementation of the same startsWith('en') rule, so this panel cannot drift from every other
-   * card-lang consumer (analysis-panel's suggestion cards). No result DTO exists at this call site, so
-   * only the book language is passed. `resolveCardLang` itself was missing the `.trim()` this local
-   * getter had (only `.toLowerCase()`), so a padded tag like ' En-US ' would have landed in the Hebrew
-   * branch with no hint anything was wrong - exactly the failure mode this nit was written to close.
-   * Fixed at the shared function (card-lang.ts) rather than worked around here, so every consumer gets
-   * the fix, not just this one; caught by this file's own existing padded-tag spec.
+   * Chrome language: 'he' default, 'en' only for an English book. Goes through the shared
+   * `resolveCardLang` (card-lang.ts) so this panel cannot drift from the other card-lang consumers; no
+   * result DTO exists here, so only the book language is passed.
    */
   get langKey(): 'he' | 'en' {
     return resolveCardLang(null, this.bookLanguage);
   }
 
   /**
-   * b2: whether the "Detect issues" affordance is offered at all.
-   *
-   * FALSE for a Hebrew book, because the feature cannot work on THE DEPLOYMENT THAT EXISTS: the button
-   * ran, found nothing, and then explained itself in the server's English. The note that replaces it says
-   * the same thing once, in the reader's language.
-   *
-   * be-c02 CORRECTED THE REASON THIS GIVES. It used to say `LanguageToolEngine`'s Hebrew branch "returns
-   * `Issues = []` with a service-unavailable reason BY DESIGN", and the engine does no such thing. A
-   * Hebrew chapter has FOUR outcomes and only two are empty: a server that ACCEPTS `language=he` returns
-   * real issues with no unavailability at all; a `400` whose `language=auto` retry SUCCEEDS returns that
-   * run's real matches WITH `unavailable: true` and no code; a `400` whose retry fails returns `[]` with
-   * `hebrew-unsupported`; and the checker being off / unreachable / timed out returns `[]` with its own
-   * code. So "cannot work on Hebrew" is a fact about which LanguageTool server is deployed, not about the
-   * language.
-   *
-   * IT IS STILL KEYED ON THE BOOK LANGUAGE ON PURPOSE, and be-c02 is where that was decided rather than
-   * assumed (investigation in `.cursor/plans/post-chatbot-fixes-fixes-2026-08-18.plan.md`): upstream
-   * LanguageTool ships no Hebrew module, no image or compose file in either repo starts one, and
-   * `appsettings.Production.json` carries no `LanguageEngine` section at all, so no Hebrew-capable server
-   * exists to be detected. Keying this on the server's own answer instead (the `languageToolCode` the GET
-   * already returns) is cheap and needs NO new endpoint or config key - it is the change to make in the
-   * same commit that first stands such a server up, and it was deliberately not made before then, because
-   * until then it is neither observable nor verifiable.
-   *
-   * NOTE THE AXIS: this is the BOOK's language (the `bookLanguage` @Input the editor binds from
-   * `book.language`), not the chapter's detected text language. An English book whose chapter happens to
-   * hold Hebrew still gets the button, and the server's `hebrew-unsupported` code then explains the empty
-   * result through the map below.
+   * Whether Detect is offered: only for an English book ({@link langKey} maps every other language to 'he').
+   * No deployed server checks Hebrew: LanguageTool ships no Hebrew module, nothing here starts one, and
+   * `appsettings.Production.json` has no `LanguageEngine` section. A Hebrew chapter has four outcomes, two
+   * empty: real issues (a server accepting `language=he`); a `400` whose `language=auto` retry succeeds
+   * (its matches, `unavailable: true`, no code); a failed retry (`[]`, `hebrew-unsupported`); off,
+   * unreachable or timed out (`[]`, own code). Key this on `languageToolCode` only in the change that deploys
+   * a Hebrew-capable server. The axis is the BOOK's language: an English book holding Hebrew keeps the button.
    */
   get canDetect(): boolean {
     return this.langKey !== 'he';
   }
 
-  // ---- Localized chrome strings (he/en parity). -----------------------------
   // DRAFT Hebrew - flag for native-speaker review before sign-off.
   get titleLabel(): string { return this.langKey === 'he' ? 'בעיות שפה' : 'Language Issues'; }
   /**
-   * b2 KEPT DELIBERATELY, AND NOTHING IN THE DEPLOYMENT WILL EVER MAKE THEM RENDER.
-   *
-   * `canDetect` is false for a Hebrew book, so `detectLabel` / `detectingLabel` / `emptyPromptLabel` /
-   * `emptyCleanLabel` only ever render their `en` arm today.
-   *
-   * c13 CORRECTED THE REASON GIVEN HERE. This note used to say "the day a Hebrew LanguageTool server
-   * exists, `canDetect` flips and these strings render again". IT DOES NOT AND CANNOT: {@link canDetect}
-   * is `langKey !== 'he'` and nothing else, and `langKey` reads the BOOK's language. No server
-   * capability, no config flag and no response field reaches this getter, so standing a Hebrew
-   * LanguageTool server up would change nothing here - the strings would stay dark and this note would
-   * go on reading as a plan that was already true. What WOULD make them render is a CODE change to
-   * {@link canDetect}: keying it on a capability the server reports (a `hebrew-unsupported` code
-   * arriving, or its absence) instead of on the book's language. `be-c02` is the todo that owns that
-   * decision, because it may replace this whole `canDetect`-off-`langKey` design outright. Deleting the
-   * Hebrew arms before then would turn that change into a silent English regression, which is why they
-   * stay - but they stay as CODE FOR A FUTURE DESIGN, not as strings waiting on an ops task.
+   * The Hebrew arms of `detectLabel`, `detectingLabel`, `emptyPromptLabel` and `emptyCleanLabel` never
+   * render: {@link canDetect} is `langKey !== 'he'` and reads only the BOOK's language, so no server
+   * capability, config flag or response field can turn them on. Only a code change keying
+   * {@link canDetect} on a capability the server reports would. They stay so that change does not
+   * become a silent English regression.
    */
   get detectLabel(): string { return this.langKey === 'he' ? 'אתר בעיות' : 'Detect Issues'; }
   get detectingLabel(): string { return this.langKey === 'he' ? 'מאתר...' : 'Detecting...'; }
@@ -470,7 +430,7 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
       : 'The automatic language checker does not support Hebrew, so issue detection is not available for this book. For Hebrew, run the Proofread pass in the Analysis tab.';
   }
 
-  /** Localized banner for an HTTP failure (a 500 used to be indistinguishable from "no issues found"). */
+  /** Localized banner for an HTTP failure, so a 5xx is distinguishable from "no issues found". */
   get requestFailedLabel(): string {
     return this.langKey === 'he'
       ? 'בדיקת השפה נכשלה. אפשר לנסות שוב.' // DRAFT he - needs native review
@@ -478,15 +438,11 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * b2: code -> localized sentence, keyed on `LanguageToolEngine.ServiceUnavailableCode`.
-   *
-   * These four keys (`hebrew-unsupported`, `disabled`, `unavailable`, `timeout`) are NOT the API's whole
-   * vocabulary, the same correction f08 made to `languageToolCode`'s doc in `core/models/language-engine.ts`:
-   * `LanguageToolEngine.cs` has a FIFTH `ServiceUnavailable = true` path (the `he` auto-retry-SUCCESS
-   * branch) that carries no code at all. ANY other value - that fifth path included, and a legacy payload
-   * that carries only the English `languageToolMessage` and no code at all - falls back to
-   * {@link serviceUnavailableFallback}, which is why this ships whether or not the API half is deployed.
-   * The server's own sentence is never rendered: it is English, and this panel is Hebrew by default.
+   * Code -> localized sentence, keyed on the API's `ServiceUnavailableCode` values
+   * (`LanguageToolEngine.Codes`). The four keys are not every unavailable response: the `he`
+   * auto-retry-success path is `ServiceUnavailable = true` with no code. Any other value, that path and a
+   * legacy message-only payload included, falls back to {@link serviceUnavailableFallback}. The server's
+   * own sentence is never rendered: it is English, and this panel is Hebrew by default.
    * DRAFT he on all four - needs native review.
    */
   private static readonly UNAVAILABLE_COPY: Readonly<Record<string, { he: string; en: string }>> = {
@@ -514,46 +470,27 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
     return entry ? entry[this.langKey] : this.serviceUnavailableFallback;
   }
 
-  /** The one code that names the EXPECTED absence on a Hebrew book. Mirrors `LanguageToolEngine.Codes.HebrewUnsupported`. */
+  /** The one code that names the EXPECTED absence on a Hebrew book. Must equal `LanguageToolEngine.Codes.HebrewUnsupported`. */
   private static readonly HEBREW_UNSUPPORTED_CODE = 'hebrew-unsupported';
 
   /**
-   * c13: the LEGACY (code-less) spelling of that same expected absence.
-   *
-   * An API build that predates `languageToolCode` sends only the English `languageToolMessage`, and on
-   * the Hebrew branch that sentence is "The language checker doesn't support Hebrew. Use a LanguageTool
-   * server with Hebrew support ...". This matches a NEGATED "support Hebrew" and nothing else, because
-   * the whole point of the scoping is that a message which does not say that is a REAL outage and must
-   * banner. Deliberately narrow: the three other legacy sentences ("is turned off in settings", "isn't
-   * available right now", "took too long to respond") must all fall through to the banner, and so must
-   * the API's fifth ServiceUnavailable path ("Checked using auto-detected language (requested language
-   * isn't supported by this server).") - that one names no language, the check actually RAN, and telling
-   * it apart from an outage is `be-c02`'s job, not a substring's.
+   * The legacy (code-less) spelling of that same expected absence: an API build without
+   * `languageToolCode` sends only the English `languageToolMessage`, which on the Hebrew branch is "The
+   * language checker doesn't support Hebrew. ...". Deliberately narrow, matching a NEGATED "support
+   * Hebrew" and nothing else: the other legacy sentences ("turned off in settings", "isn't available
+   * right now", "took too long to respond") must fall through to the banner, and so must the auto-retry
+   * path's "Checked using auto-detected language ...", which names no language and whose check did run.
    */
   private static readonly LEGACY_HEBREW_UNSUPPORTED_MESSAGE =
     /(?:does\s+not|doesn.?t|cannot|can\s*not|can.?t|no)\s+support\s+hebrew/i;
 
   /**
-   * c13: is this absence the EXPECTED one on this book, i.e. the one {@link detectUnsupportedNote}
-   * already states permanently?
-   *
-   * THIS IS THE WHOLE SCOPING RULE, and it replaces a bare `!canDetect`. Keying suppression on the book
-   * language alone swallowed all four codes and the code-less case, so a Hebrew book whose checker was
-   * switched off, unreachable or timing out said only "the automatic language checker does not support
-   * Hebrew" - a confident, WRONG explanation of a real outage, with the outage itself invisible. The
-   * asymmetry was the tell: the identical response put a banner on an English book and nothing at all on
-   * a Hebrew one.
-   *
-   * Three clauses, in order:
-   *  1. `canDetect` true (an English book) - NOTHING is expected there. That book carries no standing
-   *     note, so every reason it gets, including `hebrew-unsupported` for an English book whose chapter
-   *     holds Hebrew text, is news and banners.
-   *  2. A code that is present and is NOT `hebrew-unsupported` - a real, named reason. Banner it, in the
-   *     reader's language.
-   *  3. No code at all - fall back to the message, and ONLY the legacy Hebrew-unsupported sentence
-   *     counts. Anything else (including a message that is absent entirely) is treated as an outage,
-   *     which is the safe direction: an over-reported outage is visible and correctable, a swallowed one
-   *     is not.
+   * Is this absence the expected one, which {@link detectUnsupportedNote} already states? The whole
+   * suppression rule; keying it on `!canDetect` alone would hide a real outage on a Hebrew book. In order:
+   *  1. `canDetect` (an English book): nothing is expected; every reason banners.
+   *  2. A code other than `hebrew-unsupported`: a real reason, which banners.
+   *  3. No code: only the legacy Hebrew-unsupported sentence counts; anything else, an absent message
+   *     included, is an outage.
    */
   private isExpectedAbsence(code: unknown, message: unknown): boolean {
     if (this.canDetect) return false;
@@ -575,38 +512,14 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   requestErrorMessage: string | null = null;
 
   /**
-   * f01: WHICH empty-state line renders, as ONE total function of the panel's state.
-   *
-   * The empty state is a cross product of {he, en} x {not-yet-detected, detected-clean,
-   * detected-with-issues} x {no banner, unavailable banner, request-error banner}, and the previous
-   * three-*ngIf form left one of its cells rendering two contradictory statements at once. Deciding it
-   * here makes "exactly one line, or none" a property of the code instead of an invariant three
-   * separate conjunctions have to agree on. The order below IS the rule:
-   *
-   *  1. `none` - A BANNER IS SPEAKING, and a banner is the only statement in its cell. Both banners say
-   *     the text was NOT checked (the checker was unavailable, or the request never answered), so no
-   *     line about the text may sit under either one - neither the clean claim ("No issues detected")
-   *     nor the prompt, which would invite a second press while the failure is still on screen, nor the
-   *     capability note.
-   *  2. `unsupported` - the checker cannot work on this book at all, so the capability note stands in
-   *     for the button that is not there.
-   *  3. `clean` / `prompt` - the ordinary two states: the checker ran and found nothing, or it has not
-   *     run yet.
-   *
-   * final-r03: 1 AND 2 WERE THE OTHER WAY ROUND, AND c13 IS WHAT MADE THAT WRONG. The `unsupported` arm
-   * outranked the banners on the stated ground that it "is a fact about the deployment, not a claim
-   * about one request" - true while `!canDetect` meant the checker had nothing to say about this book,
-   * which is what it meant before c13. c13 scoped the Hebrew suppression to the EXPECTED absence so a
-   * genuine outage (`timeout` / `disabled` / `unavailable`) now reaches a Hebrew book as a banner, and
-   * `!canDetect` is still true for that book - so the standing "does not support Hebrew" note printed
-   * underneath the outage banner and told the reader the failure was expected and not worth retrying.
-   * Two statements in one cell, which is the exact defect this getter was written to make impossible,
-   * arriving through c13's own fix. The banner outranks the note: an outage is a fact about THIS request
-   * and it is the one the reader can act on. The `hebrew-unsupported` cell is unaffected, because c13
-   * leaves it with no banner at all, so it still falls through to the note.
-   *
-   * `detected-with-issues` never reaches here at all: the template renders the issue list instead of
-   * this block whenever `issues.length > 0`.
+   * Which empty-state line renders: one total function of language x detected x banner, so a cell holds
+   * one statement or none. The order is the rule:
+   *  1. `none`: a banner speaks. Both banners say the text was NOT checked, so no clean claim, prompt or
+   *     capability note sits under either; the banner outranks the note because the reader can act on it.
+   *  2. `unsupported`: the checker cannot work on this book (`hebrew-unsupported` sets no banner, so it
+   *     lands here).
+   *  3. `clean` / `prompt`: the checker ran and found nothing, or has not run yet.
+   * With issues, the template renders the list instead.
    */
   get emptyStateLine(): 'unsupported' | 'prompt' | 'clean' | 'none' {
     if (this.requestErrorMessage || this.serviceUnavailableMessage) return 'none';
@@ -631,12 +544,10 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * c03: the (bookId, chapterId) tuple a request was issued FOR, captured at issue time.
-   *
-   * Every response handler compares this against the panel's live tuple before touching anything. The
-   * offsets in an issue are indexes into ONE chapter's text, and `applySuggestion` emits them straight
-   * to the editor, so a response that lands after the reader has moved on must not be allowed to set
-   * `issues` - the editor would apply chapter A's range into chapter B's document.
+   * The (bookId, chapterId) tuple a request was issued FOR, captured at issue time. Every response
+   * handler compares it against the panel's live tuple before touching anything: an issue's offsets index
+   * ONE chapter's text and `applySuggestion` emits them straight to the editor, so a response that lands
+   * after the reader moved on would apply chapter A's range into chapter B's document.
    */
   private requestKeyFor(bookId?: string, chapterId?: string): string {
     return `${bookId ?? ''}||${chapterId ?? ''}`;
@@ -647,23 +558,20 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * c03: THE ONE in-flight issue fetch, GET or detect.
-   *
-   * Both kinds write the same three fields (`issues`, `hasDetected`, the banners), so a second fetch of
-   * EITHER kind supersedes the first rather than racing it: the stale-context guard alone cannot settle
-   * two requests for the SAME key resolving out of order, and there the older, slower one wins.
+   * The one in-flight issue fetch, GET or detect. Both kinds write the same fields (`issues`,
+   * `hasDetected`, the banners), so a second fetch of either kind supersedes the first rather than
+   * racing it: the stale-context guard cannot settle two requests for the SAME key resolving out of
+   * order, and there the older, slower one would win.
    */
   private inFlightFetch?: Subscription;
-  /** c03: same rule for the rewrite call, which owns `rewrittenText` and the `isRewriting` latch. */
+  /** Same rule for the rewrite call, which owns `rewrittenText` and the `isRewriting` latch. */
   private inFlightRewrite?: Subscription;
 
   /**
-   * c03: drop the in-flight fetch AND LOWER ITS LATCH IN THE SAME PLACE.
-   *
-   * Unsubscribing destroys the handlers that would have lowered `isDetecting`, and a stranded
-   * `isDetecting` disables the Detect button for the rest of the panel's life. So the cancel point owns
-   * the latch: whoever cancels leaves the spinner down, and a caller that is about to issue its own
-   * request raises it again immediately afterwards.
+   * Drop the in-flight fetch and lower its latch in the same place. Unsubscribing destroys the handlers
+   * that would have lowered `isDetecting`, and a stranded `isDetecting` disables the Detect button for
+   * the rest of the panel's life. So the cancel point owns the latch; a caller about to issue its own
+   * request raises it again afterwards.
    */
   private cancelInFlightFetch(): void {
     this.inFlightFetch?.unsubscribe();
@@ -671,7 +579,7 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
     this.isDetecting = false;
   }
 
-  /** c03: the rewrite counterpart, with its own latch lowered at the same cancel point. */
+  /** The rewrite counterpart, with its own latch lowered at the same cancel point. */
   private cancelInFlightRewrite(): void {
     this.inFlightRewrite?.unsubscribe();
     this.inFlightRewrite = undefined;
@@ -688,9 +596,9 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['bookId'] || changes['chapterId']) {
-      // c03: cancel BEFORE resetting, so the abandoned request cannot write into the new context even
-      // if its handler had already been queued. Both cancels lower their own latch, which is what keeps
-      // a chapter switch during a detect from stranding the button at "Detecting...".
+      // Cancel BEFORE resetting, so the abandoned request cannot write into the new context. Both
+      // cancels lower their own latch, which keeps a chapter switch during a detect from stranding the
+      // button at "Detecting...".
       this.cancelInFlightFetch();
       this.cancelInFlightRewrite();
       this.issues = [];
@@ -704,24 +612,20 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
     }
   }
 
-  /** c03: a panel torn down mid-request must not keep a live subscription writing into a dead view. */
+  /** A panel torn down mid-request must not keep a live subscription writing into a dead view. */
   ngOnDestroy(): void {
     this.cancelInFlightFetch();
     this.cancelInFlightRewrite();
   }
 
   /**
-   * Set (or clear) the checker-unavailable banner from a response.
+   * Set (or clear) the checker-unavailable banner from a response. Suppressed only for the expected
+   * absence ({@link isExpectedAbsence}), not for a whole language: on a Hebrew book "does not support
+   * Hebrew" is what {@link detectUnsupportedNote} already states, and every other reason (off,
+   * unreachable, timed out, unrecognized) is news that banners in the reader's language.
    *
-   * SUPPRESSED FOR THE EXPECTED ABSENCE, NOT FOR A WHOLE LANGUAGE. On a Hebrew book "the checker does
-   * not support Hebrew" is the permanent state {@link detectUnsupportedNote} already states once, so
-   * repeating it in a banner would be the panel saying one thing twice. Every OTHER reason - switched
-   * off, unreachable, timed out, or a reason this build does not recognize - is an event, it is news to
-   * the reader, and it banners in the reader's language. {@link isExpectedAbsence} is the rule.
-   *
-   * The `message` argument exists only for the code-less legacy payload; it is never rendered (it is the
-   * server's English, which is what bug 3 was), it is only READ, to tell the legacy spelling of the
-   * expected absence apart from the legacy spelling of an outage.
+   * `message` exists only for the code-less legacy payload and is never rendered (it is the server's
+   * English); it is read only to tell the legacy expected absence apart from a legacy outage.
    */
   private applyUnavailable(unavailable: unknown, code: unknown, message: unknown): void {
     if (!unavailable || this.isExpectedAbsence(code, message)) {
@@ -732,50 +636,25 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * f02: THE RULE FOR A FAILED FETCH, and it is one rule for BOTH fetch paths.
-   *
-   * A failure CLEARS THE PREVIOUS RESULT and leaves the failure banner as the only statement:
-   *
-   *  - `issues` goes empty, because a list the panel cannot refresh is still rendered as though it
-   *     described the text now in the editor, and `applySuggestion` emits its `startOffset`/`endOffset`
-   *     straight to the editor. A suggestion list whose offsets may no longer match the document is a
-   *     shape this workspace has already paid for; the failure is the moment to drop it.
-   *  - `hasDetected` goes false, because it is the panel's "the checker has answered for this text"
-   *     flag and a failed request is not an answer.
-   *  - `serviceUnavailableMessage` is cleared, because otherwise a previous unavailable banner STACKS
-   *     with this one and the panel says "the checker is unavailable" and "the check failed" at once.
-   *     Exactly one banner describes the last thing that happened.
-   *
-   * Both error handlers call THIS, so they cannot drift apart: the two-error-handler pair is the sibling
-   * shape where fixing one and leaving the other is the recorded failure.
+   * The one rule for a failed fetch, shared by both error handlers so they cannot drift apart. It clears
+   * the previous result and leaves the failure banner as the only statement:
+   *  - `issues` empties: `applySuggestion` emits their offsets straight to the editor, and a list the
+   *    panel cannot refresh may no longer match the document.
+   *  - `hasDetected` goes false: a failed request is not an answer from the checker.
+   *  - `serviceUnavailableMessage` clears, so exactly one banner describes the last thing that happened.
    */
   private applyRequestFailure(): void {
     this.issues = [];
     this.hasDetected = false;
     this.serviceUnavailableMessage = null;
-    // b2: was a console line, which left a 5xx looking exactly like "no issues found".
     this.requestErrorMessage = this.requestFailedLabel;
   }
 
   /**
-   * P3-37 (deliberately LEFT UNGATED - do not gate without re-reading this note): unlike
-   * {@link detectIssues}, this GET runs on every mount/chapter switch regardless of {@link canDetect},
-   * so a Hebrew book (canDetect false) still asks the server to normalize+detect for a feature the UI
-   * hides. Gating it on `canDetect` looks like the obvious follow-up to b2, but it would strand the ONE
-   * path that can put a real Hebrew {@link requestFailedLabel} on screen at all: `detectIssues` already
-   * refuses to run when `!canDetect`, and `emptyStateLine` forces the 'unsupported' note over any
-   * `hasDetected`/prompt line, but NEITHER banner in the template is gated by `canDetect` - so this GET
-   * is the only request a Hebrew book ever issues, and therefore the only way a Hebrew reader learns
-   * that anything is wrong with the checker at all. Gating it would silence that, trading a real outage
-   * signal for the pipeline savings.
-   *
-   * c13 LANDED AND MADE THAT SIGNAL WORTH KEEPING. Its rescoping of {@link isExpectedAbsence} means this
-   * GET now carries TWO kinds of news to a Hebrew reader, not one: the `requestErrorMessage` banner when
-   * the request itself fails, and the `serviceUnavailableMessage` banner when the request succeeds and
-   * the server reports the checker off / unreachable / timed out. Before c13 the second was swallowed
-   * whole, so gating this GET would have cost only the first. It now costs both. `be-c02` may still
-   * replace the whole `canDetect`-off-`langKey` design; gate this only after it lands and re-confirms
-   * where the outage signal should live.
+   * Not gated on {@link canDetect}, unlike {@link detectIssues}: on a Hebrew book this GET (which runs
+   * detection server-side) is the only issue fetch, so the only path that can show either banner (request
+   * failed; checker off, unreachable or timed out). Gate it only with a redesign of `canDetect` that
+   * decides where the outage signal lives.
    */
   loadIssues(): void {
     if (!this.bookId || !this.chapterId) return;
@@ -785,17 +664,17 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
     this.requestErrorMessage = null;
     this.inFlightFetch = this.languageEngineService.getIssues(this.bookId, this.chapterId).subscribe({
       next: (res) => {
-        // c03: THE GUARD RUNS FIRST, before any flag is set or cleared. A stale response must be a
-        // complete no-op, not a partial write.
+        // The guard runs first, before any flag is set or cleared: a stale response must be a complete
+        // no-op, not a partial write.
         if (key !== this.currentRequestKey) return;
         this.issues = res.issues;
         this.hasDetected = true;
         this.applyUnavailable(res.languageToolUnavailable, res.languageToolCode, res.languageToolMessage);
       },
       error: () => {
-        // c03: guard first here TOO - a stale failure must not banner over the current chapter, which
-        // is fine to leave as it is. The latch is already down (this path never raised it, and a
-        // context change lowered whatever was up at `cancelInFlightFetch`).
+        // Guard first here too: a stale failure must not banner over the current chapter. The latch is
+        // already down (this path never raised it, and a context change lowered whatever was up at
+        // `cancelInFlightFetch`).
         if (key !== this.currentRequestKey) return;
         this.applyRequestFailure();
       }
@@ -806,9 +685,9 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
     if (!this.bookId || !this.chapterId || this.isDetecting || !this.canDetect) return;
 
     const key = this.currentRequestKey;
-    // c03: supersede any fetch already running for this chapter (an auto GET from mount can still be
-    // open when the reader presses Detect, and it writes the same fields). This lowers `isDetecting`,
-    // so raise it AFTER the cancel, never before.
+    // Supersede any fetch already running for this chapter (the mount GET can still be open when the
+    // reader presses Detect, and it writes the same fields). The cancel lowers `isDetecting`, so raise
+    // it AFTER the cancel, never before.
     this.cancelInFlightFetch();
     this.isDetecting = true;
     this.requestErrorMessage = null;
@@ -825,8 +704,8 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
         );
       },
       error: () => {
-        // c03: guard first, THEN lower the latch. The early return does not strand it: the only way to
-        // get here stale is a context change, and `ngOnChanges` lowered it at the cancel point.
+        // Guard first, THEN lower the latch. The early return does not strand it: the only way to get
+        // here stale is a context change, and `ngOnChanges` lowered it at the cancel point.
         if (key !== this.currentRequestKey) return;
         this.isDetecting = false;
         this.applyRequestFailure();
@@ -835,9 +714,8 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * c03 EXTENDS TO REWRITE, which is the same defect in the same file: `rewrittenText` is offered to the
-   * reader as a replacement for the chapter now open, and `applyRewrite` emits it as a full-text
-   * correction, so chapter A's rewrite landing after a switch to B would offer to overwrite B.
+   * Guarded by the request key like the fetches: `applyRewrite` emits `rewrittenText` as a full-text
+   * correction for the open chapter, so chapter A's rewrite landing after a switch to B would overwrite B.
    */
   rewriteText(): void {
     if (!this.bookId || !this.chapterId || this.isRewriting || !this.canRewrite) return;

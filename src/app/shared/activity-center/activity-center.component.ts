@@ -23,7 +23,7 @@ import {
 import { AppOverlayService } from '../../core/services/app-overlay.service';
 import { formatRelativeTime } from '../../core/utils/relative-time';
 
-// ── i18n label map (app-level chrome: Hebrew-default) ────────────────────────
+// i18n label map (app-level chrome: Hebrew-default).
 // DRAFT he - needs native review
 // Exported for label-parity unit tests (tests assert LABELS_HE and LABELS_EN have identical key sets).
 export const LABELS_HE: Record<string, string> = {
@@ -37,9 +37,8 @@ export const LABELS_HE: Record<string, string> = {
   failed:         'נכשל',              // DRAFT he - needs native review
   canceled:       'בוטל',             // DRAFT he - needs native review
   // kind labels
-  // Wave 3 / w6 (Q9-C): this kind is the BOOK-LEVEL build the wave settled as "Book briefs" /
-  // "תקצירי ספר", not the per-chapter pass. It carried the pass's old word ('סיכום') until the rename,
-  // so the activity list showed the two colliding terms one row apart, which is the collision Q9 exists
+  // `summary` is the BOOK-LEVEL build, "Book briefs" / "תקצירי ספר", not the per-chapter pass: its word
+  // ('סיכום') here would put the two colliding terms one row apart, the collision the vocabulary exists
   // to remove. Renamed to the stage-2 vocabulary. DRAFT he - w8 native sweep.
   summary:           'תקצירי ספר',     // DRAFT he - needs native review
   review:            'סקירה',          // DRAFT he - needs native review
@@ -71,24 +70,21 @@ const KIND_ICONS: Record<JobKind, string> = {
   summary:             '📋',
   review:              '🔍',
   proofread:           '✏️',
-  // f03: was 📐, the same glyph ANALYSIS_TYPE_ICONS gives LinguisticAnalysis below - a style-baseline
-  // build and an in-flight Linguistic chapter run rendered visually identical. Palette reads as "style"
-  // without colliding with anything else in this file's combined glyph set (see the spec's combined
-  // kind+type uniqueness test).
+  // Never 📐, which ANALYSIS_TYPE_ICONS gives LinguisticAnalysis: the combined kind+type glyph set must
+  // be unique (pinned by the spec), or two rows look identical. The one exception is the `proofread`
+  // kind, which shares ✏️ with the `Proofread` type on purpose as the fallback.
   'style-baseline':    '🎨',
   'book-proofread':    '📖',
 };
 
 /**
- * Wave 3 / w5, the audit's second Activity Center content fix.
+ * Per-`analysisType` row glyph. Every chapter or scene analysis rides the SINGLE `proofread` job kind,
+ * so the kind alone would put a proofreading pencil on a Summarize run. The row title resolves on the
+ * same discriminator (`titleForJob`), so title and icon agree.
  *
- * Every chapter or scene analysis rides the SINGLE `proofread` job kind, so before this map the kind was
- * the only thing the icon could be derived from and an in-flight Summarize run wore a proofreading pencil
- * beside a correct title. The row title already resolves per `analysisType` (see `titleForJob`), so the
- * icon now uses the same discriminator: title and icon agree by construction rather than by luck.
- *
- * An analysis type absent from this map falls back to the kind icon, which is the safe direction: a new
- * type gets the generic chapter-run glyph until someone chooses one, never a wrong specific one.
+ * A type absent from this map falls back to the kind icon, which for a chapter run is the `proofread`
+ * kind's ✏️, the `Proofread` type's own glyph; the spec fails on a type in `ANALYSIS_TYPE_LABELS` that
+ * has no entry here, so give a new type its own glyph.
  */
 const ANALYSIS_TYPE_ICONS: Record<string, string> = {
   Proofread:          '✏️',
@@ -96,9 +92,8 @@ const ANALYSIS_TYPE_ICONS: Record<string, string> = {
   LinguisticAnalysis: '📐',
   LiteraryAnalysis:   '📚',
   Summarization:      '📝',
-  // Wave 3 / w7 made Custom unstartable, so no NEW job can wear this glyph. Kept rather than deleted:
-  // this map is keyed by `analysisType` and the fallback for an unmapped type is the generic kind
-  // icon, so the only thing removing it could change is how a Custom row looks if one ever appears.
+  // Custom is unstartable, so no new job wears this glyph; it stays for a Custom row that still appears,
+  // which would otherwise fall back to the generic kind icon.
   Custom:             '💬',
 };
 
@@ -112,32 +107,18 @@ const STATUS_CLASS: Record<JobStatus, string> = {
 };
 
 /**
- * rf-f01: the Activity Center, now the ACTIVITY TAB of the app dock (merged in chatbot phase A.1, w1).
+ * The Activity Center: the ACTIVITY TAB body of the app dock, reading job state from
+ * JobRegistryService. App-level chrome, Hebrew-default (RTL).
  *
- * Reads job state from JobRegistryService. App-level chrome is Hebrew-default (RTL).
+ * It has no bell, backdrop or shell of its own: the dock owns the launcher (which carries the live job
+ * badge), the drawer's edge and slide, and the close control. Do not put a second affordance in the top
+ * inline-start corner: that is where the drawer's own header sits.
  *
- * ── What the merge took away, and what it deliberately kept ────────────────────────────────────────
- * GONE: the fixed bell in the top inline-start corner, its backdrop, and the fixed slide-over shell.
- * The bell is gone rather than restyled because that corner is where the assistant's own header sits
- * in Hebrew, and a bell there overlapped the word "עוזר"; a moved-but-still-present second affordance
- * would have left the overlap one layout change away. The single dock launcher at the bottom carries
- * the bell's live job badge, which was the bell's reason to exist.
+ * `panelOpen` routes through {@link AppOverlayService} and means "the activity TAB is the one showing".
+ * Gating the content on it keeps this tab's rows out of the assistant tab, and the component stays
+ * MOUNTED across tab switches so neither tab's state is thrown away by the other.
  *
- * KEPT, unchanged on purpose: `panelOpen` still routes through {@link AppOverlayService}, exactly the
- * seam c2 introduced. It now means "the activity TAB is the one showing" rather than "this overlay
- * won the exclusion", which is the same question from the panel's point of view, so every caller and
- * every spec that drives `panelOpen` still reads correctly. Gating the content on it is what keeps
- * this tab's rows out of the assistant tab, and the component stays MOUNTED across tab switches so
- * neither tab's state is thrown away by the other.
- *
- * RTL approach: the host [dir] attribute is set from the app language (Hebrew -> rtl). The dock owns
- * the drawer's edge and its slide; this component contributes no fixed positioning of its own.
- *
- * Per-row title language: since the Activity Center is app-level chrome (not book-scoped), we do not
- * have a reliable per-row book language at render time. We use the app language (Hebrew by default)
- * and show `titleHe` for Hebrew app language, `titleEn` for English. This is documented in the
- * component for future per-row language enrichment if TrackedJob gains a bookLanguage field.
- *
+ * The host `dir` follows the app language. Row titles use the app language too (see {@link rowTitle}).
  * No em-dash in any user-facing string.
  */
 @Component({
@@ -246,10 +227,9 @@ export class ActivityCenterComponent implements OnDestroy {
   private panelOpenState = false;
 
   constructor() {
-    // The open/closed state of this panel is OWNED by AppOverlayService, not by this component
-    // (chatbot phase A, c2; re-pointed at the dock's tab selection in phase A.1, w1). The dock is a
-    // single drawer with two tabs, so "showing" means the activity tab is the selected one. The state
-    // therefore arrives by subscription (the dock, or a sibling tab, can change it) and marks for check.
+    // The open/closed state of this panel is OWNED by AppOverlayService: "showing" means the dock's
+    // activity tab is the selected one. It arrives by subscription (the dock, or a sibling tab, can
+    // change it) and marks for check.
     this.overlays
       .isTabShowing$('activity')
       .pipe(takeUntil(this.destroy$))
@@ -274,8 +254,7 @@ export class ActivityCenterComponent implements OnDestroy {
   }
 
   /**
-   * App-level chrome language. Hebrew-default per app-level i18n convention.
-   * Hardcoded to 'he' for now (no global i18n service exists); change here when one is added.
+   * App-level chrome language, Hebrew-default. Hardcoded because no global i18n service exists.
    */
   private readonly appLang: 'he' | 'en' = 'he';
 
@@ -286,16 +265,13 @@ export class ActivityCenterComponent implements OnDestroy {
   }
 
   /**
-   * All tracked jobs, newest-first. The registry stores jobs in insertion order (oldest first per
-   * the BehaviorSubject upsert), so we sort by updatedAt descending here for newest-first display.
+   * All tracked jobs, newest-first by updatedAt (the registry stores them oldest-first, in insertion
+   * order). A 60s timer re-renders the list after terminal jobs stop emitting, so "לפני X דקות" /
+   * "X minutes ago" does not freeze at finalize time.
    *
-   * A low-frequency timer (60s cadence) is merged in via combineLatest so that the async pipe
-   * re-renders once a minute even after terminal jobs stop emitting from the registry. This keeps
-   * "לפני X דקות" / "X minutes ago" from freezing at finalize time.
-   *
-   * c03: one row per RUN. A whole-book proofread's per-chapter children are folded into the run's own
-   * row ({@link topLevelJobs}), which already carries the run's chapter counts and percent; before this a
-   * 30-chapter run listed 30 'Proofread' rows under it.
+   * One row per RUN: a whole-book proofread's per-chapter children fold into the run's own row
+   * ({@link topLevelJobs}), which carries the run's chapter counts and percent. A child still running
+   * under a parent that already ended keeps a row of its own.
    */
   readonly jobs$ = combineLatest([
     this.registry.jobs$,
@@ -308,9 +284,9 @@ export class ActivityCenterComponent implements OnDestroy {
     })),
   );
 
-  // The live job COUNT is not read here any more: it belongs to the dock's single launcher (and to
-  // the activity tab itself while the drawer is open), because that is the affordance the author sees
-  // when this panel is closed. See `AppDockComponent.activeCount$`.
+  // The live job COUNT is not read here: it belongs to the dock's launcher (and to the activity tab
+  // while the drawer is open), the affordance the author sees while this panel is closed. See
+  // `AppDockComponent.activeCount$`.
 
   /**
    * Dismiss this tab's panel (a row's "view" link navigates, so it closes the dock behind itself).
@@ -332,10 +308,8 @@ export class ActivityCenterComponent implements OnDestroy {
   }
 
   /**
-   * Per-row title: uses the app language to pick titleHe vs titleEn.
-   * Rationale: the Activity Center is app-level chrome (Hebrew-default); we do not have a reliable
-   * per-row book language at this level. A future enhancement could add bookLanguage to TrackedJob.
-   * Fallback: if the chosen title is empty, fall back to the other language.
+   * Per-row title in the APP language (titleHe vs titleEn): this is app-level chrome and has no
+   * reliable per-row book language. An empty title falls back to the other language.
    */
   rowTitle(job: TrackedJob): string {
     if (this.appLang === 'he') {
@@ -345,11 +319,9 @@ export class ActivityCenterComponent implements OnDestroy {
   }
 
   /**
-   * The glyph for one row. Per ANALYSIS TYPE first (w5), falling back to the job kind.
-   *
-   * Takes the whole job rather than just the kind because the kind alone cannot name a chapter run: all
-   * six analysis types share the `proofread` kind, which is why an in-flight Summarize used to show a
-   * proofreading pencil. Same discriminator the row title already uses.
+   * The glyph for one row: per ANALYSIS TYPE first, falling back to the job kind. Takes the whole job
+   * because the kind alone cannot name a chapter run (every analysis type shares the `proofread` kind);
+   * the row title uses the same discriminator.
    */
   kindIcon(job: Pick<TrackedJob, 'kind' | 'analysisType'>): string {
     if (job.analysisType) {
@@ -364,19 +336,18 @@ export class ActivityCenterComponent implements OnDestroy {
   }
 
   /**
-   * Whether a row's job is over (c05). The registry's own `isTerminal` predicate is reused rather than
-   * hand-rolled, so "over" means exactly what it means everywhere else. Only the progress bar reads
-   * this: a terminal row with a null percent must not render the pulsing indeterminate treatment.
+   * Whether a row's job is over, by the registry's own `isTerminal`, so "over" means what it means
+   * everywhere else. Only the progress bar reads this: a terminal row with a null percent must not
+   * render the pulsing indeterminate treatment.
    */
   isEnded(status: JobStatus): boolean {
     return isTerminal(status);
   }
 
   /**
-   * Whether this row may render the bare `completed/total` pair (c02). Delegates to the registry's
+   * Whether this row may render the bare `completed/total` pair. Delegates to the registry's
    * {@link showsChunkCounts} rather than re-testing `totalChunks !== null` here, so the Activity Center,
-   * the in-page indicator and the run dialog cannot end up disagreeing about which KINDS show counts.
-   * This surface is the one that sees every kind, so it is the one the widening actually bit.
+   * the in-page indicator and the run dialog cannot disagree about which KINDS show counts.
    */
   showsCounts(job: TrackedJob): boolean {
     return showsChunkCounts(job);

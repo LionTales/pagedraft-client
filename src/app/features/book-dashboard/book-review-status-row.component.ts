@@ -13,11 +13,10 @@ import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-
 export type BookReviewState = 'building' | 'not-built' | 'ready' | 'stale' | 'needs-summary' | 'unknown';
 
 /**
- * wb3-c01: whole-book developmental review status row + build orchestration, relocated out of the
- * per-chapter analysis panel into the book-scoped dashboard. Self-contained: it reads its own status,
- * drives the BUILDING/READY/STALE/NOT-BUILT/NEEDS-SUMMARY state machine, owns the consent gate + the
- * build-outcome banner (failed/degraded), and runs the Subject-driven progress poll. The review is keyed
- * by (bookId, language); a change to either tears the build down and re-reads status.
+ * Whole-book developmental review status row and build orchestration on the book dashboard. It reads
+ * its own status, drives the BUILDING/READY/STALE/NOT-BUILT/NEEDS-SUMMARY state machine, owns the consent
+ * gate and the build-outcome banner (failed/degraded), and runs the progress poll. Keyed by (bookId,
+ * language): a change to either tears the build down and re-reads status.
  *
  * `loadBookReviewStatus()` is public so the host can refresh this row after a sibling book-summary build
  * finishes (a finished summary clears the review's "build summary first" gate and may mark it stale).
@@ -34,27 +33,20 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   /** Book language (e.g. 'he', 'en'). Defaults to 'he'. Drives localization, [dir], and the status key. */
   @Input() bookLanguage: string | null = null;
   /**
-   * How many chapters the book has, from the host's already-loaded chapter list. This row already refuses
-   * a build when the briefs are missing, but on a book with ZERO chapters that refusal named a prerequisite
-   * the author could not walk either: the briefs row is itself refused on the same screen. With no chapters
-   * the gate names the import instead, which is the one action that is actually available, and matches what
-   * the stage spine above renders on all four of its blocked stages.
-   *
-   * `null` means NOT KNOWN YET, never empty. Only an explicit `0` changes anything.
+   * How many chapters the book has, from the host's already-loaded chapter list. With ZERO chapters the
+   * briefs row is refused too, so the gate names the import instead of the briefs: the one action
+   * actually available. `null` means NOT KNOWN YET, never empty. Only an explicit `0` changes anything.
    */
   @Input() chapterCount: number | null = null;
   /**
-   * How many of those chapters carry any text, from the same host getter. The same argument as above, one
-   * step further out (final-r02): a book whose chapters were all created empty passed the zero-chapter gate,
-   * so this row pointed the author at a briefs row that was itself enabled and would have built nothing.
-   * Both counts go through {@link buildInputsFor}, the predicate the spine's own stages read.
-   *
-   * `null` means NOT KNOWN YET, never zero.
+   * How many of those chapters carry any text, from the same host getter: the same gate for a book whose
+   * chapters are all empty. Both counts go through {@link buildInputsFor}, the predicate the spine's own
+   * stages read. `null` means NOT KNOWN YET, never zero.
    */
   @Input() chaptersWithText: number | null = null;
 
   /**
-   * Emits the current derived review state on every successful status read (wb3-c02 seam): the host uses it
+   * Emits the current derived review state on every successful status read: the host uses it
    * to decide whether to mount the scorecard/ledger (READY/STALE) and to re-read findings after a build
    * terminal. Emitting on each status response - not only on build terminals - keeps the host in sync with
    * an in-progress build started in another tab/session as well.
@@ -62,41 +54,31 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   @Output() reviewStateChange = new EventEmitter<BookReviewState>();
 
   /**
-   * The tier toggle hosted on this row committed a tier change (tier-ux-rework fixes c04). PURE
-   * PASS-THROUGH: this row does NOT re-read its own status here, even though it owns it.
-   *
-   * WHY. A tier change moves the ACTIVE MODEL, and `builtWithDifferentModel` is computed against the active
-   * model on the review status AND on the sibling summary status, so both rows go stale together. The
-   * dashboard already owns that fan-out (it does the same for a summary terminal, calling straight into
-   * `loadBookReviewStatus()`), so routing this row's toggle up gives ONE dispatch point that both tier
-   * toggles on the page share - rather than one branch refreshing here and the other refreshing there, which
-   * is how a duplicate/partial refresh gets shipped.
+   * The tier toggle hosted on this row committed a tier change. PURE PASS-THROUGH: this row does NOT
+   * re-read its own status here. A tier change moves the ACTIVE MODEL, which `builtWithDifferentModel` is
+   * computed against on both the review and the summary status, so both rows go stale together; the
+   * dashboard owns that fan-out, giving both tier toggles on the page ONE dispatch point instead of a
+   * duplicate or partial refresh.
    */
   @Output() tierChanged = new EventEmitter<void>();
 
   /**
-   * Wave 3 / w2. The raw status DTO, every time it changes (including to null on a context reset).
-   *
-   * The stage spine derives stage 3 from the WHOLE payload: `blocked` from `hasBriefs`, `behind` with its
-   * reason from `staleVsBriefs` / `builtWithDifferentModel`, and the working-through progress from
-   * `resolvedFindingCount` over `findingCount`. The coarse {@link BookReviewState} the sibling output
-   * carries collapses all of that, and the counts are not on it at all. This row is already the single
-   * fetcher of the payload, so the spine reads it here rather than polling the same endpoint again.
+   * The raw status DTO, every time it changes (including to null on a context reset). The stage spine
+   * derives stage 3 from the WHOLE payload (`blocked` from `hasBriefs`, `behind` from `staleVsBriefs` /
+   * `builtWithDifferentModel`, progress from `resolvedFindingCount` over `findingCount`), which the coarse
+   * {@link BookReviewState} collapses. This row is the single fetcher, so the spine reads it here rather
+   * than polling the same endpoint again.
    */
   @Output() statusChange = new EventEmitter<BookReviewStatusDto | null>();
 
   /**
-   * Wave 3 / w6 fixes c01. Whether this row's status READ has FAILED, as distinct from not having
-   * answered yet. The twin of the briefs row's output of the same name.
-   *
-   * Neither {@link statusChange} nor {@link reviewStateChange} can carry this. A failed read leaves the
-   * status `null` and the derived state `unknown`, which is exactly what a read still in flight looks
-   * like - and on the failure path this row emits neither, so the host keeps whatever it already had.
-   * The dashboard's first-run orientation decision waits for BOTH book statuses, so a failed review read
-   * used to leave it undecided for the life of the mount, in a state that renders identically to closed.
+   * Whether this row's status READ has FAILED, as distinct from not having answered yet. Neither
+   * {@link statusChange} nor {@link reviewStateChange} can carry this: on the failure path this row emits
+   * neither, which is what a read still in flight looks like. The dashboard's first-run orientation
+   * decision waits for BOTH book statuses, so without this a failed read would leave it undecided.
    *
    * `true` when a read errors, `false` on the way into every read and on every (book, language) reset.
-   * It says nothing about what the review IS - only that this row cannot say.
+   * It says nothing about what the review IS, only that this row cannot say.
    */
   @Output() statusUnreadable = new EventEmitter<boolean>();
 
@@ -135,13 +117,10 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   /** True while the book-review consent prompt is open. */
   showBookReviewConsent = false;
 
-  // ── wb4-c06 build-shape captured from the LIVE build-completion (progress terminal) payload ──────────
-  // The window/continuity/failed-window provenance is build-time-only: the persisted status probe reports it
-  // as 0/false, and loadBookReviewStatus() (run at every build terminal) REPLACES bookReviewStatus with that
-  // zeroed probe. So the window detail + partial-window warning are captured HERE, from the terminal progress
-  // payload, into dedicated fields that survive the status refresh. Null = no live build this session for the
-  // current book (the getters then fall back to bookReviewStatus, i.e. hidden). Reset on a new build / context
-  // change so a stale shape never leaks onto a different book or a later rebuild.
+  // Build-shape captured from the progress terminal payload. The status probe reports it as 0/false and
+  // loadBookReviewStatus() (run at every terminal) replaces bookReviewStatus with that probe, so these
+  // fields carry it past the refresh. Null = no live build this session for the current book (the getters
+  // then fall back to bookReviewStatus, i.e. hidden). Cleared on a context change.
   /** Window count from the last live build terminal; null until a build completes this session. */
   bookReviewBuildWindowCount: number | null = null;
   /** Whether the continuity reduce pass ran in the last live build; null until a build completes this session. */
@@ -165,15 +144,11 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   private bookReviewHandledTerminalJobId: string | null = null;
 
   /**
-   * a1: the build job id whose terminal THIS row has already handled, or null.
-   *
-   * Read by the dashboard, which now watches the same build in the job registry so a terminal reached
-   * while this row is unmounted still refreshes the findings ledger. When the row IS mounted its poll
-   * gets there first and has already re-read the status, so the dashboard skips on this id rather than
-   * issuing a duplicate status GET and a redundant ledger re-read. Deliberately the id and not a boolean:
-   * "this row has handled A build" would suppress the refresh for the NEXT one.
-   *
-   * Cleared on destroy and at the start of every new build, exactly as the private field always was.
+   * The build job id whose terminal THIS row has already handled, or null. The dashboard also watches the
+   * build in the job registry (so a terminal reached while this row is unmounted still refreshes the
+   * ledger) and skips on this id, since a mounted row's poll has already re-read the status. An id, not a
+   * boolean: "this row has handled A build" would suppress the refresh for the NEXT one. Cleared on
+   * destroy and at the start of every new build.
    */
   get handledTerminalJobId(): string | null {
     return this.bookReviewHandledTerminalJobId;
@@ -191,9 +166,9 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    // c03: everything inside this hook runs INSIDE the host's change-detection pass (see the publishing
-    // block below). The reset is synchronous - this row must be honestly empty the instant its context
-    // changes - but the status it publishes to the host is published only once the pass is over.
+    // This hook runs INSIDE the host's change-detection pass (see the publishing block below). The reset
+    // is synchronous, so the row is empty the instant its context changes, but the status it publishes to
+    // the host goes out only once the pass is over.
     this.inHostChangeDetection = true;
     try {
       // The review is keyed by (book, language); a change to EITHER invalidates the current build/poll.
@@ -218,23 +193,14 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     this.bookReviewHandledTerminalJobId = null;
   }
 
-  // ── c03: publishing to the host without writing its bindings mid-pass ────────────────────────────────
-  //
-  // `ngOnChanges` is called INSIDE the host's change-detection pass, so a status published from there lands
-  // on host state while that pass is half finished. The dashboard binds {@link statusChange} into
-  // `spineSignals`, and `<app-stage-spine [signals]>` is declared ABOVE this row in its template - already
-  // checked against the previous object by the time our hook runs. So a synchronous emit from the context
-  // reset is a write to an already-checked binding: it leaves the spine rendering an object the host has
-  // already superseded (corrected for only on some LATER pass), and it is the shape Angular raises NG0100
-  // for. It does not raise it here today only because the one binding involved is an OBJECT, and the
-  // dev-mode verification pass (`devModeEqual`) treats any two objects as equal; the first primitive the
-  // host derives from a row status - a count, a state chip, a badge above the rows - makes it throw.
-  //
-  // The deferred publish drains on the microtask queue, i.e. after the pass completes and before the
-  // browser paints, so the write is picked up by a fresh pass instead of invalidating the current one. It
-  // is COALESCED and re-reads the CURRENT status rather than replaying the value it was scheduled with, so
-  // a status that answers before it drains supersedes it instead of being clobbered by a stale null. The
-  // twin of this block lives in the briefs row, which also publishes its building flag.
+  // Publishing to the host without writing its bindings mid-pass. `ngOnChanges` runs INSIDE the host's
+  // change-detection pass, and the dashboard feeds {@link statusChange} into `spineSignals`, bound by
+  // `<app-stage-spine>` ABOVE this row and so already checked. A synchronous emit from the context reset
+  // is a write to an already-checked binding: the shape Angular raises NG0100 for (silent today only
+  // because that binding is an object, which dev mode treats as equal; the first derived primitive throws).
+  // So an emit from inside the hook is deferred to a microtask, which a fresh pass picks up. A deferred
+  // publish is COALESCED and re-reads the CURRENT status, so a status that answers first supersedes it
+  // instead of being clobbered by a stale null.
 
   /** True only while {@link ngOnChanges} is running, i.e. while we are inside the host's CD pass. */
   private inHostChangeDetection = false;
@@ -247,10 +213,8 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   /** True while one deferred unreadable publish is queued. */
   private unreadablePublishQueued = false;
   /**
-   * Backing field for {@link statusUnreadable}. PRIVATE, unlike the briefs row's public
-   * `bookSummaryStatusError`, because this row renders nothing for it: a failed review status read is
-   * silent on screen (the row hides) and this latch only carries the fact to the host. Giving the row its
-   * own error line with a retry, the way the briefs row has one, is a separate change.
+   * Backing field for {@link statusUnreadable}. PRIVATE because this row renders nothing for it: a failed
+   * review status read is silent on screen, and this latch only carries the fact to the host.
    */
   private _statusUnreadable = false;
   /** Set on destroy so a queued publish cannot emit out of a dead row. */
@@ -300,8 +264,6 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     this.statusUnreadable.emit(this._statusUnreadable);
   }
 
-  // ── Status load + reset ─────────────────────────────────────────────────────
-
   /**
    * Fetch the current book-review status for this book/language and update the row.
    *
@@ -311,9 +273,8 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
    * arrives first does the reconcile even if an overlapping ordinary refresh cancels the terminal's fetch.
    */
   loadBookReviewStatus(): void {
-    // A read is (re)starting, so the last read's failure is no longer this row's answer. Cleared on the
-    // way IN, exactly as the briefs row clears its own error latch, so a retry that fails again re-raises
-    // it rather than leaving a stale one - and so the host goes back to "not known yet" while it runs.
+    // Cleared on the way IN, so a retry that fails again re-raises it rather than leaving a stale one, and
+    // the host goes back to "not known yet" while the read runs.
     this.setStatusUnreadable(false);
     if (!this.bookId) {
       this.bookReviewStatus = null;
@@ -358,7 +319,7 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
           this.bookReviewProgressMessage = '';
           this.pollBookReviewBuild(bookId, status.activeBuildJobId, lang);
         }
-        // Tell the host the current derived state so it can mount/refresh the scorecard+ledger (wb3-c02).
+        // Tell the host the current derived state so it can mount/refresh the scorecard and ledger.
         this.reviewStateChange.emit(this.bookReviewState);
         this.cdr.detectChanges();
       },
@@ -405,8 +366,6 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     this.bookReviewBuildFailedWindows = null;
   }
 
-  // ── Build orchestration ─────────────────────────────────────────────────────
-
   /** Consent confirmed: start (or no-op) the book review build. */
   onBuildBookReview(): void {
     if (!this.bookId) return;
@@ -423,15 +382,11 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     this.bookReviewBuildOutcomeCount = null;
     this.bookReviewPendingPostBuildReconcile = false;
     this.bookReviewHandledTerminalJobId = null;
-    // NOTE: do NOT clear the captured build-shape here. It describes the CURRENTLY-DISPLAYED (last-persisted)
-    // review, and is not rendered while building (the window detail lives only in the READY state). Clearing it
-    // up front would wipe it for a build that turns out to be a NO-OP or race-bail (no jobId → no progress
-    // terminal to repopulate it), even though the cached review + READY state are unchanged. It is instead
-    // (re)set ONLY on a 'succeeded' terminal (a persist actually happened) and cleared only on a context switch.
-    // c01: emit 'building' at the START of a user-initiated build so the host unmounts the findings/bible
-    // panel (showFindings=false) for the duration. Without this the host stays on ready/stale and keeps the
-    // PREVIOUS findings on screen, and the post-build ready/stale emit is a no-op token bump (already
-    // showing) so the panel never re-reads. Same emit-then-detectChanges idiom as loadBookReviewStatus().
+    // Do NOT clear the captured build-shape here: it describes the review on screen, and a build that turns
+    // out a no-op (no jobId, so no terminal to repopulate it) leaves that review unchanged. It is set only on
+    // a 'succeeded' terminal and cleared only on a context switch.
+    // Emit 'building' at the START so the host unmounts the findings panel for the duration; otherwise it
+    // keeps the PREVIOUS findings on screen and the post-build emit changes nothing, so it never re-reads.
     this.reviewStateChange.emit(this.bookReviewState);
     this.cdr.detectChanges();
 
@@ -451,9 +406,8 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
         if (this.bookId !== bookId || this.reviewLanguage !== language) return;
         this.bookReviewBuilding = false;
         this.bookReviewProgressMessage = '';
-        // The build failed to even START (network / server error before a job id): surface a FAILED outcome,
-        // mirroring the poll error handler, so the user sees the localized alert instead of a silent no-op
-        // with Build still available. No job ran, so there is nothing new to refresh from status.
+        // The build failed to even START (no job id): surface a FAILED outcome, as the poll error handler
+        // does, rather than a silent no-op. No job ran, so there is nothing to refresh from status.
         this.bookReviewBuildOutcome = 'failed';
         this.bookReviewBuildOutcomeMessage = '';
         this.bookReviewBuildOutcomeCount = null;
@@ -464,11 +418,9 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
 
   /** Poll the book-review build job and refresh status when it reaches a terminal state. */
   private pollBookReviewBuild(bookId: string, jobId: string, lang: string): void {
-    // rf-c02: publish this build to the job registry so the editor's "review running" affordance (and the
-    // Activity Center) can read one truth (jobRegistry.anyRunningForBook$). This row keeps its OWN detailed
-    // NOT-BUILT/BUILDING/READY/STALE/NEEDS-SUMMARY state + poll below; track() is an ADD, not a replacement.
-    // track() is idempotent per jobId, so routing BOTH the fresh-build and reattach paths through this single
-    // choke-point cannot double-track.
+    // Publish to the job registry, the one truth the editor (`activeJobs$`) and the Activity Center (`jobs$`)
+    // read; this row still keeps its own state and poll below.
+    // track() is idempotent per jobId, so the fresh-build and reattach paths both route through here.
     this.jobRegistry.track('review', bookId, jobId);
     this.stopBookReviewProgress();
     const stop$ = new Subject<void>();
@@ -488,15 +440,10 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
           this.bookReviewBuilding = false;
           this.stopBookReviewProgress();
           this.bookReviewHandledTerminalJobId = jobId;
-          // wb4-c06: (re)capture the TRANSIENT build-shape from THIS terminal payload BEFORE loadBookReviewStatus()
-          // below replaces bookReviewStatus with the zeroed status probe. These feed the window detail + partial
-          // warning getters so they render right after the build. ONLY a 'succeeded' terminal updates the shape:
-          // a succeeded build PERSISTED, so the displayed review (and thus its shape) changed — this includes the
-          // degraded/partial build, a 'succeeded' terminal carrying failedWindows > 0. A FAILED (total failure) or
-          // CANCELED (briefs-missing / race-bail) terminal SKIPPED the persist, so the displayed review is the
-          // PRESERVED PRIOR one and the captured shape still describes it — leave it untouched (do NOT null it, or
-          // a failed rebuild / a failed job reattached from another tab would wipe the window detail of a review
-          // that is still on screen in READY). The shape is cleared only on a context switch.
+          // Capture the build-shape from THIS terminal BEFORE loadBookReviewStatus() below replaces the status
+          // with the zeroed probe. ONLY a 'succeeded' terminal (degraded included) persisted, so only it changes
+          // the shape. A failed or canceled terminal skipped the persist: the review on screen is the prior one
+          // and the captured shape still describes it, so do NOT null it here.
           if (status === 'succeeded') {
             this.bookReviewBuildWindowCount = p.bookReviewWindowCount ?? null;
             this.bookReviewBuildRanContinuityReduce = p.bookReviewRanContinuityReduce ?? null;
@@ -544,8 +491,6 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     });
   }
 
-  // ── Derived view state ──────────────────────────────────────────────────────
-
   /** 'rtl' for Hebrew (default), 'ltr' for English. Drives [dir] on the review status row. */
   get bookReviewDir(): 'rtl' | 'ltr' {
     return this.reviewLanguage.toLowerCase().startsWith('en') ? 'ltr' : 'rtl';
@@ -578,8 +523,8 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
 
   /**
    * Nothing on this row can run: the book has no chapters, or its chapters carry no text. Disabled with
-   * the reason, never hidden. A null on either count answers `unknown`, never a refusal, so an unarrived
-   * chapter list cannot disable a build.
+   * the reason, never hidden. An unarrived chapter list cannot disable a build: a null `chapterCount`
+   * answers `unknown`, and so does a null `chaptersWithText` unless `chapterCount` is an arrived 0.
    */
   get blockedByImport(): boolean {
     return buildIsRefused(this.buildInputs);
@@ -621,9 +566,9 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     const he: Record<string, string> = {
       title: 'עריכה התפתחותית',
       notBuilt: 'טרם נבנה',
-      // w8 native sweep (docs/HEBREW_NATIVE_REVIEW.md #11): GERUND, not imperative, matching the
-      // style-baseline row's בנייה / רענון and the spine's own בניית… / בנייה מחדש של… forms. The app's
-      // ellipsis character replaces three ASCII dots in the "building" copy.
+      // GERUND, not imperative (the button-voice rule in `src/docs/HEBREW_NATIVE_REVIEW.md`), matching
+      // the style-baseline row's בנייה / רענון and the spine's own בניית… / בנייה מחדש של… forms.
+      // The "building" copy uses the app's ellipsis character, not three ASCII dots.
       buildNow: 'בנייה',
       building: 'בונה סקירה…',
       refresh: 'רענון',
@@ -633,10 +578,10 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
       consentBody: 'פעולה זו תנתח את הספר ותזהה ממצאים עריכתיים לפי ממד: עלילה, דמויות, קצב, טון, נושא ורציפות.',
       confirm: 'אישור',
       cancel: 'ביטול',
-      // w8 native sweep: no model, provider or version identity may reach a client surface, so this says
-      // that the configuration differs and not what differs. Worded to match the spine's own
-      // `configuration-changed` sentence and its two sibling rows; pinned across all three by
-      // book-dashboard-status-row-label-consistency.spec.ts.
+      // No model, provider or version identity may reach a client surface, so this says that the
+      // configuration differs and not what differs, as the spine's `configuration-changed` sentence does.
+      // book-dashboard-status-row-label-consistency.spec.ts pins, on all three rows, that it names no model
+      // and says the configuration differs.
       crossModelWarning: 'הסקירה נבנתה בהגדרה שונה מזו הפעילה כעת. רעננו אותה לקבלת תוצאות מדויקות.',
       needsSummary: 'הסקירה ההתפתחותית דורשת תקצירי ספר. בנו תחילה את תקצירי הספר.',
       // The zero-chapter gate: naming the briefs there would point at a row that is refused too.
@@ -675,7 +620,6 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
       buildFailed: 'The review build failed: no dimension produced findings. Try again; if it persists the book may be too large for the model.',
       buildDegraded: 'The review built partially: some dimensions failed. Results may be incomplete; refresh to try again.',
       buildDegradedWithCount: 'The review built partially: {count} findings were saved, but some dimensions failed. Results may be incomplete; refresh to try again.',
-      // wb4-c06 coverage strings
       /** "Reviewed N/N chapters" shown in READY state. */
       reviewedChapters: 'Reviewed {reviewed}/{total} chapters',
       /** Subtle detail shown only when windowCount > 0. */
@@ -689,12 +633,9 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     return map[key] ?? key;
   }
 
-  // ── Coverage-provenance (wb4-c06) ───────────────────────────────────────────
-
   /**
-   * "Reviewed N/N chapters" label for the READY state.
-   * Populated from chaptersReviewed/chaptersTotal (persisted fields — reliable on status probe).
-   * Returns empty string when chaptersTotal is 0 (no data yet).
+   * "Reviewed N/N chapters" label for the READY state, from the persisted chaptersReviewed/chaptersTotal.
+   * Empty when chaptersTotal is 0 (no data yet).
    */
   get bookReviewCoverageText(): string {
     const s = this.bookReviewStatus;
@@ -708,13 +649,10 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Subtle window/continuity-pass detail for the READY state.
-   * Rendered ONLY when the window count > 0. The window count / continuity flag are BUILD-SHAPE: the persisted
-   * status probe reports them as 0/false, so they are read from the TRANSIENT shape captured at the last live
-   * build terminal (bookReviewBuild*), which survives the post-build status refresh; the status DTO is a
-   * fallback (used by the reattach-less test path and kept for back-compat). Nullish-coalesce (not ||) so a
-   * genuine captured 0 (the legacy per-dimension build, which has no windows) correctly HIDES the detail rather
-   * than falling through to the status value. Format: "W windows" or "W windows, continuity pass".
+   * Window/continuity-pass detail for the READY state ("W windows" or "W windows, continuity pass"), only
+   * when the window count > 0. Build-shape is 0/false on the status probe, so it reads the shape captured
+   * at the last live build terminal (bookReviewBuild*), with the status DTO as a fallback. `??`, not `||`,
+   * so a captured 0 (a build with no windows) HIDES the detail rather than falling through.
    */
   get bookReviewWindowDetail(): string {
     const s = this.bookReviewStatus;
@@ -742,12 +680,11 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * The message to render in the build-outcome banner. ALWAYS localized he/en copy from bookReviewLabel —
-   * the raw BE terminal message (bookReviewBuildOutcomeMessage) is hardcoded English, so it must NOT be
-   * surfaced to Hebrew users. The degraded copy is enriched with bookReviewBuildOutcomeCount (the count
-   * captured from the POST-BUILD status refresh) — NOT bookReviewStatus.findingCount, which is still the
-   * pre-build snapshot when the terminal poll first renders this banner. When the count is not yet known,
-   * the plain copy renders. Empty when there is no outcome to show.
+   * The build-outcome banner message. ALWAYS localized copy: the raw BE terminal message
+   * (bookReviewBuildOutcomeMessage) is hardcoded English and must NOT reach Hebrew users. The degraded copy
+   * uses bookReviewBuildOutcomeCount (from the POST-BUILD status refresh), NOT bookReviewStatus.findingCount,
+   * which is still the pre-build snapshot when the terminal first renders this. Unknown count: the plain
+   * copy. Empty when there is no outcome to show.
    */
   get bookReviewBuildOutcomeText(): string {
     if (this.bookReviewBuildOutcome === 'failed') {
@@ -761,8 +698,6 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
     }
     return '';
   }
-
-  // ── Consent gate ────────────────────────────────────────────────────────────
 
   /**
    * Open the book-review consent prompt. Guards: must not open if briefs are missing (build is gated), and
@@ -780,8 +715,7 @@ export class BookReviewStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /** Confirm book-review consent -> close the prompt and start the build (no-op while building / no briefs).
-   *  Delegates to onBuildBookReview(), which sets bookReviewBuilding=true and emits the 'building' state to
-   *  the host (c01) — so this consent path also unmounts the host findings panel for the rebuild. */
+   *  onBuildBookReview() emits the 'building' state, so this path also unmounts the host findings panel. */
   confirmBookReviewBuild(): void {
     this.showBookReviewConsent = false;
     if (this.bookReviewBuilding) return;

@@ -1,13 +1,7 @@
 /**
- * Cross-app contract (wb2-f02): the whole-book review DTOs.
- * Fields mirror the backend record types in AnalysisJobDtos.cs EXACTLY (camelCase JSON).
- * Do not rename without BE.
- *
- * Dimension values:  plot | character | pacing | tone | theme | continuity
- * Verdict values:    keep | improve | cut
- * Severity values:   1 (minor) | 2 (moderate) | 3 (major)
- * FindingStatus:     open | acknowledged | dismissed | done
- * DimensionScore:    weak | mixed | strong
+ * Cross-app contract: the whole-book review DTOs. Wire fields mirror the backend record types in
+ * AnalysisJobDtos.cs (camelCase JSON), except the client-only types and fields marked below. Do not
+ * rename without the BE.
  */
 
 /** Editorial dimensions the review fans out over. */
@@ -16,7 +10,7 @@ export type Dimension = 'plot' | 'character' | 'pacing' | 'tone' | 'theme' | 'co
 /** Overall verdict for a finding. */
 export type Verdict = 'keep' | 'improve' | 'cut';
 
-/** Severity level 1-3. */
+/** 1 (minor) | 2 (moderate) | 3 (major). */
 export type Severity = 1 | 2 | 3;
 
 /** Workflow status of a finding (user-settable). */
@@ -46,14 +40,10 @@ export interface ChapterAnchor {
 }
 
 /**
- * d1: CLIENT-ONLY, NOT A WIRE DTO. A ChapterAnchor carrying the best-effort intra-chapter
- * navigation hints the findings ledger can supply when the reader clicks an anchor chip.
- *
- * It EXTENDS ChapterAnchor deliberately, so every surface that still emits a bare anchor (the
- * Story Bible, the stage spine, the dashboard's own chapter chips) stays assignable and needs no
- * change. Both extra fields are optional and everything downstream treats them as hints: a missing,
- * stale or unmatched excerpt silently lands the reader at the top of the chapter, which is the
- * behavior that shipped before this type existed and therefore cannot regress.
+ * CLIENT-ONLY, NOT A WIRE DTO. A ChapterAnchor carrying the best-effort intra-chapter navigation hints
+ * the findings ledger can supply when the reader clicks an anchor chip. It extends ChapterAnchor so a
+ * surface that emits a bare anchor stays assignable. Both extra fields are optional hints: a missing,
+ * stale or unmatched excerpt silently lands the reader at the top of the chapter.
  */
 export interface FindingNavigationTarget extends ChapterAnchor {
   /** The finding's own evidence excerpt for THIS chapter, when it carries one. */
@@ -63,10 +53,8 @@ export interface FindingNavigationTarget extends ChapterAnchor {
 }
 
 /**
- * A single persisted whole-book finding as returned by GET .../review/findings.
- * Mirrors BookFindingDto (camelCase): id, dimension, verdict, severity, rationale,
- * evidence, chapterAnchors, suggestedAction, status, createdAt, updatedAt.
- * Note: bookId and language are on the container BookReviewFindingsDto, not per-finding.
+ * A single persisted whole-book finding as returned by GET .../review/findings. Mirrors BookFindingDto
+ * (camelCase). bookId and language are on the container BookReviewFindingsDto, not per finding.
  * Carries no builtWithModel: which model produced a finding is internal IP and stays server-side.
  */
 export interface BookFinding {
@@ -107,27 +95,20 @@ export interface BookReviewFindingsDto {
 }
 
 /**
- * Response for GET .../review/status — coverage + freshness of the cached whole-book review.
- * Mirrors BookReviewStatusDto (camelCase): bookId, language, hasReview, findingCount,
- * lastUpdatedAt, builtWithDifferentModel, staleVsBriefs,
- * hasBriefs, activeBuildJobId, ready, chaptersReviewed, chaptersTotal, windowCount,
- * ranSynthesis, ranContinuityReduce, failedWindows.
+ * Response for GET .../review/status: coverage and freshness of the cached whole-book review.
+ * Mirrors BookReviewStatusDto (camelCase).
  *
  * Status state machine (derived from these fields):
  *   NOT BUILT      = !hasReview
  *   BRIEFS MISSING = !hasBriefs
  *   BUILDING       = activeBuildJobId is non-null (in-flight job; attach for progress)
- *   READY          = ready === true (hasBriefs && hasReview && !builtWithDifferentModel && !staleVsBriefs)
+ *   READY          = ready === true
  *   STALE          = hasReview && (staleVsBriefs || builtWithDifferentModel)
  *
- * Coverage-provenance fields (wb4-c06):
- *   chaptersReviewed / chaptersTotal are PERSISTED (reliably reported by the status probe).
- *   windowCount / ranSynthesis / ranContinuityReduce / failedWindows are NOT persisted — they
- *   reflect the build-time shape and this status DTO ALWAYS reports them as 0/false. The LIVE build-shape
- *   (window detail + partial-window warning) is delivered instead on the REVIEW PROGRESS terminal payload
- *   (AnalysisProgressDto.bookReviewWindowCount / ...RanContinuityReduce / ...FailedWindows) and captured by
- *   the status row at the build terminal, so it survives the post-build status refresh that zeroes these.
- *   Render them ONLY when > 0 / true, never show "0 windows".
+ * windowCount / ranSynthesis / ranContinuityReduce / failedWindows are build-time shape and not
+ * persisted: this probe always reports 0/false. The live shape arrives on the review progress terminal
+ * (AnalysisProgressDto.bookReviewWindowCount and its siblings), which the status row captures so it
+ * survives the post-build refresh. Render them only when > 0 / true, never "0 windows".
  */
 export interface BookReviewStatusDto {
   bookId: string;
@@ -137,23 +118,20 @@ export interface BookReviewStatusDto {
   /** Total persisted findings for (bookId, language). */
   findingCount: number;
   /**
-   * Wave 3 / w1 (work item M3). Findings still at status `open`.
-   *
-   * NOT derivable from `findingCount - resolvedFindingCount`: `acknowledged` is a THIRD bucket counted by
-   * neither field. Both counts follow the same `FindingStatusPartition` the findings ledger renders, so the
-   * spine and the ledger cannot disagree one click apart. Render only what these fields say.
+   * Findings still at status `open`. NOT derivable from `findingCount - resolvedFindingCount`:
+   * `acknowledged` is a third bucket counted by neither field. Both counts follow the server's
+   * `FindingStatusPartition`, the same partition the findings ledger renders. Render only what these
+   * fields say.
    */
   openFindingCount: number;
-  /** Wave 3 / w1 (M3). Findings at status `dismissed` or `done`, i.e. worked through. */
+  /** Findings at status `dismissed` or `done`, i.e. worked through. */
   resolvedFindingCount: number;
   /** UTC ISO timestamp of the last review build, or null if never built. */
   lastUpdatedAt: string | null;
   /**
-   * True when a review exists but was built with a DIFFERENT model than the currently-active one.
-   * Surface a distinct "refresh" warning.
-   *
-   * The only cross-model signal on the wire; the two model names it replaced are internal IP and stay
-   * server-side. See BookStyleBaselineStatusDto for the full note.
+   * True when a review exists but was built with a DIFFERENT model than the active one: surface a distinct
+   * "refresh" warning. The only cross-model signal on the wire; model names are internal IP and stay
+   * server-side.
    */
   builtWithDifferentModel: boolean;
   /**
@@ -172,57 +150,41 @@ export interface BookReviewStatusDto {
    */
   activeBuildJobId: string | null;
   /**
-   * True when the review is complete and fresh AND rebuildable: hasBriefs && hasReview &&
-   * !builtWithDifferentModel && !staleVsBriefs. Requires hasBriefs so `ready` is never true while the briefs
-   * are gone/degraded (a state where a build would report BriefsMissing rather than no-op).
+   * True when the review is complete and fresh: hasBriefs && hasReview && !builtWithDifferentModel &&
+   * !staleVsBriefs. Requires hasBriefs so `ready` is never true while the briefs are gone, a state where a
+   * build reports BriefsMissing rather than no-op.
    */
   ready: boolean;
-  // ── Coverage-provenance fields (wb4-c06) ────────────────────────────────────
   /**
-   * Number of chapters included in the review (persisted; reliably reported by status probe).
-   * Render as "Reviewed N/chaptersTotal chapters" in the READY state.
+   * Chapters included in the review (persisted). Render as "Reviewed N/chaptersTotal chapters" in the
+   * READY state.
    */
   chaptersReviewed: number;
-  /**
-   * Total chapters in the book at review-build time (persisted; reliably reported by status probe).
-   */
+  /** Total chapters in the book at review-build time (persisted). */
   chaptersTotal: number;
-  /**
-   * Number of multi-chapter windows used during a windowed review build.
-   * NOT persisted — the status probe reports 0; only > 0 when returned from the live build-completion
-   * payload. Render ONLY when > 0; NEVER show "0 windows".
-   */
+  /** Multi-chapter windows of a windowed build. Not persisted: this probe reports 0. Render only when > 0. */
   windowCount: number;
   /**
-   * True when the build ran a synthesis pass over all window outputs.
-   * NOT persisted — the status probe reports false; only reliable at build time.
-   * Show the continuity-pass detail ONLY when ranContinuityReduce === true.
+   * True when the build ran a synthesis pass over all window outputs. Not persisted: this probe reports
+   * false. The continuity-pass detail keys on ranContinuityReduce, not on this.
    */
   ranSynthesis: boolean;
-  /**
-   * True when the build ran a continuity-reduce pass over windowed findings.
-   * NOT persisted — the status probe reports false; only reliable at build time.
-   * Show the continuity-pass detail ONLY when this is true.
-   */
+  /** True when the build ran a continuity-reduce pass over windowed findings. Not persisted: reports false. */
   ranContinuityReduce: boolean;
-  /**
-   * Number of windows that failed during a windowed build.
-   * NOT persisted — the status probe reports 0; render the PARTIAL warning ONLY when > 0.
-   */
+  /** Windows that failed in a windowed build. Not persisted: reports 0. Render the PARTIAL warning only when > 0. */
   failedWindows: number;
 }
 
 /**
- * Response for POST .../review — async build started (or no-op / briefs-missing).
- * Mirrors StartBookReviewBuildResponse (camelCase): jobId, language, noOp, ready,
- * briefsMissing, findingCount, message, chaptersReviewed, chaptersTotal, windowCount,
- * ranSynthesis, ranContinuityReduce, failedWindows.
+ * Response for POST .../review: an async build started, or a no-op or briefs-missing answer.
+ * Mirrors StartBookReviewBuildResponse (camelCase): jobId, language, noOp, ready, briefsMissing,
+ * findingCount, message.
  */
 export interface StartBookReviewBuildResponse {
   /** Build job id to poll for progress; null when noOp or briefsMissing (no build started). */
   jobId: string | null;
   language: string;
-  /** True when nothing needed (re)building — the review was already fresh. */
+  /** True when nothing needed (re)building: the review was already fresh. */
   noOp: boolean;
   /** True when the build (or no-op) ended with a usable cached review. */
   ready: boolean;
@@ -234,17 +196,12 @@ export interface StartBookReviewBuildResponse {
   /** Current persisted finding count for (bookId, language). */
   findingCount: number;
   message: string;
-  // ── Coverage-provenance fields (wb4-c06, defensive mirror) ──────────────────
-  /** Chapters included in the review; see BookReviewStatusDto for field semantics. */
+  // Coverage-provenance fields: optional because the backend record carries none of them, so they never
+  // arrive on this response. Meanings as on BookReviewStatusDto.
   chaptersReviewed?: number;
-  /** Total chapters in the book at build time; see BookReviewStatusDto. */
   chaptersTotal?: number;
-  /** Window count; NOT persisted — only reliable in this build-start response. See BookReviewStatusDto. */
   windowCount?: number;
-  /** Whether a synthesis pass ran; NOT persisted. See BookReviewStatusDto. */
   ranSynthesis?: boolean;
-  /** Whether a continuity-reduce pass ran; NOT persisted. See BookReviewStatusDto. */
   ranContinuityReduce?: boolean;
-  /** Windows that failed; NOT persisted. See BookReviewStatusDto. */
   failedWindows?: number;
 }

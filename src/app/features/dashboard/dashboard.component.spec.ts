@@ -13,19 +13,15 @@ import { STAGE_NAMES } from '../../shared/stage-spine/stage-spine.copy';
 import { collapseStorageKey } from '../../shared/collapsible-section/collapse-store';
 
 /**
- * Wave 3 / w3 - the BOOKS LIST as the first place a user is oriented.
- *
- * This surface had NO stage indicator at all, which is exactly where it hurt: the books list is where
- * importing is the next action, so the one stage the product could not compute there was the one the user
- * was standing on. It now renders the COMPACT stage spine per row.
+ * The BOOKS LIST renders the COMPACT stage spine per row.
  *
  * THE COST CONTRACT IS THE POINT OF THIS SUITE. A per-book indicator is only worth having if it does not
  * turn one list request into 1 + 4N. `describe('the request budget')` pins that: exactly two HTTP
  * requests for the whole page - `GET /api/books` and the `GET /api/feedback/availability` probe -
  * whatever the row count, and no status request is ever issued for a row. The availability probe is
- * page-level, not per-row: it is read once per session and shared with every later mount. Where a
- * stage cannot be computed from the books payload the row says so ("not known here") rather than
- * fetching, which is the standing rule - show less, never guess and never fan out.
+ * page-level: it is read once per session and shared with every later mount. Where a stage cannot be
+ * computed from the books payload the row says "not known here" rather than fetching: show less, never
+ * guess and never fan out.
  */
 
 function book(overrides: Partial<BookDto> = {}): BookDto {
@@ -82,9 +78,8 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
   });
 
   /**
-   * Render the page and answer BOTH of its page-level requests: the books list, and (e2) the feedback
-   * availability probe that decides whether the header draws the triage entry. The probe defaults to
-   * OFF here so that every pre-existing assertion in this suite sees the header it always saw.
+   * Render the page and answer BOTH of its page-level requests: the books list, and the feedback
+   * availability probe that decides whether the header draws the triage entry (default OFF).
    */
   function load(books: BookDto[], triageEnabled = false): void {
     fixture.detectChanges();
@@ -93,7 +88,7 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     fixture.detectChanges();
   }
 
-  /** Answer the e2 availability probe. Its own budget claim is asserted in `the request budget` below. */
+  /** Answer the availability probe. Its own budget claim is asserted in `the request budget` below. */
   function answerAvailability(triageEnabled: boolean): void {
     httpMock
       .expectOne(r => r.method === 'GET' && r.url.endsWith('/api/feedback/availability'))
@@ -112,17 +107,11 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
       .dataset['state'] ?? '';
   }
 
-  // ── THE REQUEST BUDGET ──────────────────────────────────────────────────────────────────────────
-
   describe('the request budget', () => {
     /**
-     * THE CONTRACT IS PER-ROW COST, and that is what this now says out loud.
-     *
-     * It used to read "exactly one request for the whole page", which was the same claim while the page
-     * made exactly one. e2 added a second PAGE-LEVEL request (the feedback availability probe, one per
-     * mount, independent of the row count), so the assertion is written against the thing that actually
-     * matters: the set of requests is enumerated and named, and NOTHING in it is per row. A regression
-     * that turned one list request into 1 + 4N still fails here, which is the whole point of the suite.
+     * THE CONTRACT IS PER-ROW COST. The page-level requests (the books list and the feedback availability
+     * probe, once per session) are enumerated and named, and NOTHING in the set is per row. A regression that
+     * turned one list request into 1 + 4N still fails here.
      */
     it('makes only PAGE-LEVEL requests, never one per row, with three books on it', () => {
       fixture.detectChanges();
@@ -154,15 +143,13 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     });
   });
 
-  // ── WHAT THE ROW ACTUALLY COMPUTES ──────────────────────────────────────────────────────────────
-
   describe('what a row computes from the M1 counts', () => {
     it('an EMPTY book reads not-started on Import and blocked on everything downstream', () => {
       load([book({ id: 'a', chapterCount: 0, chaptersWithTextCount: 0 })]);
       expect(pipState(0, 'import')).toBe('not-started');
       expect(pipState(0, 'briefs')).toBe('blocked');
       expect(pipState(0, 'review')).toBe('blocked');
-      // NOTHING reads done. That defect is the reason this wave exists.
+      // NOTHING reads done on an empty book.
       expect(compactSpines()[0].querySelectorAll('[data-state="ready"]').length).toBe(0);
     });
 
@@ -176,16 +163,11 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
       expect(pipState(0, 'import')).toBe('not-started');
     });
 
-    // w4: Export became REAL on this surface for free. It is derived from `chapterCount` alone, which the
-    // books-list payload already carries, so the books list needed no new request to stop saying "no
-    // export screen" - and it says something different per row, which a constant never could.
     /**
-     * w8 / F2 CHANGED THIS ROW'S ANSWER, deliberately. Export readiness is "could the exporter render a
-     * document from what is stored", which is a parse of every chapter's SFDT rather than a SQL count, so
-     * it is not on the books-list payload and this row may not guess it. It used to be derived from
-     * `chaptersWithTextCount` - free, and wrong: a book with word counts and no saved document read
-     * `ready` here and answered 409 at the endpoint. "Not known here" is what this density says about the
-     * briefs and the review already, and it is what it says about export now.
+     * Export readiness is "could the exporter render a document from what is stored", a parse of every
+     * chapter's SFDT rather than a SQL count, so it is not on the books-list payload and this row may not
+     * guess it: a book with word counts and no saved document would read `ready` and answer 409 at the
+     * endpoint. Like the briefs and the review, export reads "not known here".
      */
     it('Export reads NOT KNOWN on a row with chapters: the count that decides it is not on this payload', () => {
       load([book({ id: 'b', chapterCount: 12, chaptersWithTextCount: 12 })]);
@@ -207,8 +189,6 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
       [0, 1, 2].forEach(row => expect(pipState(row, 'export')).not.toBe('unavailable'));
     });
   });
-
-  // ── THE RUNNING SIGNAL, FOR FREE ────────────────────────────────────────────────────────────────
 
   describe('the running signal', () => {
     it('raises the row whose build the registry is tracking, and only that row, and only that stage', () => {
@@ -240,8 +220,6 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     });
   });
 
-  // ── THE LANGUAGE RULE ───────────────────────────────────────────────────────────────────────────
-
   describe('the language rule at the compact-to-full transition', () => {
     it('each row speaks ITS OWN BOOK language, so opening the book never flips the spine', () => {
       load([
@@ -264,8 +242,6 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
       expect(component.label('newBook')).toBe('ספר חדש');
     });
   });
-
-  // ── NITs 52/53: the spine signals object identity is stable across ticks ───────────────────────────
 
   describe('findings 52/53: signals object identity', () => {
     it('finding 52: the fallback for a book not yet in the map is the SAME shared object every call', () => {
@@ -316,8 +292,6 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     });
   });
 
-  // ── f02/63: deleting a book clears its collapse-map row ─────────────────────────────────────────────
-
   describe('deleteBook clears the collapse map (f02/63)', () => {
     beforeEach(() => {
       localStorage.removeItem(collapseStorageKey('doomed'));
@@ -353,8 +327,6 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     });
   });
 
-  // ── The guides affordance (chatbot phase A.2, c1) ───────────────────────────────────────────────
-
   describe('the guides link', () => {
     it('is on the books list, where the app lands, and points at /help with the chrome language', () => {
       load([book({ id: 'a' })]);
@@ -364,9 +336,8 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
         .withContext('the guides must be discoverable without opening the assistant first')
         .not.toBeNull();
       const el = link.nativeElement as HTMLAnchorElement;
-      // f04: the dock's guides link carries `lang` so a shared link keeps its language; this link
-      // is the same affordance and must agree, or the two land on different pages once Hebrew stops
-      // being the reader's only default.
+      // The dock's guides link carries `lang` so a shared link keeps its language; this link is the same
+      // affordance and must agree, or the two land on different pages.
       expect(el.getAttribute('href')).toBe('/help?lang=he');
       // f10: transcribed independently from guides-strings.ts (DRAFT he) rather than compared against
       // GUIDES_STRINGS_HE itself - a typo introduced into that constant must turn this spec red, and
@@ -385,12 +356,9 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     });
   });
 
-  // ── The feedback entry (e2) ─────────────────────────────────────────────────────────────────────
-  //
-  // Show C2 shipped `/feedback` reachable by TYPED URL ALONE. The entry has to be gated on the SAME
-  // signal as the route, because `/feedback` is a `canMatch` route: with the flag off it does not match
-  // and the URL falls through the wildcard to `/books`, so an ungated link would be a link that reloads
-  // the page the owner is standing on. These two tests are that gate, from the DOM.
+  // The entry is gated on the SAME signal as the route: `/feedback` is a `canMatch` route, so with the
+  // flag off the URL falls through the wildcard to `/books` and an ungated link would reload the current
+  // page. These tests pin that gate from the DOM.
 
   describe('the feedback entry', () => {
     function feedbackLink(): HTMLAnchorElement | null {
@@ -399,13 +367,11 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     }
 
     /**
-     * The paired positive claim for the two NEGATIVE cells (finding 26).
-     *
-     * Both of the other two things this header draws are named: the guides link (matched WITHOUT the
-     * feedback class, so it can never be satisfied by the very node the negative cell says is absent) and
-     * the create-book button, by its rendered Hebrew text rather than by class alone. If the header, the
-     * actions group, or the whole template stopped rendering, this fails - which is precisely the
-     * alternative explanation an unpaired `toBeNull()` cannot rule out.
+     * The paired positive claim for the two NEGATIVE cells: the header's other two items must render.
+     * The guides link is matched WITHOUT the feedback class, so the node the negative cell says is absent
+     * can never satisfy it; the create-book button is matched by `.pd-btn-primary` and its rendered Hebrew text. If the header,
+     * the actions group or the template stopped rendering, this fails, which an unpaired `toBeNull()`
+     * cannot rule out.
      */
     function expectHeaderStillRendered(): void {
       const actions = fixture.nativeElement.querySelector('.dash-header-actions') as HTMLElement | null;
@@ -442,12 +408,9 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     it('is ABSENT when the deployment does not serve triage, so it can never point into the wildcard', () => {
       load([book({ id: 'a' })], false);
       expect(feedbackLink()).toBeNull();
-      // PAIRED POSITIVE CLAIM (finding 26). "Absent" only means something if the rest of the header is
-      // PRESENT: a template that failed to render at all, or a header whose actions group was renamed,
-      // would satisfy the null above for the wrong reason. Both siblings of the gated link are named
-      // here, so this cell reads "absent while the rest is present" rather than "absent because nothing
-      // rendered". The link's own selector could not be proven red before e2 existed (it had no node to
-      // match); this is what makes the cell discriminate GOING FORWARD.
+      // Paired positive claim: "absent" only means something if the rest of the header is PRESENT; a
+      // template that failed to render, or a renamed actions group, would satisfy the null for the wrong
+      // reason.
       expectHeaderStillRendered();
     });
 
@@ -461,25 +424,20 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
 
       // A failed read must not draw a link into a surface this deployment may not be serving.
       expect(feedbackLink()).toBeNull();
-      // PAIRED POSITIVE CLAIM (finding 26) - and this cell needs it more than the flag-off one, because a
-      // FAILED page-level read is exactly the condition under which "the whole header stopped rendering"
-      // is a plausible alternative explanation for the null above. It did not: the header is intact and
-      // only the gated link is missing.
+      // Paired positive claim: a FAILED page-level read is where "the whole header stopped rendering" is
+      // a plausible alternative explanation for the null above.
       expectHeaderStillRendered();
     });
 
     /**
-     * P3 48: `dashboard.component.ts` ngOnInit claims "One read per session, shared with every later mount
-     * of this page". That claim was pinned only at SERVICE level (`feedback-availability.service.spec.ts`,
-     * `refCount: false` keeps an abandoned in-flight read alive), which proves the mechanism EXISTS but not
-     * that this component is wired to it - a component that called `read()` instead of `once()`, or that
-     * injected a component-scoped provider, would leave every service spec green and this claim false.
+     * `dashboard.component.ts` ngOnInit claims "One read per session, shared with every later mount of
+     * this page". The service spec only proves the mechanism exists; a component that called `read()`
+     * instead of `once()`, or injected a component-scoped provider, would leave it green and the claim false.
      *
-     * So this mounts the dashboard, destroys it the way leaving the books list does, and mounts it again
-     * inside the SAME TestBed, where the root-provided `FeedbackAvailabilityService` is one shared
-     * instance. Exactly one probe may be issued across both mounts, and the second mount must still draw
-     * the link from the replayed answer - a cache that suppressed the request but lost the answer would be
-     * a different bug with the same request count.
+     * Mounts, destroys and remounts inside the SAME TestBed, where the root-provided
+     * `FeedbackAvailabilityService` is one shared instance. Exactly one probe may be issued across both
+     * mounts, and the second must still draw the link from the replayed answer: a cache that dropped the
+     * answer would keep the same request count.
      */
     it('probes availability ONCE across a destroy-and-remount, and still draws the link on the second mount', () => {
       // ── Mount 1 ──
@@ -522,16 +480,9 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     });
   });
 
-  // ── THE HEADER AT NARROW WIDTHS (c09 / finding 24) ──────────────────────────────────────────────
-  //
-  // e2 made this header a THREE-item row beside the title (guides + feedback + the create button), and
-  // the row had no wrap and no breakpoint of its own. Measured in the browser at 300px before the fix:
-  // Hebrew ran the header 70px past its box and put the create button at x=-46, clipped to "ספר ח" with
-  // no way to scroll to it; English ran 96px past. The rule below is the one the guides index header
-  // already uses (help-index.component.ts), so both headers restack the same way.
-  //
-  // These assert the COMPUTED value on the rendered node rather than the presence of a declaration in a
-  // string: a component style that never reaches its node is the standing trap here, and only the
+  // The header holds three items beside the title (guides, feedback, create) and must wrap, restacking
+  // like the guides index header (help-index.component.ts). These assert the COMPUTED value on the
+  // rendered node: a component style that never reaches its node is the standing trap, and only the
   // computed read distinguishes a live rule from a dead one.
 
   describe('the header at narrow widths', () => {
@@ -560,8 +511,7 @@ describe('DashboardComponent (books list, Wave 3 / w3)', () => {
     it('keeps a real gap between the title and the actions, so they can never sit flush', () => {
       const { header } = headerNodes();
 
-      // Measured before the fix at 380px: the guides link's right edge and the title's left edge were the
-      // same pixel. A gap is what stops space-between from being the only thing holding them apart.
+      // A gap is what stops space-between from being the only thing holding them apart.
       const gap = parseFloat(getComputedStyle(header).columnGap || '0');
       expect(gap).toBeGreaterThan(0);
     });

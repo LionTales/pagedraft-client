@@ -1,10 +1,9 @@
 /**
- * Wave 3 / w4 - the export WIRE contract, exactly as w1 inventoried it on the server.
+ * The export WIRE contract.
  *
  * All four endpoints are SYNCHRONOUS and unmetered: a plain GET that answers with the file itself. There is no
  * job, no progress payload and no polling contract, and none is invented here - the only "in progress" this
- * client can honestly show is "the request is in flight", which is a fact about the request and not a
- * fabricated server-side percentage.
+ * client can honestly show is "the request is in flight", not a server-side percentage.
  *
  *   GET /api/document/export/book/{bookId}                            -> 200 DOCX | 404 | 409 ExportUnavailableDto
  *   GET /api/document/export/chapter/{bookId}/{chapterId}             -> 200 DOCX | 404 | 409 ExportUnavailableDto
@@ -16,7 +15,7 @@
  * first (see {@link fileNameFromContentDisposition}).
  *
  * It also carries {@link EXPORT_SKIPPED_COUNT_HEADER} and, when that is not zero,
- * {@link EXPORT_SKIPPED_CHAPTERS_HEADER}: the export leaves out a chapter with nothing written in it, and
+ * {@link EXPORT_SKIPPED_CHAPTERS_HEADER}: the export leaves out a chapter that holds nothing renderable, and
  * an author must be told which ones rather than discovering a gap in their own manuscript. The two
  * `/proofread` endpoints add {@link EXPORT_ANNOTATION_COUNT_HEADER}, {@link EXPORT_UNANCHORED_COUNT_HEADER}
  * and {@link EXPORT_UNRELIABLE_SKIPPED_COUNT_HEADER} (and a sixth, `X-Export-Whitespace-Skipped-Count`, that
@@ -25,7 +24,7 @@
  * here return null cross-origin while dev, being same-origin, shows nothing.
  */
 
-/** The DOCX media type both endpoints answer with. */
+/** The DOCX media type the export endpoints answer with. */
 export const DOCX_CONTENT_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -41,12 +40,9 @@ export interface ExportUnavailableDto {
 export const EXPORT_REASON_NO_CHAPTERS = 'noChapters';
 
 /**
- * There IS something to export in principle, but nothing in it has been written, so the document would be
- * blank. Distinct from {@link EXPORT_REASON_NO_CHAPTERS} because the next action differs: import versus
- * write.
- *
- * Sent by BOTH paths. The chapter path used to answer 200 with a valid empty .docx for this case, which is
- * why the screen needs its own sentence for it on the chapter kind too and not only on the book kind.
+ * There IS something to export in principle, but nothing in it can go into a file, so the document would
+ * be blank. Distinct from {@link EXPORT_REASON_NO_CHAPTERS} because the next action differs: import versus
+ * write. Sent by BOTH paths, so the screen needs its own sentence on the chapter kind as well as the book.
  */
 export const EXPORT_REASON_NOTHING_WRITTEN = 'nothingWritten';
 
@@ -54,7 +50,7 @@ export const EXPORT_REASON_NOTHING_WRITTEN = 'nothingWritten';
  * A chapter the downloaded file does NOT contain, as the server named it.
  *
  * `order` is the RAW zero-based `Chapter.Order`; display numbering belongs to the client (the export
- * screen renders `order + 1`, like its chapter picker).
+ * screen renders it one-based through `chapterDisplayNumber`, like its chapter picker).
  */
 export interface SkippedChapter {
   order: number;
@@ -84,7 +80,7 @@ export const EXPORT_ANNOTATION_COUNT_HEADER = 'X-Export-Annotation-Count';
 export const EXPORT_UNANCHORED_COUNT_HEADER = 'X-Export-Unanchored-Count';
 
 /**
- * c7/c8: how many CHAPTERS an annotated export left un-annotated because the author chose to skip results
+ * How many CHAPTERS an annotated export left un-annotated because the author chose to skip results
  * the system flagged unreliable (`?unreliable=skip`). Written on the two `/proofread` endpoints only, `"0"`
  * on include; exposed through the API's CORS `WithExposedHeaders`.
  */
@@ -188,7 +184,7 @@ export interface ExportedFile {
    */
   annotations?: ExportAnnotationReport | null;
   /**
-   * c8: chapters left un-annotated by `?unreliable=skip`, off {@link EXPORT_UNRELIABLE_SKIPPED_COUNT_HEADER};
+   * Chapters left un-annotated by `?unreliable=skip`, off {@link EXPORT_UNRELIABLE_SKIPPED_COUNT_HEADER};
    * null/absent on a plain export or when the server did not say.
    */
   unreliableSkipped?: number | null;
@@ -198,8 +194,7 @@ export interface ExportedFile {
  * A failed export, normalized so the screen can speak about it without re-reading HTTP internals.
  *
  * `reason` is the server's token when the body carried one (the 409 case) and null otherwise - it is never
- * synthesized from the status code, because "409 means noChapters" is a property of today's server and the
- * screen would keep asserting it after the server learned a second reason.
+ * synthesized from the status code, because the server has more than one 409 reason.
  */
 export interface ExportFailure {
   /** The HTTP status. 0 for a request that never reached the server (offline, DNS, aborted). */
@@ -221,7 +216,7 @@ export function isExportFailure(e: unknown): e is ExportFailure {
  * ORDER MATTERS. `filename*=UTF-8''<percent-encoded>` is read FIRST and the plain `filename` only as a
  * fallback: the server emits both, and for a Hebrew book title the plain parameter is the lossy one. A
  * client that reads `filename` first downloads Hebrew books under a mangled name while every test with an
- * ASCII title passes, which is the pass-in-English-fail-in-Hebrew class this codebase has paid for before.
+ * ASCII title passes.
  *
  * Anything that could escape the download folder (path separators, a leading dot) is stripped: the browser
  * writes this string to disk, so the server is not the only layer that has to be careful with it.

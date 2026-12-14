@@ -1,86 +1,17 @@
 /**
- * Every user-facing string the product-chat drawer can put on screen (chatbot phase A, c2).
+ * Every user-facing string the product-chat drawer can put on screen.
  *
- * ── Identity (chatbot phase A.2, f1; f02 dropped the in-pane header) ──────────────────────────────
- * The assistant is named Show / שואו, carried by `drawerTitle` (see its own doc comment) and repeated
- * by `roleAssistant` on every one of its turns and by `inFlight` while it is working, so the name
- * follows the assistant everywhere it speaks rather than sitting only on the tab. Its face (resized
- * from the 1.5 MB source at `.cursor/designs/show.png` into two assets: `show-tab.png` at the dock's
- * assistant tab, `show-header.png` at the closed dock's launcher, at the chat's empty state and, since
- * f2/8c, beside `roleAssistant` on every assistant turn) is placed under a ONE-PER-CHROME-SURFACE rule.
- * f1 also put a copy at `ProductChatComponent`'s own in-pane header; f02's live-browser pass found that
- * one stacked about 60px below the tab, the same face and the same name rendered twice on the one
- * screen that shows either of them, so the header copy was removed rather than kept. The tab is the one
- * that survives a scroll and reads as the assistant's persistent identity; the empty state (which wears
- * the face itself, f03) and `roleAssistant` still name Show before and after the first turn, so nothing
- * is lost by dropping the header. This is IDENTITY only: no prompt text and no server behavior changed
- * here (see the chatbot-phase-a2-show plan, f1's scope fence).
- *
- * ── The turn avatar, a DELIBERATE override of the rule above (f2, 8c) ──────────────────────────────
- * The transcript is the one place his face is allowed to repeat, and it now repeats once per assistant
- * turn: `product-chat.component.html` renders a 20px `show-header.png` inside `.pc-role` on both the
- * answered turn and the pending one. That is knowingly the duplication f02 deleted, and it is worth it
- * here for a reason the in-pane header did not have. The header was a SECOND STATEMENT OF THE SAME
- * FACT: the tab already said, permanently and in one fixed place, whose surface this is, so a face
- * 60px under it added nothing a reader did not already have. A turn avatar is not a statement about
- * the surface at all, it is SPEAKER ATTRIBUTION inside a multi-turn document - the one job the tab
- * cannot do, because a scrolled transcript puts many alternating speakers on screen at once and the
- * tab is a single mark at its edge. Position and colour already separate the two speakers
- * (`.pc-turn--user` vs `.pc-turn--assistant`); the face is what names one of them at a glance without
- * reading the label.
- *
- * So the rule is not repealed, it is scoped: his face renders ONCE PER CHROME SURFACE (tab, launcher,
- * empty state - never two of those on one screen), and once per assistant TURN inside the transcript.
- * Anything that wants a fourth chrome mount is still the thing f02 removed. The turn avatar carries
- * `alt=""` + `aria-hidden="true"` on purpose: `roleAssistant` beside it already names him, and an
- * accessible name on the image would announce him twice on every turn to a screen reader, which is the
- * duplication that actually costs a user something.
- *
- * ── Voice (chatbot phase A.2, c2) ──────────────────────────────────────────────────────────────────
- * The chrome speaks in the FIRST PERSON, as Show, everywhere it speaks at all: the grounding note, the
- * empty state, the citation label and every fault sentence. That is a register decision with one
- * substantive reason behind it - a refusal is this assistant's normal, correct behaviour, and copy that
- * describes the surface in the third person ("Answers only from the product guides") makes a refusal
- * read like a malfunction, where "I answer from the product guides only" makes it read like the promise
- * being kept. The empty state is the only place that framing is stated BEFORE the first refusal
- * happens, so it carries the honesty sentence rather than a feature list.
- *
- * WHAT THIS LAYER MAY NOT DO: it may not reword a refusal. The refusal TEXT is the server's, governed
- * by the system prompt and measured by the g1-g5 gate; what lives here is only the framing around it.
- * The example chips are likewise off limits without a re-measurement, for the retrieval reason spelled
- * out on their keys below.
- *
- * ── Conventions this file inherits ─────────────────────────────────────────────────────────────────
- * Same shape as `run-strings.ts`, deliberately: {@link ChatStringKey} is a CLOSED union so a typo'd
- * key is a compile error rather than user-facing chrome, and both maps are `Record<ChatStringKey,
- * string>` so a key added to one language fails the build until the other has it too.
- *
- * The chatbot is APP-LEVEL chrome, not book-scoped, so it follows the Activity Center's convention
- * rather than the analysis surfaces': the language is the app language and the app language is
- * HEBREW-DEFAULT. A book's own language does not move it, because the drawer is reachable from every
- * route including ones where no book is open.
- *
+ * Show / שואו is named by `drawerTitle`, by `roleAssistant` on each turn and by `inFlight`. His face
+ * renders once per chrome surface (`show-tab.png` on the dock's tab, `show-header.png` on the closed
+ * dock's launcher and the empty state); add no in-pane header or fourth mount. The exception is the 20px
+ * `show-header.png` in `.pc-role` on each assistant turn (speaker attribution), `alt=""` + `aria-hidden`
+ * because `roleAssistant` already names him. The chrome speaks as Show, in the first person, and never
+ * rewords a refusal: that text is the server's. {@link ChatStringKey} is closed and both maps are
+ * `Record<ChatStringKey, string>`, so a missing key fails the build. Language is the app's (Hebrew by
+ * default), never the book's: the drawer opens on routes with no book.
  * Hebrew here is DRAFT and needs native-speaker review. No em-dash in any user-facing string; both
  * are pinned by `chat-strings.spec.ts`.
- *
- * ── What is deliberately absent, and what SHOW C1 moved out of that list ──────────────────────────
- * There is still no string here for a token or quota count, or a "customize the assistant" affordance.
- * Those need a usage-metering backend and a settings surface that do not exist, and a string would
- * imply a feature that is not there.
- *
- * HISTORY IS NO LONGER ON THAT LIST. Show C1 persists conversations, lists them, and resumes them, so
- * the vocabulary this file used to ban outright is now true. The history panel's own strings live in
- * `history-strings.ts` (strings travel with the control they name, the same rule that moved the dock's
- * launcher/close/widen copy into `dock-strings.ts`); what changed HERE is the reset copy below.
- *
- * ── The reset copy now says NEW, because "clear" stopped being true (C1) ──────────────────────────
- * A.1 (w2) shipped these five strings promising that the CURRENT conversation was being cleared -
- * "לנקות את השיחה הנוכחית?" / "Clear the current conversation?" - and that was exactly right while
- * nothing was persisted: clearing meant gone. Under C1 nothing is destroyed. The conversation stays
- * listed with everything it held and can be reopened, and the only thing that actually changes is that
- * the next question is asked with an empty window in a new thread. Copy that still promised a
- * destruction would be the surface telling the author something false about their own work, so the
- * confirmation now asks about starting new AND says where the old one goes.
+ * History-panel strings live in `history-strings.ts`, launcher/close/widen copy in `dock-strings.ts`.
  */
 
 import {
@@ -101,11 +32,6 @@ export type ChatChromeLang = 'he' | 'en';
  * `runChromeLang`, restated for this surface rather than imported, because the two answer different
  * questions - `runChromeLang` normalizes a BOOK's language, this one normalizes the APP's - and
  * collapsing them would make a future per-book chrome change silently move app-level chrome too.
- *
- * NO PRODUCTION CALLER YET: both `ProductChatComponent` and `AppDockComponent` currently hardcode
- * `appLang = 'he'` rather than deriving it, because there is no global i18n service to derive it FROM.
- * This is that service's stated normalizer, written ahead of the service itself; keep it rather than
- * deleting it as dead code (`chat-strings.spec.ts` covers it directly since nothing else does yet).
  */
 export function chatChromeLang(language: string | null | undefined): ChatChromeLang {
   return (language ?? '').trim().toLowerCase().startsWith('en') ? 'en' : 'he';
@@ -113,53 +39,41 @@ export function chatChromeLang(language: string | null | undefined): ChatChromeL
 
 /** Every string the chat drawer can show. Closed on purpose: a typo'd key does not compile. */
 export type ChatStringKey =
-  // ── chrome ──
-  // `drawerTitle` is the surface's NAME - "Show" / "שואו" (chatbot phase A.2, f1) - and it is what
-  // the dock's assistant tab is labelled with (see `AppDockComponent.tabLabel`), and what the empty
-  // state's greeting and `roleAssistant` repeat inside the pane so the name still surfaces without a
-  // second header duplicating the tab (f02). The shell strings that used to sit beside it (launcher,
-  // close, widen) moved to `dock-strings.ts` with the controls they name.
+  // `drawerTitle` is the surface's NAME, "Show" / "שואו": the dock's assistant tab is labelled with it
+  // (`AppDockComponent.tabLabel`), and the empty state's greeting and `roleAssistant` repeat the name
+  // inside the pane, so no second header duplicates the tab.
   | 'drawerTitle'
   | 'groundingNote'
-  // ── composer ──
   | 'inputPlaceholder'
   | 'inputLabel'
   | 'send'
-  // ── turns ──
   | 'roleUser'
   | 'roleAssistant'
   | 'inFlight'
-  // ── citation (a feature, not a footnote: it is how the author learns the guides exist) ──
+  // The citation is a feature, not a footnote: it is how the author learns the guides exist.
   | 'citationOne'
   | 'citationMany'
-  // ── empty state ──
   | 'emptyTitle'
   | 'emptyBody'
   | 'emptyExamplesTitle'
-  // The three example chips are NOT decoration: clicking one sends it verbatim to the server, where
-  // `GuideSelector` scores it by whole-token matching against each guide's H1/H2 headings and its
-  // frontmatter id/stage, plus (be-c02) a bounded Hebrew single-affix tolerance on the HEADINGS only,
-  // which is worth less than an exact match and never applies to a Latin token. So a chip is a
-  // retrieval input, and rewording one can silently drop the guide that answers it out of the four the
-  // model is given. Each of these six was measured through the real selector against the shipped
-  // corpus (c01, re-measured after be-c02); every one ranks its answering guide FIRST. If you reword a
-  // chip, re-measure it - do not eyeball it. See `## Investigation findings` in
-  // `.cursor/plans/chatbot-phase-a-fixes-2026-08-06.plan.md` for the numbers and the method.
+  // The example chips are RETRIEVAL INPUTS: a click sends one verbatim to the server, where the API's
+  // `GuideSelector` scores it against each guide's H1/H2 headings and frontmatter id/stage, so
+  // rewording one can silently drop its answering guide out of the four the model is given. Each of the
+  // six (three per language) ranks its answering guide FIRST; re-measure through the real selector
+  // after any rewording, never eyeball it.
   | 'example1'
   | 'example2'
   | 'example3'
-  // ── starting NEW (A.1, w2; re-worded by C1) ──
-  // Empties the transcript on screen and stops threading the stored conversation, so the next question
-  // is asked clean in a new thread. It no longer throws anything away: the old conversation stays in
-  // the history list. The confirmation is still two strings rather than one, because the second click
-  // must be labelled with what it does rather than with a bare "OK" - what it does is now "start new",
-  // not "destroy".
+  // Starting NEW empties the transcript on screen and stops threading the stored conversation, so the
+  // next question is asked in a new thread. It destroys nothing: the old conversation stays in the
+  // history list, so this copy says "new", never "clear", and the confirmation says where the old one
+  // goes. The second click is labelled with what it does, never a bare "OK".
   | 'newConversation'
   | 'newConversationBusy'
   | 'newConversationConfirm'
   | 'newConversationConfirmYes'
   | 'newConversationCancel'
-  // ── honest failure (isGrounded === false, or a transport fault) ──
+  // Honest failure: `isGrounded === false`, or a transport fault.
   | 'faultTitle'
   | 'faultGuidesUnavailable'
   | 'faultGuidesEmpty'
@@ -168,61 +82,42 @@ export type ChatStringKey =
   | 'faultNetwork'
   | 'faultUnknown'
   | 'retry'
-  // ── BOOK CONTEXT (phase B) ─────────────────────────────────────────────────────────────────────
-  // The compact line under the dock's tab that states WHICH book the assistant is looking at. It is a
-  // FACT, not a control: `bookContextLabel` reads as a statement and there is no affordance beside it,
-  // because the way to change which book Show sees is to be in a different book.
-  // The standing promise at the foot of the pane, RESTATED for a book-scoped turn. Phase A's
-  // `groundingNote` says the assistant answers from the product guides ONLY, which stopped being true
-  // the moment a bookId could ride on a request: inside a book it also answers from the manuscript's
-  // own artifacts. Leaving the phase-A sentence up inside a book would make the one line whose whole
-  // job is to say where answers come from the one line that is wrong about it.
+  // Book twins of `groundingNote`, `emptyBody` and `inFlight`, chosen on the same `book` condition in
+  // the template: inside a book Show also answers from the manuscript's own artifacts, so the
+  // guides-only sentences would be false there. The tutoring copy (`emptyBookBody`) takes over from
+  // `emptyBodyBook` only when the book's briefs are definitely not built (`showBookEmptyState`).
   | 'groundingNoteBook'
-  // f01 (review finding #5): two more strings whose whole job is naming where an answer comes from
-  // shipped un-twinned, the same way `groundingNote` initially did. `emptyBodyBook` replaces the
-  // empty-state greeting on every book-scoped first turn where briefs already exist - `showBookEmptyState`
-  // only diverts to the tutoring copy (`emptyBookBody`) when briefs are NOT built, so a book with briefs
-  // was still greeted with phase A's "guides only" sentence. `inFlightBook` replaces the pending row,
-  // shown while a book-scoped request (carrying book artifacts) is in flight. Both are keyed off the same
-  // `book` condition the template already reads at the grounding note.
   | 'emptyBodyBook'
   | 'inFlightBook'
+  // The context line stating WHICH book the assistant is looking at, directly under the dock's tab
+  // strip. A FACT, not a control: the way to change which book Show sees is to be in a different book.
   | 'bookContextLabel'
   // The title has not landed yet (or its read failed). The line still states the fact - a book IS open -
   // rather than vanishing and re-appearing, which would read as a flicker rather than as a state.
   | 'bookContextUnnamed'
   | 'bookContextAria'
-  // ── THE CHAPTER on the context line (phase B, a2) ──────────────────────────────────────────────
-  // Once Show can answer about the chapter in front of the author, the line that says what it is
-  // looking at has to say WHICH CHAPTER, or the author cannot tell an answer about this chapter from an
-  // answer about the book. Same visual language as the book beside it: a fact, no affordance.
-  // `bookContextChapterAria` names the chapter half for a screen reader, since the two values sit in
-  // one line with only a separator between them.
+  // The chapter on the context line, so the author can tell an answer about this chapter from one about
+  // the book: a fact, no affordance, like the book beside it. `bookContextChapterAria` names the chapter
+  // half for a screen reader, since the two values share one line with only a separator between them.
   | 'bookContextChapterAria'
   // A chapter with no title of its own still has to be nameable, so it falls back to the number the
   // author counts by ({0} is the 1-based display number, never the 0-based wire order).
   | 'bookContextChapterUnnamed'
-  // ── THE CLARIFYING QUESTION's chips (phase B, a2, d2 section (5)) ──────────────────────────────
-  // Rendered when the server says the question was about a chapter and none resolved. The label
-  // introduces the chips; each chip is one chapter, and clicking it RE-ASKS the same question scoped to
-  // that chapter, so answering costs a tap rather than a retyped sentence. Never rendered when a
-  // chapter resolved, and never on a book with one chapter (both halves enforce that).
+  // The clarifying question's chips, rendered when the server says the question was about a chapter and
+  // none resolved. Each chip is one chapter; clicking it RE-ASKS the same question scoped to it. Never
+  // rendered when a chapter resolved, nor on a book with one chapter (client and server both enforce it).
   | 'clarifyLabel'
   // The tag on the author's own turn saying which chapter that turn was scoped to, for a turn re-asked
   // from a chip. Only there: for an ordinary turn the context line above already says it.
   | 'askedAboutChapter'
-  // ── The book-switch marker in the transcript (phase B) ─────────────────────────────────────────
-  // DECISION: a book switch KEEPS the transcript and inserts a visible marker. See the component doc
-  // for the reasoning. These are the two shapes: entering/switching to a named book, and leaving every
-  // book for app-level ground.
+  // The book-switch marker: a book switch KEEPS the transcript and inserts a visible marker (reasoning
+  // in `ProductChatComponent`'s doc). Two shapes: entering a named book, and leaving every book.
   | 'bookMarkerNow'
   | 'bookMarkerLeft'
-  // ── Book-artifact citations (phase B) ──────────────────────────────────────────────────────────
-  // A SEPARATE label from the guide citation, because the two say different things about where an
-  // answer came from and collapsing them would blur exactly the distinction the grounding contract is
-  // built on: one is the product's documentation, the other is the author's own manuscript.
-  // ONE key, not the singular/plural PAIR the guide citation has: the guide label names a count
-  // ("in the guide" / "across the guides") and this one names a SOURCE, which does not inflect.
+  // Book-artifact citation label, SEPARATE from the guide citation: one source is the product's
+  // documentation, the other the author's own manuscript, the distinction the grounding contract rests on.
+  // ONE key, not the guide citation's singular/plural PAIR: that label names a count ("in the guide" /
+  // "across the guides"), this one names a SOURCE, which does not inflect.
   | 'citationBook'
   // The per-artifact chip names. Chapter-keyed ones are built by `artifactChipLabel`, which fills in
   // the chapter NUMBER the author counts by (see `chat-artifact-ref.ts`'s order decision).
@@ -236,11 +131,9 @@ export type ChatStringKey =
   | 'artifactStatusSummary'
   | 'artifactStatusReview'
   | 'artifactStatusBaseline'
-  // ── A book half that came back THIN (phase B) ──────────────────────────────────────────────────
-  // Rendered on a GROUNDED answer, because that is what a partial book fault is: the answer stands and
-  // one source of it was unreadable. It is a note attached to a real answer, never a failure block.
+  // A book half that came back THIN. Rendered on a GROUNDED answer: the answer stands and one of its
+  // sources was unreadable, so it is a note on a real answer, never a failure block.
   | 'bookThinNote'
-  // ── Book fail-safe sentences (phase B) ─────────────────────────────────────────────────────────
   | 'faultBookUnavailable'
   | 'faultBookRegister'
   | 'faultBookBriefs'
@@ -248,9 +141,8 @@ export type ChatStringKey =
   | 'faultBookFindings'
   | 'faultBookEscalation'
   | 'faultBookHistory'
-  // ── The tutoring empty state (phase B) ─────────────────────────────────────────────────────────
-  // Inside a book with NOTHING built, this replaces the app-level greeting. It is the tutoring surface,
-  // so it says what is missing, what Show can do once it exists, and carries the real build action.
+  // The tutoring empty state: inside a book whose briefs are definitely not built, it replaces the
+  // app-level greeting and says what is missing, what Show can do once it exists, and the build action.
   | 'emptyBookTitle'
   | 'emptyBookBody'
   | 'emptyBookBuild'
@@ -449,34 +341,26 @@ const FAULT_REASON_KEYS: Record<ProductChatFaultReason, ChatStringKey> = {
 /**
  * The user-facing sentence for a server fault code.
  *
- * Every documented code has its OWN sentence, and the difference between them is load-bearing: an
- * unreachable corpus and an unresponsive model are different facts, and only one of them means "try
- * again in a moment". An UNRECOGNIZED code (a server that grew a fifth one) falls back to the generic
- * `faultUnknown` rather than to any of the four, so a new server code can never be mis-explained as
- * one of the old ones. {@link isKnownFaultReason} is the narrowing that makes that fallback real rather
- * than aspirational: an unrecognized wire value fails the guard and falls through to `faultUnknown`
- * instead of silently matching nothing in a switch.
+ * Every documented code has its OWN sentence: an unreachable corpus and an unresponsive model are
+ * different facts, and only one means "try again in a moment". An UNRECOGNIZED code fails
+ * {@link isKnownFaultReason} and gets the generic `faultUnknown`, so a new server code is never
+ * mis-explained as an old one.
  *
- * `'network'` is handled FIRST and separately, because it is not one of the server's documented codes
- * at all - it is this client's own label for a transport failure (see `ProductChatComponent`), and it
- * is not a member of {@link ProductChatFaultReason}. It must keep its own sentence rather than falling
- * into the unknown-code branch alongside a genuine server surprise.
+ * `'network'` is checked first: it is this client's own label for a transport failure (set by
+ * `ProductChatComponent`), not a member of {@link ProductChatFaultReason}, and keeps its own sentence.
  *
- * Note what none of these sentences do: none of them offers an answer. A fail-safe is the assistant
- * declining to speak, and the copy has to sound like declining, not like a smaller answer.
+ * None of these sentences offers an answer: a fail-safe is the assistant declining to speak.
  */
 export function faultMessage(lang: ChatChromeLang, reason: string | null | undefined): string {
   if (reason === 'network') return chatString(lang, 'faultNetwork');
   if (isKnownFaultReason(reason)) return chatString(lang, FAULT_REASON_KEYS[reason]);
-  // Phase B: the BOOK fail-safe path reports its own code through the SAME `faultReason` field (the
-  // server sets both fields there), so these have to be resolved here or a real, documented refusal
-  // would read as an unknown surprise. They are checked after the phase-A codes, which cannot collide
-  // with them, so nothing about A's rendering moves.
+  // The BOOK fail-safe path reports its codes through the same `faultReason` field, so they resolve
+  // here or a documented refusal would read as an unknown one. The two code sets are disjoint.
   if (isKnownBookFaultReason(reason)) return chatString(lang, BOOK_FAULT_REASON_KEYS[reason]);
   return chatString(lang, 'faultUnknown');
 }
 
-/** Where each BOOK fault code's sentence lives (phase B). Keyed by the closed union, not a switch. */
+/** Where each BOOK fault code's sentence lives. Keyed by the closed union, not a switch. */
 const BOOK_FAULT_REASON_KEYS: Record<BookChatFaultReason, ChatStringKey> = {
   'book-unavailable':      'faultBookUnavailable',
   'register-unreadable':   'faultBookRegister',
@@ -488,7 +372,7 @@ const BOOK_FAULT_REASON_KEYS: Record<BookChatFaultReason, ChatStringKey> = {
 };
 
 /**
- * The transcript's BOOK-SWITCH MARKER (phase B).
+ * The transcript's BOOK-SWITCH MARKER.
  *
  * `title` null renders "this book" rather than a Guid or an empty gap, matching the context line's own
  * fallback, so a marker written before the title landed still says something true.
@@ -504,19 +388,15 @@ export function bookLeftMarker(lang: ChatChromeLang): string {
 }
 
 /**
- * How a chapter is NAMED wherever this surface names one (phase B, a2): on the context line, on a
- * clarify chip and on the "about" tag of a turn re-asked from one.
+ * How a chapter is NAMED wherever this surface names one: on the context line, on a clarify chip and
+ * on the "about" tag of a turn re-asked from one.
  *
- * THE TITLE FIRST, and the number only as a fallback, on one substantive ground: the title is what the
- * author sees in the chapter tree and is how they identify the chapter they are looking at, while the
- * number is bookkeeping. Leading with both ("Chapter 1: פרק 28") reads badly on the commonest real
- * shape, where the title IS a chapter number and rarely the same one - the owner's own book is a single
- * chapter at order 0 titled "פרק 28", so a number-first label would put "פרק 1" in front of "פרק 28"
- * and invite the author to wonder which of the two Show meant.
+ * THE TITLE ONLY, never title plus number: the title is how the author identifies the chapter in the
+ * tree, and a title is often itself a chapter number that differs from the order (a chapter at order 0
+ * titled "פרק 28"), so "Chapter 1: פרק 28" would leave the author asking which one Show meant.
  *
- * An UNTITLED chapter falls back to the number the author counts by. `chapterDisplayNumber` is the one
- * conversion, exactly as it is for citation chips, so a chapter can never be labelled by one numbering
- * here and another there.
+ * An UNTITLED chapter falls back to the number the author counts by, via `chapterDisplayNumber`, the
+ * same conversion the citation chips use, so the two can never disagree.
  */
 export function ambientChapterName(
   lang: ChatChromeLang,
@@ -574,28 +454,19 @@ export function artifactChipLabel(lang: ChatChromeLang, ref: ChatArtifactRef): s
 }
 
 /**
- * Guide id -> the guide's own title, per language.
+ * Guide id -> the guide's own title, per language. The ids are the server's citation contract and
+ * LANGUAGE-NEUTRAL (an en/he guide pair shares one id).
+ * Each title is the H1 its guide file carries, except the Hebrew `guides-index`: that guide ships only
+ * as the English `README.md`, so its Hebrew entry is a client-authored label.
  *
- * The ids are the server's citation contract and are LANGUAGE-NEUTRAL: an en/he guide pair shares one
- * id, which is exactly why a lookup table is possible at all. The titles are the H1 each guide file
- * actually carries, so the citation names the document the way the author would see it rather than
- * inventing a label for it. ONE EXCEPTION, because the map cannot mirror a file that does not exist:
- * `guides-index` ships only as the English `README.md`, so its HEBREW entry is a client-authored label
- * rather than a guide H1.
+ * A CROSS-REPO MIRROR: `chat-strings.spec.ts` pins an edit made here, and
+ * `Pagedraft.Api.Tests/ProductChatCorpusTests.EveryShippedGuidesFirstH1_IsWhatTheClientsCitationTitleMapMirrors`
+ * fails in the API repo on a guide H1 renamed there. Neither repo reads the other at test time, so a
+ * title change is a two-repo edit.
  *
- * THIS IS A CROSS-REPO MIRROR AND IT HAS GONE STALE ONCE (f01): e1's copy-edit renamed two guide H1s
- * in the API repo and these entries kept naming the retired stage. The pin in `chat-strings.spec.ts`
- * catches an edit made HERE; what catches a rename THERE is
- * `Pagedraft.Api.Tests/ProductChatCorpusTests.EveryShippedGuidesFirstH1_IsWhatTheClientsCitationTitleMapMirrors`,
- * which fails in the API PR and names this file. Both halves are needed - neither repo can read the
- * other at test time - so a title change is a two-repo edit by construction.
- *
- * A guide id with no entry here is NOT an error and must not be dropped from the citation: an id the
- * client has never heard of is still a real, shipped document, and hiding it would delete the one
- * piece of provenance the author has. {@link guideTitle} falls back to the raw id.
- *
- * Unlike the chrome maps above, the Hebrew side here is allowed Latin characters: one guide's own
- * Hebrew title contains the product name. That is the source document's wording, not chrome copy.
+ * An id with no entry is not an error and is never dropped from the citation: {@link guideTitle} falls
+ * back to the raw id. The Hebrew side may hold Latin characters, because one guide's own Hebrew title
+ * contains the product name.
  */
 export const GUIDE_TITLES_HE: Record<string, string> = {
   'workflow-overview':           'איך העבודה מתקדמת',
@@ -622,9 +493,8 @@ export const GUIDE_TITLES_EN: Record<string, string> = {
 /**
  * The display title for a cited guide id, falling back to the id itself.
  *
- * The fallback is the point: the citation must survive a corpus that grew a guide this build has
- * never seen. A raw id ("release-notes") reads a little technical, and that is strictly better than a
- * citation that silently omits the guide the answer actually came from.
+ * The citation must survive a corpus that grew a guide this build has never seen: a raw id reads a
+ * little technical, which is better than a citation that omits the guide the answer came from.
  */
 export function guideTitle(lang: ChatChromeLang, id: string): string {
   const map = lang === 'he' ? GUIDE_TITLES_HE : GUIDE_TITLES_EN;

@@ -1,5 +1,5 @@
 /**
- * wb3-c04: Chapter summaries view + edit spec.
+ * Chapter summaries view + edit spec.
  *
  * Covers: the list renders one row per chapter; the dual-surface view loads per row; inline edit + save
  * (the user's authoritative flat summary); the explicit "re-derive analysis" OFFER appears only AFTER a save
@@ -145,8 +145,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     fixture.detectChanges();
   }
 
-  // ── List render ───────────────────────────────────────────────────────────────
-
   it('renders one row per chapter once the chapter list resolves', () => {
     triggerInit();
     // Still loading the list: no rows yet.
@@ -184,13 +182,10 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(text.nativeElement.textContent).toContain('Summary of one.');
   });
 
-  // ── f05: skip the self-fetch when the host supplies `chapters` at first mount ──────
-  // wave3-spine-fixes f05: this component used to always re-fetch the book detail itself
-  // (BookService.getById), duplicating the SAME book detail the host (book-dashboard, and its own host
-  // editor-page) already holds. Measured live as one of the "GET /api/books/{id} fires twice" duplicates.
-  // The `chapters` @Input is optional and additive: every test above never binds it, so `component.chapters`
-  // stays `null` and the original getById fetch runs exactly as before (pinned by 'renders one row per
-  // chapter...' above still passing unchanged).
+  // When the host (book-dashboard, and its own host editor-page) already holds the book detail and
+  // supplies `chapters` at first mount, this component skips its own BookService.getById fetch. The
+  // `chapters` @Input is optional: the tests above never bind it, so `component.chapters` stays `null`
+  // and the getById fetch runs (pinned by 'renders one row per chapter...').
   describe('f05: host-supplied chapters @Input', () => {
     it('builds rows straight from `chapters` on first mount WITHOUT calling BookService.getById', () => {
       const getSpy = spyOn(bookServiceMock, 'getById');
@@ -276,8 +271,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     });
   });
 
-  // ── Refresh on build completion (rf-f04 / build-complete fan-out) ─────────────────
-
   it('re-fetches summaries IN PLACE when refreshSignal changes, replacing a stale "no summary" state', () => {
     triggerInit();
     getByIdSubject.next(makeBookDetail({ chapters: [makeBookDetail().chapters[0]] }));
@@ -311,7 +304,7 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(refreshedRow.query(By.css('[data-testid="cs-badge-analysis"]'))).not.toBeNull();
   });
 
-  // c02: same-key request supersession. A refresh that races an in-flight load for the SAME row must cancel
+  // Same-key request supersession. A refresh that races an in-flight load for the SAME row must cancel
   // the prior request so a slow OLDER response cannot land after (and overwrite) a newer one — both pass the
   // same bookId/language stale-guard, so last-write-wins would render stale content.
   it('(c02) supersedes an in-flight row load: the OLDER response is ignored once a newer load is issued', () => {
@@ -352,7 +345,7 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(component.rows[0].view?.summaryText).toBe('NEW content.');
   });
 
-  // bug1: refreshSignal firing WHILE the initial chapter-list load is still in flight must NOT start a second
+  // refreshSignal firing WHILE the initial chapter-list load is still in flight must NOT start a second
   // getById. rows is empty for the whole in-flight window (loadChapterList clears it synchronously and only
   // repopulates it in the async next handler), so without the loadingList guard the rows.length === 0 branch
   // would re-enter loadChapterList and open a duplicate list subscription.
@@ -387,7 +380,7 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  // f01: silent refresh preserves prior content on error
+  // A silent refresh preserves prior content on error.
   it('(f01-a) silent refresh error keeps prior content visible and does NOT show the load-error state', () => {
     // Arrange: mount with one chapter, resolve the initial load with valid content.
     triggerInit();
@@ -445,8 +438,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     // And there is no prior content to show.
     expect(query('[data-testid="cs-summary-text"]')).toBeNull();
   });
-
-  // ── Edited + stale badges ───────────────────────────────────────────────────────
 
   it('shows the EDITED badge when the summary is user-edited', () => {
     triggerInit();
@@ -506,8 +497,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     const row1 = query('[data-testid="cs-row-ch-1"]');
     expect(row1.query(By.css('[data-testid="cs-badge-stale"]'))).toBeNull();
   });
-
-  // ── Structured-brief fallback (empty flat + AI brief present) ─────────────────────
 
   it('renders the read-only structured fallback with the FROM-ANALYSIS badge when flat is empty but a brief exists', () => {
     triggerInit();
@@ -616,8 +605,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(draft.length).toBeGreaterThan(0);
   });
 
-  // ── Inline edit + save ──────────────────────────────────────────────────────────
-
   it('enters edit mode, saves the edited summary, and surfaces the re-derive OFFER only after save', () => {
     triggerInit();
     getByIdSubject.next(makeBookDetail({ chapters: [makeBookDetail().chapters[0]] }));
@@ -709,8 +696,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
-  // ── Re-derive ────────────────────────────────────────────────────────────────────
-
   it('invokes the re-derive service from the offer and reflects the terminal result', () => {
     const rederiveSpy = spyOn(summaryServiceMock, 'rederiveChapterSummary').and.callThrough();
     triggerInit();
@@ -754,7 +739,7 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(query('[data-testid="cs-rederive-result"]')).not.toBeNull();
   });
 
-  // P3-14: a re-derive is ONLY ever offered after a successful save of a NON-blank flat summary, so a
+  // A re-derive is ONLY ever offered after a successful save of a NON-blank flat summary, so a
   // just-re-derived row always has hasSummary === true and the read-only structured-digest fallback (which
   // renders only when the flat summary is empty) is UNREACHABLE for it. The onRederive next handler therefore
   // adopts only the structured STAMPS (not the parsed structuredBrief) and adds no re-GET. This pins that the
@@ -810,8 +795,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     expect(component.showStructuredFallback(component.rows[0])).toBeFalse();
   });
 
-  // ── i18n parity ────────────────────────────────────────────────────────────────
-
   it('renders English chrome + ltr when bookLanguage is en', () => {
     component.bookLanguage = 'en';
     fixture.detectChanges();
@@ -847,8 +830,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
       expect(he).not.toBe(en); // genuinely localized, not a shared fallback
     }
   });
-
-  // ── Single-inflight-edit guard ────────────────────────────────────────────────
 
   it('refuses a second onSave while a first row PUT is still in flight, then allows saves once the first completes', () => {
     // Arrange: load two chapters.
@@ -912,8 +893,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
     fixture.detectChanges();
     expect(component.savingRowId).toBeNull();
   });
-
-  // ── Collapse feature ─────────────────────────────────────────────────────────
 
   it('(collapse-default) rows default to collapsed — the row body is absent from the DOM, the header stays', () => {
     triggerInit();
@@ -1102,8 +1081,6 @@ describe('BookChapterSummariesComponent (wb3-c04)', () => {
       query('[data-testid="cs-row-toggle-ch-1"]').nativeElement.getAttribute('aria-expanded')
     ).toBe('true');
   });
-
-  // ── Re-derive offer / result collapse guard ───────────────────────────────
 
   it('(collapse-rederive-offer) collapseAll() skips a row with an active offerRederive, leaving it expanded', () => {
     triggerInit();

@@ -48,39 +48,19 @@ import { HighlightColor } from '@syncfusion/ej2-documenteditor';
 import { createElement, classList, EventHandler } from '@syncfusion/ej2-base';
 
 /**
- * d1: reduce a finding's evidence excerpt to the phrase handed to the editor's existing search fallback.
+ * Reduce a finding's evidence excerpt to the phrase handed to the editor's search fallback.
  *
- * THIS PATH FINDS NOTHING TODAY, AND THAT IS NOT AN OCCASIONAL MISS - IT IS EVERY FINDING.
- * `FindingEvidence.excerpt`, as the review engine emits it, is an analyst PARAPHRASE of the passage,
- * not a quotation of it. Measured 2026-08-19 against the live API over the two seeded Hebrew books:
- * 0 of 19 evidence/chapter pairs on שברי מדבר and 0 of 39 on איחוד היסודות appear verbatim in the
- * chapter they cite - the whole excerpt and this function's trimmed phrase alike, zero either way.
- * METHOD: `GET /api/books/{id}/review/findings`, then each evidence's own chapter document
- * (unwrapping Syncfusion's compressed SFDT), whitespace collapsed on both sides, containment tested
- * per paragraph and against the whole chapter. The instrument was validated by a positive control -
- * a 12-word slice taken FROM the chapter itself, found for 19 of 19 and 39 of 39 - so the zero is
- * the corpus, not the measurement. The plan that shipped this measured the same zero a day earlier
- * with denominators 19 and 36; only the second book's finding count has moved since.
+ * The search only lands when the excerpt is QUOTED from the manuscript. The review engine's
+ * `FindingEvidence.excerpt` may be an analyst PARAPHRASE, and then the search misses and the reader lands
+ * at the chapter top. Only the API emitting quoted evidence can make it land; do not "fix" the miss here with
+ * a fuzzier match, which would land on a coincidence.
  *
- * SO THE SEARCH EDGE IS CURRENTLY DEAD: every finding click lands the reader at the chapter top,
- * which is exactly what shipped before d1. It is kept anyway because it is the CLIENT HALF of a
- * two-sided change, and the successor API work is its prerequisite. THE CONDITION THAT MAKES IT
- * LIVE is the API emitting QUOTED evidence - an excerpt copied from the manuscript rather than
- * summarized from it - and nothing on this side can produce that, so do not try to "fix" the miss
- * here (a fuzzier match would land the reader on a coincidence, which is worse than the chapter
- * top). Re-run the measurement above before claiming either state has changed.
- *
- * WHY IT IS TRIMMED AT ALL, given that. `selectRangeInEditor`'s last-resort path is Syncfusion's
- * `searchModule.find`, a LITERAL match, and the trim is built for the excerpt the API does not send yet:
- * a real quotation, often a whole paragraph, differing from the manuscript only by the things a review
- * copies loosely - a trailing ellipsis, an added closing quote, a line break the SFDT does not carry -
- * any one of which makes the whole-paragraph match fail while its opening clause would have matched.
- * Taking the first words keeps the anchor as long as it can be while staying inside one line of prose.
- * That is a real failure mode of quoted evidence; it is NOT what is happening today, where the excerpt
- * is not a copy of the prose at all and no amount of trimming reaches it.
+ * The trim exists because the last-resort path is Syncfusion's `searchModule.find`, a LITERAL match: a
+ * quotation that differs from the manuscript only by framing (a trailing ellipsis, an added quote, a
+ * line break the SFDT does not carry) fails whole, while its first words still match on one line.
  *
  * Returns '' when there is nothing usable, which callers read as "no hint, land at the chapter top".
- * Exported so the word count is pinned by a test rather than being a number buried in a component.
+ * Exported so the word count is pinned by a test.
  */
 export function excerptSearchPhrase(excerpt: string | null | undefined, maxWords = 12): string {
   let collapsed = (excerpt ?? '')
@@ -89,10 +69,9 @@ export function excerptSearchPhrase(excerpt: string | null | undefined, maxWords
     .trim();
   // Leading/trailing quotation marks and ellipses are the review's framing, not the author's text.
   // A single pass is order-dependent (an outer ellipsis can hide an inner quote, e.g. '..."she turned'),
-  // so loop each of the four strips until a pass changes nothing, re-trimming whitespace every pass
-  // since stripping framing can expose new whitespace at the edge it just uncovered. A trailing
-  // manuscript `.`/`,`/`!`/`?` is the author's own punctuation, not framing, and is never touched -
-  // only the quote-mark class and the `...`/`…` ellipsis are stripped, and only at the edges.
+  // so loop until a pass changes nothing, re-trimming the whitespace each strip uncovers. A trailing
+  // `.`/`,`/`!`/`?` is the author's own punctuation and is never touched: only the quote marks and the
+  // `...`/`…` ellipsis are stripped, and only at the edges.
   let previous: string;
   do {
     previous = collapsed;
@@ -135,13 +114,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   @ViewChild(AnalysisPanelComponent, { static: false })
   analysisPanel?: AnalysisPanelComponent;
   /**
-   * c02: the run-progress dialog. Unlike the analysis panel it is mounted UNCONDITIONALLY, so this is
+   * The run-progress dialog. Unlike the analysis panel it is mounted UNCONDITIONALLY, so this is
    * resolved from the first change-detection pass onward. READ-ONLY from here: the context reconcile in
    * {@link ngDoCheck} asks it for its public `state` and never writes any of its internals.
    */
   @ViewChild(AnalysisRunDialogComponent, { static: false })
   runDialog?: AnalysisRunDialogComponent;
-  /** rf-f13: reference to the mounted dashboard so the checklist "View" action can select the Findings tab. */
+  /** Reference to the mounted dashboard so the checklist "View" action can select the Findings tab. */
   @ViewChild(BookDashboardComponent, { static: false })
   dashboardComp?: BookDashboardComponent;
 
@@ -161,22 +140,17 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   isSaving = false;
   hasPendingChanges = false;
   /**
-   * ds-c04 ReviewPanel mode: the consolidated right panel exposes TWO modes via a SegmentedControl -
-   * 'edit' (per-chapter Edit help: the analysis panel + the optional Language sub-view) and 'review'
-   * (whole-book developmental review: the book dashboard). This replaces the old top-level
-   * Analysis-vs-Book tab split. The Language panel is preserved as a secondary sub-view of Edit help
-   * (it is out of scope for the two-mode spec but is an existing feature we must not drop).
+   * ReviewPanel mode: the right panel exposes TWO modes via a SegmentedControl - 'edit' (per-chapter
+   * Edit help: the analysis panel + the Language sub-view) and 'review' (whole-book developmental
+   * review: the book dashboard). The Language panel is a secondary sub-view of Edit help.
    */
   reviewMode: 'edit' | 'review' = 'edit';
 
-  // ── rf-f03 Import handoff card ──────────────────────────────────────────────
-
   /**
-   * rf-f03: true when the editor was reached by navigating FROM the import page (the `imported=1`
-   * query param is present). Shows the guided handoff card in the Review panel. Cleared when the user
-   * clicks "Start review" (keeps review mode) or "Just let me edit" (switches to edit mode).
-   * Falls back gracefully on refresh: the query param is gone so this is false and the non-imported
-   * path runs unchanged.
+   * True when the editor was reached by navigating FROM the import page (the `imported=1` query param
+   * plus router nav state). Shows the guided handoff card in the Review panel. Cleared when the user
+   * clicks "Start review" (keeps review mode) or "Just let me edit" (switches to edit mode). False after
+   * a refresh, which carries no nav state.
    */
   showHandoffCard = false;
 
@@ -191,7 +165,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /** Whether the ReviewPanel is open; the header close button hides it so the canvas gets full width. */
   reviewPanelOpen = true;
   /**
-   * ds-c05 Focus mode: a distraction-light writing mode that collapses BOTH side zones (the left
+   * Focus mode: a distraction-light writing mode that collapses BOTH side zones (the left
    * chapter tree and the right ReviewPanel) so the center writing canvas is centered and gets the
    * full width. Persisted in component state only (no backend); toggling back restores the panels to
    * the state they were in before focus was entered.
@@ -200,21 +174,11 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /** ReviewPanel open-state remembered when entering focus mode, so exiting restores it exactly. */
   private reviewPanelOpenBeforeFocus = true;
 
-  // ── Wave 3 / w3: the compact stage spine, and the home the two chrome dots retired into ─────────
-  //
-  // WHAT MOVED. rf-c02 hung a bespoke pulsing dot on two unrelated controls (the focus toggle and the
-  // panel-reopen button) so a whole-book build stayed visible while the dashboard was @if-destroyed. Both
-  // dots are gone (Q12b). The signal did not go with them: it now renders as the `running` state of the
-  // stage spine, which is the ONE surface that speaks the product's stage vocabulary, and this route shows
-  // the COMPACT density of it exactly when the full spine is off screen. Which states those are is NOT a
-  // short list - it is the crossed matrix documented on {@link fullSpineVisible}, and the three cases the
-  // retired dots covered (panel closed, focus mode, Edit help) are a SUBSET of it, not the whole of it.
-  // The rf-c02 contracts (survives unmount, book-scoped, one reattach per load) are preserved and
-  // re-asserted on the spine regardless of which of the two compact placements carries it.
-  //
-  // WHAT IT READS. The same single job registry, still the only truth, but PER KIND rather than as one
-  // "something is running" flag: a briefs build and a review build are different stages, and one flag
-  // lighting both would claim a stage is running that is not.
+  // A whole-book build stays visible while the dashboard is unmounted as the `running` state of the
+  // COMPACT stage spine, shown exactly when the full spine is off screen (the crossed matrix on
+  // {@link fullSpineVisible}). It survives unmount, is book-scoped, and reattaches once per load. It reads
+  // the job registry PER KIND, not as one "something is running" flag: a briefs build and a review build
+  // are different stages, and one flag would light a stage that is not running.
 
   /** The compact spine's signals. A FIELD so the spine gets a stable identity per real change. */
   spineSignals: StageSpineSignals = emptyStageSpineSignals();
@@ -222,8 +186,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    *  is the wrong-book guard: a job for book A cannot light book B because it is never selected. */
   private activeJobsSnapshot: TrackedJob[] = [];
 
-  // ── ReviewPanel resize (draggable inline-start gutter) ─────────────────────
-  /** Default right-panel width (px). Raised from the old fixed 320 so the scorecard fits out of the box. */
+  /** Default right-panel width (px), wide enough for the scorecard to fit out of the box. */
   static readonly REVIEW_PANEL_DEFAULT_WIDTH = 380;
   /** Min clamp for the resizable right panel (px). */
   static readonly REVIEW_PANEL_MIN_WIDTH = 300;
@@ -231,15 +194,10 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * The panel's width ceiling FLOOR (px) - the smallest the ceiling is ever allowed to be, not the
    * ceiling itself.
    *
-   * c1: this used to be a hard 640, which on a large screen was the whole complaint - a result the
-   * author wanted to read wide could not be made wider than 640px no matter how much screen was free.
-   * The effective ceiling is now `max(640, round(window.innerWidth / 2))`: half the viewport on a big
-   * screen, and this unchanged 640 on anything up to 1280px wide, so a laptop behaves exactly as it did.
-   * P3-71: named after `innerWidth` here and at {@link effectiveReviewPanelMaxWidth}, deliberately NOT
-   * as CSS "50vw" - the two compute the same number today, and calling it "50vw" in prose is an
-   * invitation for a future stylesheet `max-width: 50vw` rule to become a second, silently-diverging
-   * owner of it. Read the ceiling through {@link reviewPanelMaxWidth} (the public getter) and never as
-   * the clamp itself.
+   * The effective ceiling is `max(640, round(window.innerWidth / 2))`: half the viewport on a big screen,
+   * 640 on anything up to 1280px wide. It is named after `innerWidth`, not CSS "50vw", so no stylesheet
+   * `max-width: 50vw` rule becomes a second, diverging owner of it. Read the ceiling through
+   * {@link reviewPanelMaxWidth} (the public getter), never this constant.
    */
   static readonly REVIEW_PANEL_MAX_WIDTH = 640;
   private static readonly REVIEW_PANEL_WIDTH_KEY = 'pd.reviewPanelWidth';
@@ -248,7 +206,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /**
    * The width ceiling for THIS viewport: `max(640, round(window.innerWidth / 2))`, computed on every
    * read rather than cached, so a drag, a keyboard jump and a window resize all clamp against the same
-   * live number. P3-71: named after `innerWidth`, not CSS `50vw` - see {@link REVIEW_PANEL_MAX_WIDTH}.
+   * live number. Named after `innerWidth`, not CSS `50vw` - see {@link REVIEW_PANEL_MAX_WIDTH}.
    * Falls back to the 640 floor when there is no window to measure (SSR / a detached test host).
    */
   private static effectiveReviewPanelMaxWidth(): number {
@@ -273,22 +231,15 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /** Pending rAF for the coalesced window-resize re-clamp; see {@link onWindowResizeEvent}. */
   private windowResizeFrame: number | null = null;
 
-  // ── Wave 1d: the analysis run-progress dialog ──────────────────────────────
-  //
-  // This REPLACES the old full-screen `.analysis-overlay`, which was a SECOND OWNER of a running job's
-  // progress: it re-derived its own percent from the orchestration service's `'progress'` events
-  // (clamping and force-monotonic-ing it locally) while JobRegistryService already owned the same number
-  // for the Activity Center. The dialog, the in-panel indicator and the Activity Center now all read the
-  // registry, so one job cannot show three different percentages.
-  //
-  // The dialog is also NOT a blocker: the chapter behind it stays readable and editable, so there is no
-  // longer any need to dismiss it early when a run goes async (the old `(asyncJobStarted)` -> hide-overlay
-  // wiring, now deleted).
+  // The run-progress dialog reads its percent from JobRegistryService, like the in-panel indicator and
+  // the Activity Center, so one job cannot show different percentages; never re-derive it from the
+  // `'progress'` events. While the run is live it is modal (page behind inert, focus trapped); its
+  // terminal card does not block.
 
   /**
    * Whether the run-progress dialog is showing. Two-way bound, so the dialog flips it false when the user
-   * minimizes or closes it. This is NOT a "run is in flight" flag: per the d1 contract the dialog stays up
-   * in its terminal state until the user dismisses it.
+   * minimizes or closes it. This is NOT a "run is in flight" flag: the terminal card stays up until the
+   * user dismisses it, the unit on screen changes ({@link ngDoCheck}), or the dialog drops a result.
    */
   runDialogOpen = false;
 
@@ -313,28 +264,25 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   runDialogAnalysisType = '';
 
   /**
-   * c02: the (bookId, chapterId, sceneId) triple as of the previous change-detection pass. `null` until
+   * The (bookId, chapterId, sceneId) triple as of the previous change-detection pass. `null` until
    * the first pass, which only records a baseline. See {@link ngDoCheck} for why this is the key.
    */
   private lastRunDialogContext: { bookId: string | null; chapterId: string | null; sceneId: string | null } | null = null;
 
   /**
-   * Chatbot phase B / a2. Bumped by the two sites that mutate `book.chapters` IN PLACE, so
-   * {@link publishAmbientChapter}'s key can stay a handful of cheap comparisons instead of hashing the
-   * list on every change-detection pass.
-   *
-   * Every other writer of the chapter list replaces the ARRAY (`getById`, `refreshBook`, the local
-   * reorder's `[...updated].sort`, delete's `filter`), and a reference comparison catches those for
-   * free. The two that do not are the SignalR reorder handler (it writes `ch.order` and sorts in place)
-   * and {@link renameChapter} (it writes `target.title`), and both are exactly the kind of change the
-   * drawer must see: a stale order would let a chip name the wrong chapter, and a stale title would let
-   * the context line name a chapter by a name the author has already changed.
+   * Bumped by the two sites that change a chapter's order or title IN PLACE (the SignalR reorder handler
+   * and {@link renameChapter}), so {@link publishAmbientChapter}'s key stays cheap comparisons instead of
+   * hashing the list each pass. Other writers replace the ARRAY, which a reference comparison catches.
+   * A new in-place mutation of order or title must bump this, or the drawer names a stale chapter.
    */
   private chapterListRevision = 0;
 
-  /** D1: a book refetch is in flight, so a second asker waits for it instead of racing it. */
+  /** A book refetch is in flight, so a second asker waits for it instead of racing it. */
   private bookRefreshInFlight = false;
-  /** D1: somebody asked for a refresh while one was in flight. Runs exactly once when that one lands. */
+  /**
+   * Somebody asked for a refresh while one was in flight. Runs once when that one lands; dropped if it
+   * fails or the route has moved to another book.
+   */
   private bookRefreshQueued = false;
 
   /**
@@ -361,8 +309,6 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     return lang === 'he' || lang === 'ar' ? 'he' : 'en';
   }
 
-  // ── ds-c04 ReviewPanel: localization + chrome ──────────────────────────────
-
   /** True when the panel chrome should localize to Hebrew (default) vs English (English book). */
   get reviewPanelIsHebrew(): boolean {
     return !(this.book?.language ?? '').toLowerCase().startsWith('en');
@@ -388,11 +334,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     return this.reviewPanelIsHebrew ? 'ייבוא DOCX' : 'Import DOCX';
   }
 
-  /**
-   * Localized document-save status text shown in the editor toolbar (book-scoped, pre-existing i18n
-   * leak fixed by f06 / review findings 35+36: this was hardcoded Hebrew-only regardless of book
-   * language, so an English book showed Hebrew status text beside the English Focus button).
-   */
+  /** Localized document-save status text shown in the editor toolbar (book-scoped). */
   get saveStatusLabel(): string {
     const he = this.reviewPanelIsHebrew;
     if (this.isSaving) return he ? 'שומר…' : 'Saving…';
@@ -400,22 +342,22 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     return he ? 'כל השינויים נשמרו' : 'All changes saved';
   }
 
-  /** Localized "Save" toolbar button (book-scoped; was hardcoded Hebrew-only, f06). */
+  /** Localized "Save" toolbar button (book-scoped). */
   get saveButtonLabel(): string {
     return this.reviewPanelIsHebrew ? 'שמור' : 'Save';
   }
 
-  /** Localized "Back to books" toolbar button (book-scoped; was hardcoded Hebrew-only, f06). */
+  /** Localized "Back to books" toolbar button (book-scoped). */
   get backToBooksLabel(): string {
     return this.reviewPanelIsHebrew ? 'חזרה לספרים' : 'Back to books';
   }
 
-  /** Localized "Scene" scope badge shown beside the save status when a scene is selected (f06). */
+  /** Localized "Scene" scope badge shown beside the save status when a scene is selected. */
   get sceneBadgeLabel(): string {
     return this.reviewPanelIsHebrew ? 'סצנה' : 'Scene';
   }
 
-  /** Localized tooltip for the selection-direction toolbar buttons (f06). */
+  /** Localized tooltip for the selection-direction toolbar buttons. */
   get rtlDirectionTitle(): string {
     return this.reviewPanelIsHebrew ? 'מימין לשמאל (RTL)' : 'Right-to-left (RTL)';
   }
@@ -424,8 +366,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     return this.reviewPanelIsHebrew ? 'משמאל לימין (LTR)' : 'Left-to-right (LTR)';
   }
 
-  /** Localized main-pane empty state ("no chapter/scene selected"). Was untranslated English on every
-   *  book (review finding 36) - the largest text on an empty Hebrew book's first editor screen. */
+  /** Localized main-pane empty state ("no chapter/scene selected"). */
   get editorEmptyStateLabel(): string {
     return this.reviewPanelIsHebrew
       ? 'בחרו פרק או סצנה מסרגל הצד.'
@@ -438,9 +379,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * the analysis panel and dashboard, which couples into the proven orchestration. The shared
    * SegmentedControl renders a badge only when `count` is set, so leaving it unset is the no-risk default.
    *
-   * NIT-7: cached as a field to avoid allocating a fresh array every change-detection cycle. Rebuilt
-   * by {@link rebuildReviewModeOptions} at every site that assigns {@link book}, so a language flip
-   * (he to en or vice-versa) always produces fresh, correctly-localized labels.
+   * Cached as a field to avoid allocating a fresh array every change-detection cycle. Rebuilt by
+   * {@link rebuildReviewModeOptions} wherever a book payload is assigned to {@link book}, so a language
+   * flip (he to en or vice-versa) always produces fresh, correctly-localized labels.
    */
   reviewModeOptions: SegmentedOption[] = this.buildReviewModeOptions();
 
@@ -458,11 +399,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     this.reviewModeOptions = this.buildReviewModeOptions();
   }
 
-  // ── rf-f03 Import handoff card handlers ────────────────────────────────────
-
   /**
-   * rf-f03: "Start review" clicked on the handoff card. The card has already started the summary
-   * build (consent is the click itself). Dismiss the card and stay in Book review mode so the
+   * "Start review" clicked on the handoff card. The card has already handled the summary build
+   * (consent is the click itself) and emits whether it started one or not. Dismiss the card and stay in Book review mode so the
    * dashboard / Stage-1 panel is visible immediately.
    */
   onHandoffStartReview(): void {
@@ -471,7 +410,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * rf-f03: "Just let me edit" clicked on the handoff card. Non-blocking escape hatch: dismiss
+   * "Just let me edit" clicked on the handoff card. Non-blocking escape hatch: dismiss
    * the card and switch to Edit help mode. No build is triggered.
    */
   onHandoffEditMode(): void {
@@ -480,7 +419,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * NIT-2: typed handler for the SegmentedControl valueChange output.
+   * Typed handler for the SegmentedControl valueChange output.
    * Validates the raw `string` emitted by the control before assigning it to the
    * narrowly-typed `reviewMode` field so `@if (reviewMode === 'review')` branches remain
    * type-safe, without touching SegmentedControlComponent's public `value: string` contract.
@@ -488,29 +427,24 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   onReviewModeChange(value: string): void {
     if (value === 'edit' || value === 'review') {
       this.reviewMode = value;
-      // rf-c02: no reconcile to re-evaluate. The "review running" affordance is derived from the job registry
-      // (the page-lifetime `jobRegistry.activeJobs$` subscription in {@link ngOnInit}), which is independent
-      // of whether the dashboard is mounted, so switching modes cannot strand a stale flag.
+      // No reconcile needed: the "review running" affordance is derived from the page-lifetime
+      // `jobRegistry.activeJobs$` subscription in {@link ngOnInit}, independent of the dashboard's mount.
     }
   }
 
   /**
-   * rf-f13: the per-chapter findings checklist emitted switchToReview (user clicked "View" on a finding
-   * or "Back to findings"). Switch to review mode (same as any switchToReview path) AND ensure the
-   * dashboard lands on the Findings sub-tab rather than whichever tab was last active.
-   * Consistent with how the spine's open-findings action selects the Findings tab from within the
-   * dashboard itself: here we do the same selection from the outside via the ViewChild reference.
+   * The per-chapter findings checklist emitted switchToReview ("View" on a finding, or "Back to
+   * findings"). Switch to review mode AND land the dashboard on the Findings sub-tab rather than the
+   * last active one, selected from outside via the ViewChild.
    */
   onChecklistSwitchToReview(findingId?: string | null): void {
     this.onReviewModeChange('review');
     if (this.dashboardComp) {
       this.dashboardComp.reviewTab = 'findings';
     }
-    // d1: "הצג" names ONE finding, and the ledger it names lives behind the mode switch that has only
-    // just been requested - the dashboard is `@if`-mounted, so `dashboardComp` above is very often still
-    // undefined at this moment (which is why the tab selection above is already written as a best-effort
-    // `if`). HOLD the id and let {@link ngAfterViewChecked} publish it once the dashboard is really there,
-    // the same mechanism and for the same measured reason as `pendingSurfaceFocus`.
+    // "הצג" names ONE finding in a ledger behind the mode switch just requested; the dashboard is
+    // `@if`-mounted, so `dashboardComp` is often still undefined here (hence the best-effort `if` above).
+    // HOLD the id for {@link ngAfterViewChecked} to publish, as `pendingSurfaceFocus` is.
     this.pendingOpenFindingId = findingId ?? null;
   }
 
@@ -518,26 +452,21 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * A finding waiting for the dashboard to exist so it can be opened in the ledger. Null when nothing
    * is waiting.
    *
-   * DROPPED ON A MODE CHANGE BACK TO EDIT (by {@link drainPendingOpenFinding}, which re-reads the mode
-   * on every checked pass), ON A BOOK CHANGE and ON TEARDOWN (both by
-   * {@link clearPendingNavigationIntents}) - the same three triggers as `pendingSurfaceFocus`.
-   *
-   * c04: the last two of those three were a CLAIM before they were code. This page survives a book
-   * switch (the route params change in place, the component does not), and neither `ngOnDestroy` nor
-   * the book-id reconcile touched this field, so a request held while the reader navigated to another
-   * book was published into the NEXT book's ledger - where `openFinding` cleared that book's filters
-   * for an id it does not carry.
+   * Dropped on a mode change back to Edit (by {@link drainPendingOpenFinding}, which re-reads the mode
+   * on every checked pass), on a book change and on teardown (both by
+   * {@link clearPendingNavigationIntents}): the same three triggers as `pendingSurfaceFocus`. This page
+   * survives a book switch in place, so a held id must not reach the NEXT book's ledger, where
+   * `openFinding` would clear that book's filters for an id it does not carry.
    */
   private pendingOpenFindingId: string | null = null;
 
   /**
    * Publish a held open-finding request once the dashboard has mounted.
    *
-   * Mirrors {@link ngAfterViewChecked}'s surface-focus drain deliberately, including the timer: honouring
-   * the request mutates the dashboard's (and then the ledger's) own view state, and doing that inside the
-   * change-detection pass that just checked it is the classic ExpressionChangedAfterChecked. The mode is
-   * re-read here rather than hung off the mode writers, for the reason recorded on `pendingSurfaceFocus`:
-   * reading the VALUE at the one consuming site covers every writer, present and future.
+   * Same shape as {@link ngAfterViewChecked}'s surface-focus drain, timer included: honouring the request
+   * mutates the dashboard's view state, and doing that inside the pass that just checked it throws
+   * ExpressionChangedAfterChecked. The mode is re-read here rather than hung off the mode writers, for
+   * the reason given on ngAfterViewChecked.
    */
   private drainPendingOpenFinding(): void {
     const id = this.pendingOpenFindingId;
@@ -553,11 +482,10 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Wave 3 / w5 (D13 retarget). A Linguistic result on the per-chapter surface said its deviations were
-   * measured against a book-wide writing style that is missing or out of date, and the reader asked to do
-   * something about it. That build moved to the book dashboard (MOVE-1), so this switches the assistant to
-   * Book review and raises the focus token the dashboard passes to the relocated row, which scrolls itself
-   * into view. The editor owns the mode switch, so the pointer resolves in exactly one place.
+   * Raised when a Linguistic result says its book-wide writing style is missing or out of date and the
+   * reader asks to fix it. That build lives on the book dashboard, so this switches to Book review and
+   * bumps the token the dashboard passes to its style-baseline row, which scrolls itself into view. The
+   * editor owns the mode switch, so the pointer resolves in exactly one place.
    */
   focusBaselineToken = 0;
 
@@ -567,41 +495,17 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Q12 close (2026-08-15, WAVE3_REDESIGN_BRIEF.md's Q12 row): the scope pill's ENTIRE statement,
-   * in one string. This retires the old reviewScopeLabel + reviewContextMeta pair, which could
-   * describe two different scopes on the same screen: the pill read "This chapter" / "פרק נוכחי"
-   * unconditionally in edit mode, while the adjacent meta line correctly distinguished "scene" from
-   * "chapter" once a scene was selected - the exact single-screen contradiction Q12 was written to
-   * resolve, still reproducible until this fix. One getter now owns the whole statement, so it can
-   * no longer disagree with itself: a scene selection is named as a scene, never as a chapter.
+   * The scope pill's ENTIRE statement, in one string, over three edit-mode states: no chapter resolved,
+   * chapter, chapter and scene. A scene selection is named as a scene, never as a chapter. The chapter
+   * axis reads {@link resolvedScopeChapter}, shared with {@link reviewContextLabel}, so the pill and its
+   * sibling label cannot disagree. When nothing resolves the pill NAMES THE ABSENCE rather than hiding:
+   * it is the strip's only scope statement, and a missing one reads as "scope unchanged".
    *
-   * c01 (2026-08-16): the Q12 close named a closed set of edit-mode scope states and walked only two of
-   * them. The set is THREE - {no chapter resolved, chapter, chapter and scene} - and this getter used to
-   * branch on `selectedSceneId` alone, so with no chapter resolved it fell through to the chapter string.
-   * Observed live on the seeded chapterless book: the pill read "פרק נוכחי" beside its own sibling label
-   * reading "בחר פרק", with the sidebar saying there are no chapters at all. Persistent on every
-   * chapterless book (the first screen a new author sees) and transient on every book during load.
-   * The fix is not a second guess at the same question: both getters now read {@link resolvedScopeChapter},
-   * the ONE resolution, so they cannot disagree again.
-   *
-   * WHAT THE PILL SAYS WHEN NOTHING RESOLVES: it renders, and it NAMES THE ABSENCE ("לא נבחרה יחידה" /
-   * "No unit selected") rather than asserting any scope. It is not hidden: the pill is the strip's only
-   * scope statement, and a strip that silently loses it reads as "scope unchanged" to anyone who was
-   * looking at a chapter a moment ago, which is the same false claim in a quieter form. Naming the absence
-   * also keeps the pill and its sibling label saying the same thing in the unresolved state.
-   *
-   * WHAT c01 DID NOT CLOSE, stated so the closed set above is not read as wider than it is (final-r01,
-   * 2026-08-16): the shared resolution covers the CHAPTER axis only. The SCENE axis still has two
-   * different owners - this getter branches on the raw `selectedSceneId`, while {@link reviewContextLabel}
-   * resolves that id against `scenesByChapter[chapter.id]` and falls back to a generic "סצנה" / "Scene"
-   * when it finds nothing. So in the state {chapter resolves, scene id set, scene NOT in the loaded list}
-   * the pill asserts a scene scope with no scene behind it. VERDICT: left as is, deliberately. Every
-   * mutation site that can empty or replace a chapter's scene list already nulls `selectedSceneId` when
-   * the selected scene is gone (the delete, clear-all, hub-event and reconcile paths), so the state is
-   * defended rather than unreachable. Closing it the way the chapter axis was closed needs a decision
-   * this fix had no basis to make: when a scene id is loaded but unresolvable, the editor may still be
-   * showing that scene's content, so "פרק נוכחי" would be a false claim in the other direction. If the
-   * scene axis is ever given a shared resolution, decide that question first.
+   * The SCENE axis is not shared: this branches on the raw `selectedSceneId`, while reviewContextLabel
+   * resolves it against `scenesByChapter`, so a scene id missing from the loaded list still reads as a
+   * scene here. The delete, clear-all, hub-event and reconcile paths null `selectedSceneId` when its scene
+   * is gone; {@link onSplitScenes} replaces the list without doing so. Do not fall back to "This chapter"
+   * there: the editor may still show that scene's content.
    */
   get reviewScopeStatement(): string {
     const he = this.reviewPanelIsHebrew;
@@ -617,11 +521,10 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * c01: the SINGLE chapter resolution behind the context strip. {@link reviewScopeStatement} (the pill)
-   * and {@link reviewContextLabel} (the label beside it) both describe the same scope on the same strip,
-   * so they must answer "is there a chapter?" from the same place; a second independent guess is exactly
-   * how the pair came to contradict each other. `undefined` means no chapter resolves - either none is
-   * selected, or the selected id matches nothing in the loaded book (mid-load, or a stale id).
+   * The SINGLE chapter resolution behind the context strip: {@link reviewScopeStatement} (the pill) and
+   * {@link reviewContextLabel} (the label beside it) must answer "is there a chapter?" from one place or
+   * they contradict each other. `undefined` means no chapter resolves: none is selected, or the selected
+   * id matches nothing in the loaded book (mid-load, or a stale id).
    */
   private get resolvedScopeChapter(): ChapterSummaryDto | undefined {
     return this.book?.chapters?.find(c => c.id === this.selectedChapterId);
@@ -669,16 +572,10 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * split its negation on `selectedChapterId`, so the three mounts are mutually exclusive AND exhaustive -
    * exactly one spine is on screen in every reachable state, never two and never none.
    *
-   * c05 (2026-08-10) - WHY THIS DOCSTRING IS LONGER THAN THE EXPRESSION. What stood here enumerated "the
-   * three cases the retired dots existed for" (panel closed, focus mode, Edit help) and claimed the two
-   * densities "cannot both be mounted and cannot both be absent". The enumeration was FALSE and the claim
-   * with it: the status-bar compact mount ALSO required a selected chapter (the `@if (selectedChapterId)`
-   * around the editor shell in this template), and the only other compact mount ALSO required the panel to
-   * be CLOSED, so panel-open + Edit-help + no chapter selected had neither density. Measured live on the
-   * empty book at 1440x900 Hebrew as `compact: 0, full: 0`. The enumeration below is therefore derived by
-   * CROSSING the template guards, not from intent, over the four inputs that gate them: whether the panel
-   * is open, whether focus mode is on, what the panel body is showing (the import handoff card counts as
-   * "not review" because it replaces the review body), and whether a chapter is selected.
+   * The matrix below CROSSES the template guards (not intent) over the four inputs that gate them: panel
+   * open, focus mode, what the panel body shows (the import handoff card counts as "not review"), and
+   * whether a chapter is selected. The status-bar mount sits inside the `@if (selectedChapterId)` editor
+   * shell.
    *
    * | panel  | focus | panel body                  | chapter | spine on screen             |
    * |--------|-------|-----------------------------|---------|-----------------------------|
@@ -695,15 +592,11 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * | either | ON    | (both side zones hidden)    | yes     | compact, editor status bar  |
    * | either | ON    | (both side zones hidden)    | no      | compact, empty writing pane |
    *
-   * The five "empty writing pane" rows are what c05 added; before it they were the empty cells. Two of
-   * them are where the product actually lands a reader: an import shows the handoff card on a book whose
-   * first screen has no chapter selected yet, and "just let me edit" ({@link onHandoffEditMode}) drops the
-   * same reader into Edit help in that same state. That was the wave's headline empty book rendering no
-   * stage guidance at all.
+   * The "no chapter" rows hold before the book payload lands and on a book with no chapters: once the
+   * payload lands, ngOnInit selects the first chapter.
    *
-   * Focus mode hiding the FULL spine is CORRECT, not a bug (owner, 2026-08-09): focus collapses BOTH side
-   * zones, and the compact spine in the writing column is the surface that remains. The focus button and
-   * focus mode itself are untouched by any of this.
+   * Focus mode hiding the FULL spine is intended: focus collapses BOTH side zones, and the compact spine
+   * in the writing column is the surface that remains.
    */
   get fullSpineVisible(): boolean {
     return this.reviewPanelOpen
@@ -733,11 +626,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Compact spine placement B: the empty writing pane shown when no chapter is open. This is the cell c05
-   * closed - the reopen zone used to be the only no-chapter home and it needs the panel CLOSED, so with
-   * the panel OPEN and no chapter (a fresh import, or "just let me edit") no spine rendered at all. The
-   * writing pane is present in every one of those states, including focus mode, which is why the mount
-   * moved here rather than being duplicated per side zone.
+   * Compact spine placement B: the empty writing pane shown when no chapter is open. It is mounted here,
+   * not in the reopen zone (which needs the panel CLOSED), because the writing pane is present in every
+   * no-chapter state, panel open or focus mode included.
    */
   get compactSpineInEmptyPane(): boolean {
     return this.compactSpineVisible && !this.selectedChapterId;
@@ -748,9 +639,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * the registry's active jobs. Nothing is fetched for the spine.
    *
    * The two book-level statuses are deliberately `null` here. This page does not hold them - the book
-   * dashboard's status rows do - and fetching them for a compact widget would be the "fetch more" the
-   * standing rule forbids. The compact density renders those two stages as an honest "not known here"
-   * unless a tracked build raises one to `running`, which is the signal this route must not lose.
+   * dashboard's status rows do - and a compact widget must not fetch them. The compact density renders
+   * those two stages as "not known here" unless a tracked build raises one to `running`, which is the
+   * signal this route must not lose.
    */
   private rebuildSpineSignals(): void {
     const jobs = this.activeJobsSnapshot.filter(j => j.bookId === this.bookId);
@@ -774,16 +665,14 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
         : null,
       chapterCount: chapters ? chapters.length : null,
       chaptersWithText: chapters ? chapters.filter(c => c.wordCount > 0).length : null,
-      // Stage 5 reads the EXPORTER's own count off the same book payload, never a word count (w8 / F2).
-      // `?? null` is "the server did not say", which stage 5 renders as unknown rather than as empty.
-      // The payload is kept current by {@link refreshBook}, which every manuscript-changing hub event
-      // calls (D1) - without that this line is a snapshot of book load and stays wrong all session.
+      // Stage 5 reads the EXPORTER's own count off the book payload, never a word count. `?? null` is
+      // "the server did not say", rendered as unknown rather than empty. {@link refreshBook} keeps the
+      // payload current on the hub events ngOnInit subscribes, which omit a remote chapter delete.
       chaptersExportable: chapters ? (this.book?.exportableChapterCount ?? null) : null,
       summary: null,
       review: null,
       summaryRunning: jobs.some(j => j.kind === 'summary'),
       reviewRunning: jobs.some(j => j.kind === 'review'),
-      // w4's export screen exists; stage 5 reads the chapter list this route already holds.
       exportSurfaceAvailable: EXPORT_SURFACE_AVAILABLE,
     };
   }
@@ -798,24 +687,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     this.reviewPanelOpen = true;
   }
 
-  // ── Chatbot phase B: consuming a `focus` deep link ────────────────────────────────────────────────
-
-  // c02 (review finding #9): BOTH one-shots below are set in one place and consumed in another, so both
-  // need an explicit RESET rule or they fire in a context the author has already left. THE TWO RULES ARE
-  // DELIBERATELY DIFFERENT, and this is the thing a later tidy-up would unify and thereby break:
-  //
-  //  - A DASHBOARD focus ({@link pendingSurfaceFocus}) is dropped by a book switch, by teardown, AND by a
-  //    switch back to Edit mode, because the dashboard is `@if`-mounted behind Review mode and going back
-  //    to Edit is the author saying they no longer want to look at it.
-  //  - A CHAPTER focus ({@link pendingChapterFocusOrder}) is dropped by a book switch and by teardown and
-  //    by NOTHING ELSE. It must NOT be dropped on a mode switch: {@link consumeSurfaceFocus} deliberately
-  //    does not force Review mode for a chapter, because the author asked to see the writing, so Edit
-  //    mode is exactly where this one is SUPPOSED to land. Resetting it there would break the only case
-  //    it exists for.
-  //
-  // The book-switch rule is shared and lives in {@link reconcilePendingFocusWithBook}, keyed on
-  // {@link pendingFocusBookId} rather than on "any book id change" - see the comment there for why a
-  // blanket id-change reset would kill the cold deep link this one-shot was written for.
+  // The two `focus` deep-link one-shots below have DIFFERENT reset rules; do not unify them:
+  //  - A DASHBOARD focus ({@link pendingSurfaceFocus}) is dropped by a book switch, teardown AND a switch
+  //    back to Edit mode: the dashboard is mounted only in Review mode, and Edit means "not that".
+  //  - A CHAPTER focus ({@link pendingChapterFocusOrder}) is dropped by a book switch and teardown ONLY.
+  //    {@link consumeSurfaceFocus} does not force Review mode for a chapter, so Edit mode is where it lands.
+  // The book-switch rule lives in {@link reconcilePendingFocusWithBook}, keyed on {@link pendingFocusBookId}
+  // rather than on any id change - see the comment there for why.
 
   /**
    * A chapter focus that arrived before the book's chapter list did. Applied by the load, then cleared.
@@ -837,15 +715,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /**
    * Bring the surface a citation chip named into view.
    *
-   * THE PARAM IS STRIPPED FIRST, following the shipped `imported=1` precedent and for the identical
-   * reason recorded there: a sticky param re-forces its effect on every refresh and silently overrides
-   * a later choice by the author. A `replaceUrl` merge keeps every other param and adds no history
-   * entry, so Back still goes where the author came from.
+   * The param is stripped first, as `imported=1` is: a sticky param re-forces its effect on every refresh
+   * and overrides a later choice. A `replaceUrl` merge keeps every other param and adds no history entry,
+   * so Back still goes where the author came from.
    *
    * The dashboard is reached through {@link BookSurfaceFocusService} rather than through the
    * `@ViewChild`, because the dashboard is `@if`-mounted behind the state this method is in the middle
-   * of setting: at the moment of the call the ViewChild is very often still undefined. The `setTimeout`
-   * is what lets the mode change render and the dashboard subscribe before the request is published.
+   * of setting: at the moment of the call the ViewChild is very often still undefined.
    */
   private consumeSurfaceFocus(request: BookSurfaceFocusRequest): void {
     this.router.navigate([], {
@@ -855,9 +731,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       replaceUrl: true,
     });
 
-    // c02: stamp the book this gesture is about BEFORE either branch can hold anything. Stamping
-    // unconditionally (rather than only on the branches that hold) keeps the stamp from ever describing
-    // an older request than the one in hand.
+    // Stamp the book BEFORE either branch can hold anything, and unconditionally, so the stamp never
+    // describes an older request than the one in hand.
     this.pendingFocusBookId = this.bookId;
 
     if (request.target === 'chapter') {
@@ -870,11 +745,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     this.reviewPanelOpen = true;
     this.focusMode = false;
     this.onReviewModeChange('review');
-    // HELD, not published now. The dashboard is `@if`-mounted behind the state just set, so at this
-    // moment it does not exist and has not subscribed. A `setTimeout` looked like enough and was not:
-    // measured live, the timer fired before the mount and the request went to nobody, leaving a chip
-    // that navigated correctly and then did nothing. {@link ngAfterViewChecked} publishes it once the
-    // dashboard is actually there, which is a fact rather than a guess about ordering.
+    // HELD, not published now: the dashboard is `@if`-mounted behind the state just set and has not
+    // subscribed yet. A `setTimeout` is not enough (it can fire before the mount and reach nobody);
+    // {@link ngAfterViewChecked} publishes it once the dashboard is actually there.
     this.pendingSurfaceFocus = request;
   }
 
@@ -893,24 +766,14 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * than inline, because handling it mutates the dashboard's own view state and doing that inside the
    * change-detection pass that just checked it is the classic ExpressionChangedAfterChecked.
    *
-   * c02 - THE MODE DROP, AND WHY IT IS KEYED ON A VALUE HERE RATHER THAN HUNG OFF THE MODE WRITERS.
-   * `reviewMode` has several writers ({@link onReviewModeChange}, {@link onHandoffEditMode}'s direct
-   * assignment, and the import handoff in `ngOnInit`), and an enumeration of them is exactly the list
-   * that goes stale on the next one somebody adds - the same argument {@link publishAmbientChapter}
-   * already makes for the same reason. Reading the VALUE at the one place that consumes the request is
-   * the single site that covers every writer, present and future. `consumeSurfaceFocus` sets Review mode
-   * itself immediately before holding, so the first pass after a hold always sees `review`; seeing
-   * anything else means the author changed it back in the interval.
-   *
-   * WHAT IS DELIBERATELY NOT A DROP TRIGGER, although each of them also unmounts the dashboard (see
-   * {@link fullSpineVisible}): a closed ReviewPanel, focus mode, the import handoff card, and a book
-   * whose payload has not landed yet. None of those is the author changing their mind about WHAT they
-   * want to see - the panel reopens onto the same surface, focus mode restores it to exactly how it was,
-   * and a book that is still loading is the ordinary cold deep link this hold exists for. Only the
-   * segmented control going back to Edit says "show me something else".
+   * The mode drop reads the `reviewMode` VALUE here rather than hanging off its several writers, so a new
+   * writer cannot be missed. `consumeSurfaceFocus` sets Review mode just before holding, so anything else
+   * here means the author switched back. NOT drop triggers, although each unmounts the dashboard (see
+   * {@link fullSpineVisible}): a closed panel, focus mode, the handoff card, a book still loading. None
+   * changes WHAT the author wants to see; only going back to Edit does.
    */
   ngAfterViewChecked(): void {
-    // d1: a second, independent hold drains here for the same reason the first one does.
+    // A second, independent hold drains here for the same reason.
     this.drainPendingOpenFinding();
     const request = this.pendingSurfaceFocus;
     if (!request) return;
@@ -924,22 +787,15 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * c02: drop a held focus that belonged to the book the author has just navigated away from.
+   * Drop held intents that belong to the book the author just left. Called ONLY on a real book id change.
    *
-   * Called ONLY on a real book id change. The stamp, not the change, is what decides: a pending raised
-   * before any id was known ({@link pendingFocusBookId} null) is ADOPTED by the first load, because that
-   * is the cold `?focus=...` deep link, where the query params are consumed before `route.params` emits.
-   * Dropping there would break the working case while claiming to fix a stale one.
+   * For the two focus one-shots the stamp decides, not the change: a focus raised before any id was known
+   * ({@link pendingFocusBookId} null) is ADOPTED by the first load, because that is the cold `?focus=...`
+   * deep link (query params are consumed before `route.params` emits); a blanket id-change reset would
+   * drop exactly that case. A focus is a gesture about one book; the two differ in their mode rules only.
    *
-   * Both focus one-shots are dropped together here, and that is the ONE rule they share: a focus is a
-   * gesture about one book, and neither a chapter order nor a dashboard surface means anything in another
-   * book's chapter list or another book's dashboard. Their mode rules differ; their book rule does not.
-   *
-   * c04: the TWO NAVIGATION one-shots share that same book rule and were not obeying it, so this is now
-   * the book-change trigger for all four. They are dropped unconditionally rather than through the stamp:
-   * the adoption rule above exists for the cold `?focus=...` deep link, which raises a focus before any
-   * book id is known, and neither navigation intent can be armed that early (both need a rendered
-   * in-book surface to click).
+   * The two navigation one-shots share the book rule but are dropped unconditionally: neither can be armed
+   * before a book id is known (both need a rendered in-book surface to click).
    */
   private reconcilePendingFocusWithBook(newBookId: string | null): void {
     this.clearPendingNavigationIntents();
@@ -957,11 +813,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /**
    * Open the chapter at a 0-BASED order (the order the citation ref carries).
    *
-   * BY ORDER IS SAFE HERE, and it is worth saying why, because `onOpenChapterFromDashboard` deliberately
-   * REMOVED an order fallback: that one resolves a finding's anchor, which is persisted and can be
-   * months stale, so a reorder or a delete made it open the wrong chapter. This order was produced by
-   * the server for THIS answer, seconds ago, from the same chapter table. If no chapter carries it, this
-   * does nothing rather than opening a neighbour.
+   * By order is safe here, unlike in {@link onOpenChapterFromDashboard} (whose persisted anchor can
+   * predate a reorder or delete): this order was produced by the server for THIS answer from the same
+   * chapter table. If no chapter carries it, this does nothing rather than opening a neighbour.
    */
   private focusChapterByOrder(order: number | null): void {
     if (order === null) return;
@@ -972,8 +826,6 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     const chapter = this.book.chapters.find(c => c.order === order);
     if (chapter) this.selectChapter(chapter);
   }
-
-  // ── ds-c05 Focus mode ──────────────────────────────────────────────────────
 
   /** Localized label for the focus-mode toggle button (he default). */
   get focusModeLabel(): string {
@@ -1001,9 +853,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       this.focusMode = false;
       this.reviewPanelOpen = this.reviewPanelOpenBeforeFocus;
     }
-    // rf-c02: nothing to reconcile. The "review running" affordance on the focus toggle is derived from the
-    // job registry, which keeps tracking the build independent of whether the dashboard is mounted, so it
-    // clears on its own when the build finishes during focus mode.
+    // Nothing to reconcile: the running signal (the compact stage spine beside this toggle) is derived from
+    // the job registry, which tracks the build whether or not the dashboard is mounted.
     setTimeout(() => this.applyFocusFit(), 0);
   }
 
@@ -1016,7 +867,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    *   container width before computing the fit.
    * - NORMAL mode: we deliberately DO NOT fit-to-width. With the side panels open the center column can
    *   be ~460px, and fitting a Letter/A4 page to that zooms it down to ~40% (unreadable). So we keep the
-   *   natural 100% zoom (a narrow pane just scrolls, which is the pre-existing behaviour).
+   *   natural 100% zoom (a narrow pane just scrolls).
    *
    * Called (deferred) on focus toggle, on each document load (open() resets the zoom to 100%), and on
    * editor creation. No-ops safely when Syncfusion is not ready.
@@ -1039,41 +890,19 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /**
    * Tell Syncfusion the WRITING FRAME changed width, when nothing else will.
    *
-   * c12 - WHY THIS EXISTS AT ALL. Syncfusion's DocumentEditor measures its container ONCE and then
-   * paints into a canvas sized from that measurement; it re-measures only on its own `window.resize`
-   * listener or when `resize()` is called. Widening the ReviewPanel changes the editor column through a
-   * pure CSS grid-track change (`--review-panel-width`), which fires NO window resize event, so the
-   * canvas keeps the width it had before the drag and the document is drawn clipped underneath the
-   * panel. Measured on this tree at 2560px: dragging the panel 380 -> 1280 shrank the container
-   * 1870 -> 970 while `documentHelper.visibleBounds.width` and the canvas backing store both stayed at
-   * 1868, and a bare `resize()` in the console brought them to 968 / 958. `resize()` IS the reflow path.
+   * Syncfusion's DocumentEditor measures its container once and re-measures only on its own
+   * `window.resize` listener or on `resize()`. A ReviewPanel width change is a CSS grid-track change
+   * (`--review-panel-width`) that fires no window resize, so without this the canvas keeps its old width
+   * and the document is drawn clipped under the panel.
    *
-   * WHY DEFERRED, and why coalesced:
-   * - DEFERRED (a macrotask, exactly like {@link toggleFocusMode}'s call into {@link applyFocusFit}),
-   *   because the width is a template binding: at the moment a pointerup or keydown handler returns,
-   *   Angular has not yet applied the new grid track, so a synchronous `resize()` would re-measure the
-   *   OLD width and change nothing.
-   * - COALESCED, because `resize()` relays out the whole document. One per drag END is the contract;
-   *   one per pointermove would stall the editor. A held arrow key auto-repeats dozens of keydowns per
-   *   second and lands here just as often, so the pending-timer guard is what makes the keyboard path
-   *   obey the same "once, at the end" rule the drag path gets for free.
-   * - HUNG OFF `ngZone.onStable`, AND A `setTimeout` HERE IS BROKEN. That is measured, not reasoned.
-   *   This app bootstraps with `provideZoneChangeDetection({ eventCoalescing: true })` (app.config.ts),
-   *   which moves the tick that follows a DOM event into a `requestAnimationFrame` - and a `setTimeout(0)`
-   *   runs BEFORE the next animation frame. A deferred-by-timer `resize()` therefore re-measures the
-   *   width the frame had ONE CHANGE AGO, in or out of the zone; scheduling it outside the zone does not
-   *   help, because the problem is not zone stability, it is that CD has not run yet. Browser evidence at
-   *   2560px, with the timer version and `resize()` instrumented to log what it saw: Home moved the panel
-   *   300 -> 1280 and `resize()` fired against `--review-panel-width: 300px` / a 1950px container, leaving
-   *   Syncfusion laid out 980px too wide against a 970px column - a worse clip than doing nothing. The
-   *   drag path HID this (its pointermoves had already painted the final width before pointerup) and the
-   *   keyboard path exposed it. `onStable` emits after `ApplicationRef.tick()` inside that same frame, so
-   *   the callback measures the frame the author is looking at; it also runs outside the Angular zone, so
-   *   the relayout does not tick change detection again.
+   * Deferred, because the width is a template binding not yet applied when the pointerup or keydown
+   * handler returns. Coalesced (the pending guard), because `resize()` relays out the whole document and
+   * a held arrow key lands here dozens of times a second. Hung off `ngZone.onStable`, NOT `setTimeout`:
+   * `eventCoalescing: true` (app.config.ts) moves the tick after a DOM event into a
+   * `requestAnimationFrame`, and a `setTimeout(0)` runs before it, so it would measure the width from one
+   * change ago. `onStable` emits after the tick, outside the zone, so the relayout does not tick again.
    *
-   * Deliberately does NOT touch `zoomFactor` (unlike {@link applyFocusFit}, which owns the zoom for the
-   * focus toggle): resizing the panel must not throw away a zoom the author chose. Verified in the
-   * browser - a 1.25 zoom survives a 380 -> 1280 drag.
+   * Does NOT touch `zoomFactor` (unlike {@link applyFocusFit}): a panel resize must keep the author's zoom.
    */
   private notifyEditorFrameResize(): void {
     if (this.editorFrameResizePending) return;
@@ -1090,18 +919,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     });
   }
 
-  // ── ReviewPanel resize ──────────────────────────────────────────────────────
-
   /**
    * Clamp a candidate panel width to the allowed range. The max end is the VIEWPORT-DERIVED ceiling
    * (see {@link REVIEW_PANEL_MAX_WIDTH}), so the same call clamps a drag on a 4K screen and a restore
    * on a laptop correctly.
    *
-   * P3-69: the floor wins over the ceiling BY CONSTRUCTION, not by the ceiling always happening to be
-   * >= the floor. `effectiveReviewPanelMaxWidth` is bounded below by MIN before it is ever used as the
-   * inner `Math.min` bound, so `min < max` is an invariant of this function rather than an accident of
-   * today's constants (640 floor > 300 min) - a future change to either constant cannot make this
-   * return a value ABOVE its own ceiling.
+   * The ceiling is bounded below by MIN before it is used, so the result never exceeds its own ceiling
+   * whatever the two constants are set to.
    */
   private clampReviewPanelWidth(px: number): number {
     const ceiling = Math.max(
@@ -1119,27 +943,14 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * panel dragged to 1200px on a wide monitor would otherwise keep 1200px after the window is shrunk
    * to 1000px and swallow the whole editor.
    *
-   * Deliberately does NOT persist. The stored width is the author's CHOICE; a window resize is not,
-   * and overwriting the preference would mean docking once on a small screen permanently lost the
-   * wide layout. The stored value is re-clamped again on the next load anyway.
+   * Does NOT persist: the stored width is the author's CHOICE, and a small window must not overwrite it.
+   * The stored value is re-clamped on the next load.
    *
-   * P3-70 - WHY THIS IS A HAND-REGISTERED LISTENER AND NOT `@HostListener('window:resize')`.
-   * A host listener is registered by Angular INSIDE the Angular zone, so every single resize event
-   * ticks change detection for the whole application - and this component's per-CD work is not small:
-   * {@link ngDoCheck} and {@link ngAfterViewChecked} both run on every pass. A window drag fires
-   * dozens of resize events per second, and this component had no host listener at all before the
-   * ceiling became viewport-derived, so adding one silently added that cost. Registering the listener
-   * OUTSIDE the zone means the events cost nothing, and the two-step guard below decides what does:
-   *
-   *  1. rAF-COALESCE: at most one clamp per animation frame no matter how many events arrive.
-   *  2. RE-ENTER THE ZONE ONLY ON A REAL CHANGE: the common case (a resize that leaves the width
-   *     alone, i.e. any window still wide enough) never touches change detection at all. Assigning
-   *     `reviewPanelWidth` outside the zone would leave the binding unpainted, so the one write that
-   *     matters is wrapped in `ngZone.run`.
-   *
-   * The width change is a CSS grid-track change, so Syncfusion is told about it here too (c12) for the
-   * same reason the drag path tells it: the editor column just got narrower without a layout event
-   * that Syncfusion's own listener would have seen AFTER the new track was applied.
+   * Hand-registered OUTSIDE the Angular zone, not `@HostListener('window:resize')`: a host listener ticks
+   * change detection on every resize event, and {@link ngDoCheck} and {@link ngAfterViewChecked} run on
+   * every pass. The listener is rAF-coalesced (one clamp per frame) and re-enters the zone only when the
+   * width actually changes, since a write outside the zone leaves the binding unpainted. Syncfusion is
+   * notified too, as on the drag path: the grid-track change fires no layout event it would see.
    */
   private readonly onWindowResizeEvent = (): void => {
     if (this.windowResizeFrame !== null) return;
@@ -1225,10 +1036,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /**
    * End the drag, persist the chosen width, and tell Syncfusion the writing frame moved.
    *
-   * c12: the notify belongs HERE and not in {@link onReviewResizeMove}. `resize()` relays out the whole
-   * document, so one per pointermove would stall the editor mid-drag; one at the end is what the author
-   * actually needs, because the CSS grid track has been following the pointer the whole time and only
-   * the final width has to be measured.
+   * The notify belongs here, not in {@link onReviewResizeMove}: `resize()` relays out the whole document,
+   * so one per pointermove would stall the editor; the grid track follows the pointer, and only the final
+   * width has to be measured.
    */
   onReviewResizeEnd(event: PointerEvent): void {
     const drag = this.resizeDrag;
@@ -1245,14 +1055,12 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Keyboard resize for the separator handle: arrow keys nudge the width by a step, Home/End jump to
-   * the min/max. The handle is on the panel's PHYSICAL LEFT edge, so ArrowLeft widens (increase
+   * Keyboard resize for the separator handle: arrow keys nudge the width by a step, Home jumps to
+   * the max and End to the min. The handle is on the panel's PHYSICAL LEFT edge, so ArrowLeft widens (increase
    * width) and ArrowRight narrows - matching the drag direction, independent of content direction.
    *
-   * c12: EVERY branch that changes the width notifies Syncfusion, Home (the jump to the viewport-derived
-   * ceiling) most of all - it is the single largest width change the UI can make, 380 -> 1280 in one
-   * keystroke on a 2560px screen, so it is the one that leaves the most document clipped if the editor
-   * is never told. A held arrow key is coalesced by {@link notifyEditorFrameResize} itself.
+   * Every branch that changes the width notifies Syncfusion, the Home/End jumps above all, since they make
+   * the largest change the UI can. A held arrow key is coalesced by {@link notifyEditorFrameResize} itself.
    */
   onReviewResizeKeydown(event: KeyboardEvent): void {
     const step = 16;
@@ -1323,19 +1131,17 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     private editorTextService: EditorTextService,
     private suggestionAnchorService: SuggestionAnchorService,
     private reviseContext: ReviseContextService,
-    /** Chatbot phase B: where a citation chip's `focus` query param is handed off to the dashboard. */
+    /** Where a citation chip's `focus` query param is handed off to the dashboard. */
     private surfaceFocus: BookSurfaceFocusService,
     /**
-     * Chatbot phase B / a2: where the chapter on screen is published OUTWARD, so the assistant drawer
-     * (app chrome, mounted once for the life of the app) can send it and can name it. See
-     * {@link publishAmbientChapter}.
+     * Where the chapter on screen is published for the assistant drawer (app chrome, mounted once for
+     * the life of the app). See {@link publishAmbientChapter}.
      */
     private ambientChapter: AmbientChapterService,
-    /** P3-70: the window-resize listener is registered outside this zone. See {@link onWindowResizeEvent}. */
+    /** The window-resize listener is registered outside this zone. See {@link onWindowResizeEvent}. */
     private ngZone: NgZone
   ) {
-    // Registered HERE rather than in ngOnInit so it is live from component creation, exactly as the
-    // `@HostListener` it replaces was. `runOutsideAngular` is the whole point: see onWindowResizeEvent.
+    // Registered here so it is live from component creation, and outside the zone: see onWindowResizeEvent.
     this.ngZone.runOutsideAngular(() => {
       window.addEventListener('resize', this.onWindowResizeEvent);
     });
@@ -1344,19 +1150,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   ngOnInit(): void {
     this.restoreReviewPanelWidth();
 
-    // rf-f04: read the `imported` signal once.
-    //
-    // Two DECOUPLED signals drive the imported-book experience:
-    //   1. Query param `imported=1` — survives a browser refresh (present in the URL). Used ALONE to
-    //      open the ReviewPanel in Review mode, giving imported books a Review-first default on every
-    //      load/refresh.  Existing books (no `imported` param) keep their Edit-help default unchanged.
-    //   2. Router nav state (extras.state) — present ONLY on the initial programmatic navigation FROM
-    //      the import page (not after a refresh). Used to populate and SHOW the ephemeral handoff card
-    //      so the author is greeted the first time they land, but the card does NOT reappear on refresh.
-    //
-    // This split means: refresh of `/books/{id}?imported=1` → Review mode (no card); fresh navigation
-    // from the import page → Review mode + card. (rf-f03 previously required BOTH to open Review mode,
-    // so a refresh dropped the user back to Edit mode — this corrects that.)
+    // Two decoupled signals drive the imported-book experience: the `imported=1` query param ALONE opens
+    // the ReviewPanel in Review mode; the router nav state, present only on the navigation FROM the import
+    // page, also shows the one-time handoff card. Books without the param keep the Edit-help default.
     const nav = this.router.getCurrentNavigation();
     const routerState = (nav?.extras?.state as Record<string, unknown> | undefined) ?? null;
     // queryParams snapshot is available synchronously from the snapshot before subscribing.
@@ -1379,11 +1175,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
         ? routerState['importedParts'] as number : null;
     }
     if (importedParam) {
-      // c02: strip the sticky `imported=1` param NOW that it has been consumed (reviewMode already set to
-      // 'review' above, so the Review-first default on this first load is preserved). Leaving it in the URL
-      // would re-force Review mode on every refresh and, worse, override a later "Just let me edit" choice
-      // (onHandoffEditMode sets reviewMode='edit', but a refresh with ?imported=1 would flip it back). A
-      // replaceUrl merge keeps every other query param and does not add a history entry.
+      // Strip the consumed `imported=1` param: left in the URL it re-forces Review mode on every refresh
+      // and overrides a later "Just let me edit" choice ({@link onHandoffEditMode}). A replaceUrl merge
+      // keeps every other query param and adds no history entry.
       this.router.navigate([], {
         relativeTo: this.route,
         queryParams: { imported: null },
@@ -1392,21 +1186,16 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       });
     }
 
-    // ── Chatbot phase B: the assistant's citation chips deep-link here ──────────────────────────────
-    //
-    // SUBSCRIBED, not read from the snapshot, and that is the load-bearing part: the drawer is app
-    // chrome, so the commonest click is a chip pressed while ALREADY on this book's page. That changes
-    // only the query params, so the route is not recreated and ngOnInit never runs again - a snapshot
-    // read would have worked exactly once, on a cold load, and looked correct in every test that
-    // navigated in fresh.
+    // The assistant's citation chips deep-link here via `focus`. SUBSCRIBED, not read from the snapshot:
+    // a chip pressed while already on this book's page changes only the query params, so ngOnInit does
+    // not run again and a snapshot read would work only on a cold load.
     this.route.queryParams.pipe(takeUntil(this.destroy$)).subscribe(params => {
       const request = parseBookSurfaceFocus(params['focus'], params['chapter']);
       if (request) this.consumeSurfaceFocus(request);
     });
 
-    // Wave 3 / w3: ONE subscription to the registry for the whole page lifetime. It is not re-created per
-    // book because it is not scoped per book: the derivation filters on the CURRENT bookId every time it
-    // runs, so the wrong-book guard is structural rather than a race between a teardown and a late emit.
+    // ONE registry subscription for the page lifetime, not per book: the derivation filters on the CURRENT
+    // bookId each time it runs, so the wrong-book guard is structural, not a race with a late emit.
     this.jobRegistry.activeJobs$.pipe(takeUntil(this.destroy$)).subscribe(jobs => {
       this.activeJobsSnapshot = jobs;
       this.rebuildSpineSignals();
@@ -1415,27 +1204,20 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     this.route.params.pipe(takeUntil(this.destroy$)).subscribe(params => {
       const previousBookId = this.bookId;
       this.bookId = params['bookId'] ?? null;
-      // c02 (review finding #9): FIRST, and before anything below can start loading the new book, so a
-      // focus held for the previous book cannot be applied by the load it no longer belongs to. Keyed on
-      // the id CHANGE like every other per-book reset in this block, so a same-book params re-emit never
-      // discards a focus that is still waiting for its own book's payload.
+      // FIRST, before anything below loads the new book, so a focus held for the previous book cannot be
+      // applied by a load it no longer belongs to. Keyed on the id CHANGE, so a same-book re-emit never
+      // discards a focus still waiting for its own book's payload.
       if (this.bookId !== previousBookId) {
         this.reconcilePendingFocusWithBook(this.bookId);
       }
-      // Phase 4d-10c: the revise-context ("Addressing: <one-liner>" chip) is a root singleton owned by the
-      // findings->checklist handoff, and the checklist that consumes it lives INSIDE this book's editor view.
-      // A book switch must reset it, else a stale finding from the previous book could re-show its chip after
-      // navigating into an anchored chapter of the new book. Key on the bookId VALUE change (not every params
-      // re-emit) so a same-book re-emit never clears an active in-book context.
+      // The revise context ("Addressing: <one-liner>" chip) is a root singleton consumed inside this book's
+      // editor view, so a book switch resets it, or a previous book's finding could re-show its chip in the
+      // new book. Keyed on the bookId VALUE change so a same-book re-emit never clears an active context.
       if (this.bookId !== previousBookId) {
         this.reviseContext.clear();
-        // c02: the imported/handoff one-shot (showHandoffCard + imported* counts) is read ONCE in ngOnInit
-        // for the FIRST book, from the `imported=1` query param + router nav state. On a SUBSEQUENT in-place
-        // book switch there is no fresh imported nav state, so a stale card + its counts must not carry over
-        // from the previous book. Reset only when previousBookId is non-null: that guarantees this is not the
-        // first load, so the ngOnInit-shown card for the first imported book is preserved. (The `imported=1`
-        // param is also stripped from the URL in ngOnInit right after it is consumed, so a later refresh no
-        // longer re-forces Review mode.) Mirrors the bookId-change guard c01 uses for reviseContext.
+        // The handoff card and its counts are read ONCE in ngOnInit for the first book; an in-place book
+        // switch has no fresh nav state, so they must not carry over. Reset only when previousBookId is
+        // non-null, so the card ngOnInit showed for the first load is kept.
         if (previousBookId !== null) {
           this.showHandoffCard = false;
           this.importedChapters = null;
@@ -1443,10 +1225,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           this.importedParts = null;
         }
       }
-      // rf-c02, carried into w3: a book SWITCH invalidates the previous book's spine outright - its chapters
-      // AND its running state are per-book. Dropping the stale book and recomputing at once means a job for
-      // the OLD book can never light the new one, even before the new payload lands. Guarded on a real id
-      // change so a same-book params re-emit never blanks the loaded book out from under the chapter tree.
+      // A book switch invalidates the previous book's spine (chapters and running state are per-book), so a
+      // job for the OLD book cannot light the new one before its payload lands. Guarded on a real id change
+      // so a same-book re-emit never blanks the loaded book under the chapter tree.
       if (this.bookId !== previousBookId) {
         this.book = null;
         this.rebuildSpineSignals();
@@ -1457,13 +1238,12 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           this.book = b;
           this.rebuildSpineSignals();
           this.rebuildReviewModeOptions();
-          // Re-discover any build already in flight for the freshly-loaded book (started in another tab/session,
-          // or still running after a browser refresh) and re-track it in the registry. THIS is what covers the
-          // unmounted-dashboard case the deleted reconcile poll existed for: reattach re-populates the registry,
-          // and the subscription above lights the affordance. One reattach per book load; no second poller.
+          // Re-track any build already in flight for this book (another tab, or running across a refresh).
+          // This is what lights the affordance while the dashboard is unmounted: reattach re-populates the
+          // registry and the subscription above reads it. One reattach per book load; no second poller.
           if (this.bookId === b.id) {
-            // language is a required arg now (reattach normalizes it to a base code); pass a concrete
-            // fallback so an empty/missing book language still keys the app-default 'he' slot.
+            // reattach normalizes the language to a base code; the fallback keys an empty book language
+            // to the app-default 'he' slot.
             this.jobRegistry.reattach(b.id, b.language?.trim() || 'he');
           }
           // A chapter-text chip that landed before the chapter list did (a cold load straight into the
@@ -1487,34 +1267,15 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
         if (ch) { ch.wordCount = ev.wordCount; ch.updatedAt = ev.updatedAt; }
       }
     });
-    // ── D1: the export count is the SERVER's answer, so it has to be RE-ASKED ────────────────────────
-    //
-    // Stage 5 reads `BookDetailDto.exportableChapterCount`, computed by the exporter itself. Nothing on
-    // this page can derive it, and deriving it would re-open the exact drift w8 / F2 closed, so the only
-    // way it stops being the number that happened to land at book load is to fetch the book payload
-    // again. THE REFETCH HANGS ON THE SERVER'S OWN ECHOES rather than on {@link saveCurrentDocument}:
-    //
-    //  - `ChapterUpdated` is broadcast to `Clients.Group("book:{bookId}")` (`ChapterService.SaveAsync`),
-    //    the group this page joined above, so the author's OWN save arrives back here as an event. It is
-    //    already the only way this page learns its own new word count - the save writes no `wordCount`,
-    //    the handler above does - so hanging the count here restores the mechanism the spine's sentence
-    //    had before it moved off the chapter array, instead of inventing a second one beside it.
-    //  - The same event covers a save made in another tab or by a collaborator, which a hook on the save
-    //    call cannot see at all.
-    //  - The SCENE events are here because a chapter's scenes are the OTHER store the exporter may read
-    //    (`BookExportService.ScenesHoldTheChaptersCurrentText` switches to them the moment one scene's
-    //    `UpdatedAt` passes its `CreatedAt`), and a write, a delete, a clear and even a REORDER all bump
-    //    it - `SceneService.ReorderAsync` saves the scene rows twice. So a scene-layer change can move
-    //    the count in either direction while no chapter event fires at all.
-    //
-    // WHAT IS DELIBERATELY NOT IN THIS LIST. `chapterReordered$`: a reorder changes no chapter's content
-    // and no chapter's presence, so the exporter's answer over that set cannot move. `chapterDeleted$`:
-    // this page does not subscribe to it at all, so a REMOTE delete already leaves a phantom chapter in
-    // the tree - a wider pre-existing gap than this finding and not opened here; the LOCAL delete asks
-    // for its own refresh from its success handler (see {@link deleteChapter}).
-    //
-    // If the hub connection is down none of these arrive, and the count is stale - but so are this page's
-    // word counts and its whole chapter tree, so stage 5 takes on no dependency it did not already have.
+    // `BookDetailDto.exportableChapterCount` is the exporter's own answer and must not be derived here,
+    // so it is refreshed by refetching the book on the server's hub echoes rather than on
+    // {@link saveCurrentDocument}: `ChapterUpdated` goes to the `book:{bookId}` group this page joined, so
+    // it covers the author's own save, another tab and a collaborator. Scene events are included because
+    // the exporter reads the scenes once one is written (`ChapterTextSource.ScenesHoldTheChaptersCurrentText`,
+    // `UpdatedAt > CreatedAt`), and a scene write, delete, clear or reorder can move that.
+    // Not listed: `chapterReordered$` (changes no chapter's content or presence) and `chapterDeleted$`
+    // (not subscribed on this page, so a remote delete leaves a phantom chapter; the local delete
+    // refreshes itself, see {@link deleteChapter}). With the hub down the count is stale, like the tree.
     merge(
       this.syncService.chapterUpdated$,
       this.syncService.chapterCreated$,
@@ -1536,9 +1297,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
         if (newOrder != null) ch.order = newOrder;
       });
       this.book.chapters.sort((a, b) => a.order - b.order);
-      // a2: an IN-PLACE mutation of the list, so the ambient publish's reference key cannot see it. A
-      // reorder changes the ORDER of the open chapter, which is the value the server's chapter refs and
-      // escalation are keyed on, so leaving it unseen is how a stale ambient pair reaches the wire.
+      // An IN-PLACE mutation, so the ambient publish's reference key cannot see it. The open chapter's
+      // ORDER is what the server's chapter refs are keyed on, so a reorder must bump the revision.
       this.chapterListRevision++;
     });
     this.syncService.sceneCreated$.pipe(takeUntil(this.destroy$)).subscribe(ev => {
@@ -1581,21 +1341,15 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Re-ask the SERVER for this book and rebuild everything derived from it. The one "the payload is out
-   * of date" path on this page; every caller is a caller BECAUSE the server's answer just changed.
+   * Re-ask the SERVER for this book and rebuild everything derived from it ({@link book}, the review-mode
+   * options and {@link spineSignals}); the rebuild lives here so a new caller cannot forget it.
+   * {@link addChapter} and the route-param load fetch the book themselves and bypass this.
    *
-   * D20: this used to assign {@link book} and rebuild only the review-mode options, so the ONE path that
-   * did refetch left {@link spineSignals} holding the counts from book load until an unrelated
-   * `activeJobs$` emission happened to rebuild them. The rebuild belongs here rather than at the call
-   * sites, for the same reason {@link rebuildReviewModeOptions} does: a future caller cannot forget it.
-   *
-   * COALESCED, because the callers arrive in BURSTS - a DOCX import emits one `ChapterCreated` per
-   * chapter and a scene split one `SceneCreated` per scene, and every one of them lands here. A refresh
-   * asked for while one is in flight is not dropped, it is remembered and run once when the in-flight one
-   * lands, so the state finally read is always the latest at a cost of at most two round trips per burst.
-   *
-   * The response is applied only if the route is still on the book it was asked for: this now fires from
-   * hub events, and a late payload for the book the author just left must not overwrite the one on screen.
+   * Coalesced, because callers arrive in bursts (one `ChapterCreated` per imported chapter, one
+   * `SceneCreated` per split scene): a refresh asked for while one is in flight runs once after it, so
+   * the last state read is the latest and a burst costs one follow-up per in-flight request, not one per
+   * event. The response is applied only if the route is still on the book it was asked for, so a late
+   * payload cannot overwrite the next book.
    */
   private refreshBook(): void {
     if (!this.bookId) return;
@@ -1669,8 +1423,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
         const target = this.book!.chapters.find(c => c.id === updated.id);
         if (target) {
           target.title = updated.title;
-          // a2: in place, so the ambient publish's reference key cannot see it. The drawer's context
-          // line names the chapter by its title, and a renamed chapter must not keep its old name there.
+          // In place, so the ambient publish's reference key cannot see it; the drawer names the
+          // chapter by its title, so a rename must bump the revision.
           this.chapterListRevision++;
         }
       },
@@ -1700,9 +1454,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           this.scenesByChapter = next;
           if (first) this.selectChapter(first);
         }
-        // D1: deleting the last chapter that held a renderable document changes the EXPORTER's answer,
-        // and the local `filter` above cannot compute the new one. This page does not observe
-        // `chapterDeleted$` (see the merged refresh in ngOnInit), so the local delete asks here.
+        // A delete can change the EXPORTER's count, which the local `filter` cannot compute. This page
+        // does not observe `chapterDeleted$` (see the merged refresh in ngOnInit), so it asks here.
         this.refreshBook();
       },
       error: () => {
@@ -1713,26 +1466,23 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
 
   ngOnDestroy(): void {
     window.removeEventListener('beforeunload', this.handleBeforeUnload);
-    // P3-70 / c12: the resize listener is hand-registered (constructor), so it is hand-removed, and the
-    // queued rAF is cancelled - it would otherwise clamp a width on a destroyed view. The deferred
-    // resize() needs nothing here: it is a `takeUntil(destroy$)` subscription, and destroy$ fires below.
+    // The resize listener is hand-registered (constructor), so it is hand-removed, and the queued rAF is
+    // cancelled or it would clamp a width on a destroyed view. The deferred resize() is a
+    // `takeUntil(destroy$)` subscription, and destroy$ fires below.
     window.removeEventListener('resize', this.onWindowResizeEvent);
     if (this.windowResizeFrame !== null) {
       cancelAnimationFrame(this.windowResizeFrame);
       this.windowResizeFrame = null;
     }
-    // a2: this page is the only publisher of the open chapter, so leaving it means nothing is open. It
-    // is what makes the import and export pages report no ambient chapter even though they are
-    // book-scoped routes where `BookContextService` still names the book.
+    // This page is the only publisher of the open chapter, so leaving it means nothing is open: the
+    // import and export pages report no ambient chapter though `BookContextService` still names the book.
     this.ambientChapter.clear();
-    // c02: both focus one-shots die with the page. The field write is belt-and-braces on an instance
-    // that is about to be unreachable; what it actually buys is that the reset rule is stated at every
-    // one of its three triggers, so a reader looking for "where is this cleared" finds all of them.
+    // Both focus one-shots die with the page. The write is redundant on a dying instance; it keeps the
+    // reset stated at every trigger, so "where is this cleared" finds all of them.
     this.pendingSurfaceFocus = null;
     this.pendingChapterFocusOrder = null;
     this.pendingFocusBookId = null;
-    // c04: the two NAVIGATION one-shots die here too, for the reason stated above - the field docstrings
-    // on both of them already claimed teardown as a drop trigger, and this is what makes that true.
+    // The two navigation one-shots die here too; their field docs name teardown as a drop trigger.
     this.clearPendingNavigationIntents();
     if (this.bookId) this.syncService.leaveBook(this.bookId);
     if (this._scrollSettleTimer) clearTimeout(this._scrollSettleTimer);
@@ -1902,7 +1652,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   private loadChapterContent(chapterId: string): void {
-    // c04: this is one of the load's exit paths too, so it settles like the rest of them.
+    // Every exit below settles the held phrase except a throw from `open()` inside the try, which skips
+    // the settle and leaves the phrase armed for a later open of this chapter.
     if (!this.bookId || !this.docEditor) {
       this.settlePendingExcerptNavigation(chapterId, false);
       return;
@@ -1916,9 +1667,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
         setTimeout(() => {
           try {
             if (!this.docEditor?.documentEditor || this.selectedChapterId !== chapterId || this.selectedSceneId) {
-              // c04: the document never opened, so the phrase has nothing to search - but this attempt
-              // was still its chance, and a phrase left armed here is the one that jumps the editor the
-              // next time the reader opens this chapter for a reason of their own.
+              // Nothing opened, but this attempt was the phrase's chance: left armed, it jumps the editor
+              // the next time the reader opens this chapter.
               this.settlePendingExcerptNavigation(chapterId, false);
               return;
             }
@@ -1929,18 +1679,16 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
             this.documentOwnerSceneId = null;
             // open() resets the zoom to 100%; re-fit the page to the frame (focus mode only).
             this.applyFocusFit();
-            // d1: the document this chapter's evidence phrase was aimed at is now the one that is open.
-            // Settled here rather than at the call site because the load is async and the search is a
-            // literal match against the OPEN document; running it any earlier would search the outgoing one.
+            // Settled here, not at the call site: the search is a literal match against the OPEN
+            // document, and any earlier would search the outgoing one.
             this.settlePendingExcerptNavigation(chapterId, true);
           } finally {
             this.isOpeningDocument = false;
           }
         }, 0);
       },
-      // c04: a chapter whose content GET fails renders nothing to search, and this page shows no error
-      // for it today. Settling is the part that must not be skipped: the phrase would otherwise outlive
-      // the only load it was ever aimed at.
+      // A failed GET opens nothing, but must still settle: the phrase would otherwise outlive the only
+      // load it was aimed at.
       error: () => this.settlePendingExcerptNavigation(chapterId, false),
     });
   }
@@ -1962,12 +1710,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           this.documentOwnerSceneId = sceneId;
           // open() resets the zoom to 100%; re-fit the page to the frame (focus mode only).
           this.applyFocusFit();
-          // c04: a scene of this chapter is now what is open, so a phrase aimed at the CHAPTER document
-          // is released without firing. It is measured against the chapter's prose, and a literal search
-          // inside one scene either misses or lands on a coincidence in a unit the reader did not open
-          // to read it. AFTER the guard, not in a `finally`: a stale scene load returning late must not
-          // disarm a chapter hint that has only just been armed (selecting a chapter nulls
-          // `selectedSceneId`, so that late load takes the guarded return above).
+          // A scene is open, so a phrase aimed at the CHAPTER document is released without firing (a
+          // search inside one scene misses or hits a coincidence). After the guard, not in a `finally`:
+          // a stale scene load landing late must not disarm a chapter hint just armed.
           this.settlePendingExcerptNavigation(chapterId, false);
         } finally {
           this.isOpeningDocument = false;
@@ -2102,9 +1847,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   /**
    * Forward one raw run event into the current run's dialog stream.
    *
-   * Pure transport: the editor no longer interprets these events. In particular it does NOT read the
-   * `'progress'` percent any more, because that was the second owner this wave converged away. The dialog
-   * takes only the run LIFECYCLE from here; every number it shows comes from JobRegistryService.
+   * Pure transport: the editor does not interpret these events, nor read the `'progress'` percent. The
+   * dialog takes only the run LIFECYCLE from here; a tracked job's percent comes from JobRegistryService.
    */
   onAnalysisRunEvent(event: AnalysisRunEvent): void {
     this.runEvents$?.next(event);
@@ -2124,45 +1868,20 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * c02: reconcile the run-progress card to the unit the user is actually looking at.
+   * Reconcile the run-progress card to the unit on screen. The card is scoped to the BOOK, like the
+   * Activity Center it minimizes into: a chapter or scene switch keeps a live run's card, because the
+   * panel does not end its run on a context switch. It is cleared on a BOOK switch (book-scoped chrome
+   * must not survive onto another book; the job stays in the Activity Center) and, on any context
+   * change, when the card is terminal (a finished run for a unit the user left has nothing to say).
    *
-   * CONTRACT (B, book-scoped - the full argument is in the plan's `## c02 decision`). The card is scoped
-   * to the BOOK, like the Activity Center it minimizes into, NOT to the chapter. A chapter or scene
-   * switch does not take a live run's card away: the panel does not end its run on a context switch
-   * (`AnalysisPanelComponent.ngOnChanges` never touches `runSubscription`), so the card is still
-   * describing something that is genuinely happening, and a background run outliving the surface that
-   * started it is the entire premise of the minimize gesture. Two things DO clear it:
-   *
-   *   - a BOOK switch, always, live run or not. This card is book-scoped chrome (it renders in this
-   *     book's language and titles itself from this book's analysis-type vocabulary), so the previous
-   *     book's card must never survive onto the next one. The JOB is untouched and stays visible in the
-   *     app-level Activity Center, which is legitimately cross-book.
-   *   - a TERMINAL card, on any context change. A finished run for a unit the user has left has nothing
-   *     left to tell them: it cannot progress, it cannot be minimized, and its result already went to the
-   *     panel for the unit it belongs to. This is the review's "Done card for chapter A lingering over
-   *     chapter B".
-   *
-   * WHY ngDoCheck. There is no single existing per-context reset site to hang this on. `resetScrollTarget`
-   * is called from `selectChapter` and `selectScene` only, while the SignalR handlers (scene deleted,
-   * scenes cleared, a scene list that no longer contains the selection) and chapter delete write
-   * `selectedSceneId` / `selectedChapterId` directly, and `bookId` is written only by the `route.params`
-   * subscription. Keying on the VALUE of the same triple the analysis panel reconciles on is the only
-   * single site that covers every writer - it is the editor-side equivalent of the panel's own
-   * `ngOnChanges` reconcile (`analysis-panel.component.ts`), which is a DoCheck-time hook for exactly the
-   * same reason. It cannot fire on a re-render or an unrelated field change (nothing happens unless one of
-   * the three values differs), nor on the initial load (the first pass records a baseline and returns).
-   *
-   * OWNERSHIP. The dialog remains the single owner of its RUN state machine: this reads its public
-   * `state` and never writes `jobId` / `trackedJob` / `terminal`. What it writes is `open`, the host's own
-   * input (the editor is already its writer, at `onAnalysisStarted`), answering a question the dialog
-   * cannot answer for itself because it does not know what chapter is on screen. Terminal-ness is READ
-   * rather than re-derived on purpose: `(b) -> (c)` is the registry's call alone (d1 item 6), so it never
-   * reaches the editor on the run-event channel, and any editor-local reconstruction of it would be a
-   * second, permanently-stale copy of the state machine.
+   * ngDoCheck, keyed on the VALUE of the book/chapter/scene triple, because those fields have writers
+   * outside any one reset site (SignalR handlers, chapter delete, `route.params`). The first pass only
+   * records a baseline. The dialog owns its run state machine: this reads its `state` and only closes the
+   * card; terminal-ness is read, never re-derived, since `(b) -> (c)` is the registry's call alone.
    */
   ngDoCheck(): void {
-    // Chatbot phase B / a2. FIRST, and outside the run-dialog key's early return, because it answers a
-    // different question about the same triple and must not be skipped when that one has nothing to do.
+    // First, and outside the run-dialog key's early return: it answers a different question and must not
+    // be skipped when that one has nothing to do.
     this.publishAmbientChapter();
 
     const bookId = this.bookId;
@@ -2190,27 +1909,16 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * PUBLISH THE OPEN CHAPTER OUTWARD, for the assistant drawer (chatbot phase B, a2).
+   * Publish the open chapter to {@link AmbientChapterService} for the assistant drawer.
    *
-   * WHY IT HANGS OFF ngDoCheck, and it is the same argument the run-dialog reconcile above already
-   * makes for the same reason: `selectedChapterId` has FIVE writers ({@link selectChapter},
-   * {@link selectScene}, {@link deleteChapter}'s no-replacement branch, and the two `route.params` /
-   * `getById` paths that select the first chapter of a freshly-loaded book), `reviewMode` has four, and
-   * the chapter list has six. Hanging the publish on each of them is the enumeration that goes stale on
-   * the next writer somebody adds - and a stale ambient chapter is not a cosmetic bug, it is an answer
-   * confidently about the wrong chapter of the author's own manuscript. Keying on the VALUE of what is
-   * published is the single site that covers every writer, present and future.
+   * Runs from ngDoCheck, keyed on the VALUE of what is published, for the same reason as the run-dialog
+   * reconcile: `selectedChapterId`, `reviewMode` and the chapter list each have several writers, and a
+   * publish hung on each writer goes stale on the next one added, grounding answers in the wrong chapter.
+   * The steady state is six comparisons and an early return; nothing is allocated unless a value moved.
    *
-   * IT IS CHEAP IN THE STEADY STATE, which is what makes that affordable on a page whose change
-   * detection runs constantly under Syncfusion: six comparisons and an early return. Nothing is
-   * allocated, no list is walked and no lookup is done unless one of the six values actually moved.
-   *
-   * THE DASHBOARD CARVE-OUT IS HERE (d2 section (1)): `reviewMode === 'review'` publishes a null
-   * chapter even though `selectedChapterId` still holds one, because that mode swaps the assistant panel
-   * for the whole-book dashboard and the author is asking about book-wide artifacts. Without it, a
-   * question asked from the review tab would silently ground in whichever chapter happened to be
-   * selected before the author switched. The chapter LIST is still published there: the author is inside
-   * the book, so a clarifying question still has chapters to offer.
+   * `reviewMode === 'review'` publishes a null chapter although `selectedChapterId` still holds one: that
+   * mode shows the whole-book dashboard, so a question there must not ground in the chapter selected
+   * before the switch. The chapter LIST is still published, so a clarifying question has chapters to offer.
    */
   private publishAmbientChapter(): void {
     const bookId = this.bookId;
@@ -2252,7 +1960,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     });
   }
 
-  /** Save if needed, then navigate to books list. Used by Back to books button and canDeactivate (browser back). */
+  /** Save if needed, then navigate to books list. Used by the Back to books button. */
   goBackToBooks(): void {
     const navigate = () => this.router.navigate(['/books']);
     if (this.hasPendingChanges) this.saveCurrentDocument(navigate);
@@ -2265,16 +1973,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Wave 3 / w4: go to the export screen. Raised by the book dashboard, from either of its two entry points
-   * (the spine's Export stage and the header button).
+   * Go to the export screen. Raised by the book dashboard.
    *
-   * Deliberately does NOT save first, unlike {@link goBackToBooks}: the export reads what is SAVED on the
-   * server, and silently writing the open document on the way to a download would make the file the user
-   * gets depend on which route they took to it. The editor's own canDeactivate guard still asks about
-   * unsaved work, which is the right place for that question.
+   * No explicit save, unlike {@link goBackToBooks}: leaving this route runs the canDeactivate guard,
+   * which saves pending changes without asking and lets the navigation proceed even if the save fails.
    *
-   * c6: `kind` (the whole-book proofread row's annotated download) rides as `?kind=`, which the export
-   * screen uses to bring that kind's row forward. Absent for the two plain entry points.
+   * `kind` (the whole-book proofread row's annotated download) rides as `?kind=`, which the export screen
+   * uses to bring that kind's row forward; absent for the plain entry points.
    */
   goToExport(kind?: string): void {
     if (!this.bookId) return;
@@ -2286,19 +1991,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * Wave 3 / w6 (Q13-A): open a served guide in the reader chatbot phase A.2 mounted at `/help/:guideId`.
+   * Open a served guide in the guide reader at `/help/:guideId`. Raised by the book dashboard.
    *
-   * Raised by the book dashboard, from either of its two guide entry points (a spine row's stage guide and
-   * the orientation panel's whole-guide link). NO SECOND READER AND NO SECOND SERVING PATH is built here -
-   * the todo's dependency was that A.2 had landed precisely so this is one navigation.
+   * `lang` is the BOOK's language, chosen by the dashboard, so a link pressed inside a book keeps that
+   * language; the reader itself stays Hebrew-default when nothing asks otherwise.
    *
-   * The `lang` query parameter is the BOOK's language, chosen by the dashboard. That does not change the
-   * reader's own rule (it is app-level chrome and stays Hebrew-default when nothing asks otherwise); it
-   * uses the parameter A.2 built so a link keeps the language it was opened in, which for a link pressed
-   * inside a book is the language that book is written in.
-   *
-   * Deliberately does NOT save first, for the same reason {@link goToExport} does not: reading a guide is
-   * not an operation on the manuscript, and the editor's canDeactivate guard still asks about unsaved work.
+   * No explicit save, like {@link goToExport}: leaving this route runs the canDeactivate guard, which
+   * saves pending changes without asking.
    */
   goToGuide(target: { guideId: string; lang: 'he' | 'en' }): void {
     if (!target?.guideId) return;
@@ -2447,56 +2146,23 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   onIssueHighlighted(_issue: LanguageIssue): void {
-    // Future: map LanguageIssue offset/context to editor selection
   }
 
   /**
-   * wb3-f01: a chapter-anchor chip in the Book Dashboard (Findings ledger or Story Bible) was clicked.
-   * Resolves the ChapterAnchor to a ChapterSummaryDto from the known chapter list and opens it via the
-   * existing selectChapter path (which handles save-before-switch and document load). Resolves strictly
-   * by chapterId — the order fallback was removed because deleted/reordered chapters can cause the
-   * wrong chapter to be opened.
-   * d1 added the two edges that made the click land somewhere the reader could use.
+   * A chapter link in the Book Dashboard was clicked: resolve it strictly by `chapterId` (an order
+   * fallback opens the wrong chapter after a delete or reorder) and open it via {@link selectChapter}.
    *
-   * THE MODE SWITCH APPLIES TO THE FINDINGS-LEDGER CHIP ONLY, and is keyed on `findingId`.
-   * THREE producers share this one seam, not one: the Findings ledger chip, the Story Bible anchor chip
-   * and the stage spine's per-chapter breakdown, all funnelled into a single `@Output() openChapter`
-   * (book-dashboard.component.html bindings at book-dashboard.component.ts:236, 338, 346).
+   * Three producers share this one `openChapter` output: the Findings ledger chip, the Story Bible chip
+   * and the stage spine. Only the ledger chip switches to Edit mode, keyed on `findingId`: its
+   * `onAnchorClick` (book-review-findings.component.ts) is the one site that stamps `findingId`, in the
+   * same statement pair that calls `reviseContext.set(...)`, and the surfaces that arms (the findings
+   * checklist and addressing chip) render only in Edit mode. The other two arm nothing, and the
+   * dashboard is mounted only in Review mode, so switching would unmount what the reader was reading.
    *
-   * Only the LEDGER click arms Edit-mode surfaces: it calls `reviseContext.set(...)` and stamps
-   * `findingId` on the payload in the same statement pair (book-review-findings.component.ts,
-   * `onAnchorClick` - cited by method name, not line, because f12/c04 already drifted it once).
-   * For that caller, leaving the panel in Review mode showed the chapter change behind an unchanged
-   * panel, with the two surfaces the click just armed - the ReviseContextService "addressing" chip and
-   * the per-chapter findings checklist - rendering in a mode the reader was not in. THE TWO SURFACES
-   * SIT AT ONE PLACE, not two: both are blocks (A) and (B) of `ChapterFindingsChecklistComponent`, and
-   * the editor mounts that component at exactly one site (editor-page.component.html:231-238). The
-   * `reviewMode === 'edit'` branch that opens at :173 is the MODE GATE around that site, which is why
-   * Review mode showed neither of them.
-   *
-   * THE OTHER TWO ARE EXCLUDED because they arm nothing and switching would COST the reader something.
-   * The Story Bible emits a bare ChapterAnchor (book-story-bible.component.ts, near :259) and the spine
-   * emits `{chapterId, order, title}` (book-dashboard.component.ts, `onSpineOpenChapter`); neither touches
-   * ReviseContextService. And the dashboard is `@if`-mounted behind Review mode
-   * (editor-page.component.html:239), so flipping to Edit would UNMOUNT the Story Bible or the spine the
-   * reader was reading and lose their place, in exchange for two Edit surfaces that have nothing to show.
-   *
-   * `findingId` is the honest discriminator, not an incidental one: it is stamped at exactly ONE site in
-   * the app - the same statement pair that arms the revise context - so "findingId is present" and "this
-   * click armed the Edit surfaces" are the same fact, and no other producer can sweep in behind it.
-   * EVERYTHING ELSE HERE STILL RUNS FOR ALL THREE: the chapterId resolution and its not-found alert, the
-   * excerpt hint, and the selectChapter path.
-   *
-   * THE PASSAGE SCROLL is best-effort and deliberately reuses the EXISTING locate path rather than
-   * adding a second search: the excerpt is held until the chapter's document has actually opened (the
-   * load is async, so selecting before it lands would search the OUTGOING chapter), then handed to
-   * {@link selectRangeInEditor} as `originalText`. "Best-effort" is not a hedge here: on EVERY finding
-   * the seeded corpus holds it misses, because the API's evidence excerpt is a paraphrase rather than a
-   * quotation - 0 of 19 and 0 of 39 pairs verbatim, measured 2026-08-19; {@link excerptSearchPhrase}
-   * carries the numbers, the method and the API-side condition that makes this edge live. A miss, from
-   * that or from the other two ways it can fail (no excerpt on the finding at all, prose the author has
-   * since rewritten), lands the reader at the top of the chapter, which is exactly what shipped before
-   * this and therefore cannot regress.
+   * The passage scroll reuses the existing locate path: the excerpt is held until the chapter's document
+   * opens (searching earlier hits the outgoing chapter), then passed to {@link selectRangeInEditor}. It is
+   * best-effort: it misses wherever the API's excerpt is a paraphrase, not a quotation (see
+   * {@link excerptSearchPhrase}), and a miss lands the reader at the chapter top.
    */
   onOpenChapterFromDashboard(anchor: FindingNavigationTarget): void {
     if (!this.book) return;
@@ -2517,20 +2183,12 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * d1: an evidence phrase waiting for its chapter's document to finish opening. Stamped with the
-   * chapter it belongs to.
-   *
-   * ENDS IN EXACTLY ONE OF FOUR WAYS, and there is no fifth: the next finding click overwrites it
-   * ({@link onOpenChapterFromDashboard} assigns unconditionally, null included); its own chapter's load
-   * settles it ({@link settlePendingExcerptNavigation}, from EVERY outcome of that load - opened,
-   * guarded out, or failed); a scene opening in that chapter settles it, because the reader is no longer
-   * looking at the chapter document the phrase was measured against; or a book change / teardown drops
-   * it ({@link clearPendingNavigationIntents}).
-   *
-   * c04: it used to be consumed only after a SUCCESSFUL `open()`, so the guard return inside
-   * {@link loadChapterContent}, that load's error arm, and the whole scene path all left it armed - and
-   * a phrase stays aimed at a chapter id, so the next time the reader opened that chapter, for their own
-   * reasons, the editor jumped, selected a passage nobody had asked for and took the caret with it.
+   * An evidence phrase waiting for its chapter's document to finish opening, stamped with that chapter.
+   * It ends in exactly one of four ways: the next finding click overwrites it
+   * ({@link onOpenChapterFromDashboard}, null included); its chapter's load settles it on every outcome
+   * ({@link settlePendingExcerptNavigation}: opened, guarded out or failed); a scene opening in that
+   * chapter settles it; a book change or teardown drops it ({@link clearPendingNavigationIntents}). A
+   * path that leaves it armed makes a later, unrelated open of that chapter jump and take the caret.
    */
   private pendingExcerptNavigation: { chapterId: string; phrase: string } | null = null;
 
@@ -2538,40 +2196,26 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    * Settle the held evidence phrase for one attempt to open `chapterId`, and hand it to the existing
    * locate path only when that attempt actually put the chapter's document on screen.
    *
-   * ALWAYS RELEASES A PHRASE STAMPED WITH `chapterId`, `opened` or not. That attempt was its chance:
-   * holding it past a load that did not happen is how it survives to fire at an unrelated later
-   * navigation. A phrase stamped with a DIFFERENT chapter is left alone here, so a stale load landing
-   * late cannot disarm a hint the reader has only just armed for the chapter they are now opening.
-   *
-   * `opened: false` is therefore a release, not a deferral, and it is deliberately silent - the whole
-   * passage scroll is best-effort (every way it can fail lands the reader at the chapter top, which is
-   * what shipped before it existed).
+   * Always releases a phrase stamped with `chapterId`, `opened` or not: held past a failed load, it would
+   * fire at an unrelated later navigation. A phrase stamped with a DIFFERENT chapter is left alone, so a
+   * stale load landing late cannot disarm a hint just armed for the chapter now opening. `opened: false`
+   * is a silent release (the scroll is best-effort; a miss lands at the chapter top).
    */
   private settlePendingExcerptNavigation(chapterId: string, opened: boolean): void {
     const pending = this.pendingExcerptNavigation;
     if (!pending || pending.chapterId !== chapterId) return;
     this.pendingExcerptNavigation = null;
-    // c05: THE STALENESS CONTRACT HAS TWO OWNERS, AND THIS IS THE UPSTREAM ONE. The check above only
-    // proves the phrase belongs to the chapter whose load is settling NOW; `selectRangeInEditor` then
-    // defers its work by a frame plus 150ms, and a chapter switch inside that window would run the search
-    // against whatever document has since been opened. So it re-checks the document owner itself, at the
-    // moment it actually touches the editor. Neither guard subsumes the other: this one is the only place
-    // that knows which chapter the phrase was written for, and that one is the only place that runs late
-    // enough to see the swap. Keep both.
+    // Two staleness guards, keep both: this one alone knows which chapter the phrase is for;
+    // `selectRangeInEditor` re-checks the document owner after its deferral, the only point late enough
+    // to see a chapter switch.
     if (opened) this.selectRangeInEditor({ originalText: pending.phrase });
   }
 
   /**
-   * c04: THE ONE PLACE BOTH NAVIGATION ONE-SHOTS ARE DROPPED, called from the two events that end their
-   * context outright - a real book-id change ({@link reconcilePendingFocusWithBook}) and teardown
-   * ({@link ngOnDestroy}).
-   *
-   * ONE MECHANISM RATHER THAN TWO FIELD WRITES PER SITE because the two intents share one rule exactly:
-   * each is a gesture about ONE book (a finding id belongs to that book's ledger, an evidence phrase to
-   * that book's chapter text), and neither means anything in another book's. Their landing sites differ
-   * and their mode rules differ; their book rule does not. Stating it once is also what makes the next
-   * intent's author see the list they have to join - the previous two were added beside a lifecycle
-   * that already had three fields in it and joined none of them.
+   * The one place both navigation one-shots are dropped, called on a real book-id change
+   * ({@link reconcilePendingFocusWithBook}) and on teardown ({@link ngOnDestroy}). Each intent is a
+   * gesture about ONE book (a finding in its ledger, a phrase in its chapter text) and means nothing in
+   * another. A new navigation intent joins this list.
    */
   private clearPendingNavigationIntents(): void {
     this.pendingOpenFindingId = null;
@@ -2624,11 +2268,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
    *  2. Offset-based selection via plainOffsetToSfdtPosition (fallback for suggestions without IDs).
    *  3. searchModule.find() (last resort).
    *
-   * c05: ALL THREE RUN ~150ms AFTER THE REQUEST (a requestAnimationFrame plus a settle timeout), and the
-   * chapter tree is one click away, so the document under the editor can be a different one by the time
-   * they do. The document this navigation was measured against is captured on entry and re-checked inside
-   * `doSelect`; a mismatch returns silently, which is this method's documented best-effort contract (the
-   * reader simply stays where they are, which is what shipped before any of these anchors existed).
+   * All three run a frame plus 150ms after the request, so the editor may hold another document by then.
+   * The intended document is captured on entry and re-checked inside `doSelect`; a mismatch returns
+   * silently (best-effort: the reader stays where they are).
    */
   selectRangeInEditor(payload: { suggestionId?: string; startOffset?: number; endOffset?: number; originalText?: string }): void {
     const editor = this.docEditor?.documentEditor;
@@ -2636,28 +2278,18 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
 
     const originalText = payload.originalText?.trim();
 
-    // c05: the identity of the document this navigation is aimed at, taken at REQUEST time. It is the
-    // document OWNER rather than the selection because the bookmark name, the plain-text offsets and the
-    // search phrase were all resolved against the document that is OPEN at this instant, and the owner
-    // pair is the only thing that names it. Reading either field inside `doSelect` instead would compare
-    // the drifted state against itself and pass every time.
+    // Captured at REQUEST time: the bookmark, offsets and phrase were resolved against the document open
+    // now, which the owner pair names. Reading these inside `doSelect` would compare drifted state with
+    // itself and always pass.
     const intendedChapterId = this.documentOwnerChapterId;
     const intendedSceneId = this.documentOwnerSceneId;
 
     const doSelect = (): void => {
-      // c05: re-check before ANY of the three navigation paths, not just the search one. Applying a stale
-      // offset range into a newly opened document selects arbitrary prose and hands the caret to it, which
-      // is the same harm as finding a phrase in it (and the panel can act on that selection), and a
-      // bookmark name is only meaningful inside the document it was written into. Both arms are needed and
-      // they catch different halves of the window: the owner arm catches a switch whose load has already
-      // LANDED (the editor now holds another chapter's document), the selection arm catches one still in
-      // flight (`selectedChapterId` moves on click, the owner only when the load completes ~an HTTP round
-      // trip later, so inside 150ms this is the usual shape) - stealing focus into a document that is
-      // about to be replaced is not a navigation the reader asked for either. The shape mirrors the
-      // owner-vs-selection guard `saveCurrentDocument` uses for the same "is the loaded document still
-      // the one we mean" question. Returning here strands nothing: `doSelect` raises, lowers and clears
-      // no flag, timer or one-shot (the excerpt one-shot is already settled by its caller before this
-      // method is entered), so this return skips navigation only.
+      // Re-check before ALL three paths: a stale offset range or bookmark in another document selects
+      // arbitrary prose and takes the caret. The owner arm catches a switch whose load has LANDED; the
+      // selection arm catches one still in flight (`selectedChapterId` moves on click, the owner only when
+      // the load completes). Same owner-vs-selection guard as `saveCurrentDocument`. The return skips
+      // navigation only: `doSelect` sets no flag, timer or one-shot.
       if (
         this.documentOwnerChapterId !== intendedChapterId ||
         this.documentOwnerSceneId !== intendedSceneId ||
@@ -2830,8 +2462,6 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       this.currentDocumentPlainText = text;
     }
   }
-
-  // ==================== Custom Toolbar ====================
 
   private initCustomToolbar(): void {
     this.destroyCustomToolbar();
@@ -3172,8 +2802,6 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     }
   }
 
-  // ==================== Highlight Color ====================
-
   private initializeHighlightColorElement(): void {
     if (!this._onHighlightColorClickHandler) {
       this._onHighlightColorClickHandler = (e: Event) => this.onHighlightColor(e);
@@ -3346,8 +2974,6 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       this._highlightColorElement.querySelector('#' + id)?.classList.remove('e-color-selected');
     }
   }
-
-  // ==================== Lists & Image ====================
 
   private bulletListAction(args: any): void {
     const ed = this.docEditor?.documentEditor;

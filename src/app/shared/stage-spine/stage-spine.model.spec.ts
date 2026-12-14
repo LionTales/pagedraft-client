@@ -14,12 +14,8 @@ import {
 } from './stage-spine.model';
 
 /**
- * Wave 3 / w2 - the derivation, asserted seeded-signal by seeded-signal.
- *
- * This suite is the fence around the rule the whole wave exists for: NOTHING IS PRESENTED AS DONE UNLESS
- * THE APP COMPUTED IT. The component this replaces hardcoded its first step to `done` and its last step
- * to a permanently grey placeholder, and no test caught either, because neither was derived from
- * anything a test could seed. Every case below seeds a payload and reads back the state.
+ * The derivation, asserted seeded-signal by seeded-signal. The rule it fences: NOTHING IS PRESENTED AS
+ * DONE UNLESS THE APP COMPUTED IT. Every case seeds a payload and reads back the state.
  */
 
 function summary(overrides: Partial<BookSummaryStatusDto> = {}): BookSummaryStatusDto {
@@ -79,15 +75,15 @@ function signals(overrides: Partial<StageSpineSignals> = {}): StageSpineSignals 
   return {
     chapters: null,
     chaptersWithText: null,
-    // Stage 5's own count, and NOT defaulted from `chaptersWithText`: the two are different questions and
-    // a case that means "this book can be exported" has to say so (w8 / F2).
+    // Stage 5's own count, NOT defaulted from `chaptersWithText`: the two are different questions and
+    // a case that means "this book can be exported" has to say so.
     chaptersExportable: null,
     summary: null,
     review: null,
     summaryRunning: false,
     reviewRunning: false,
-    // The SHIPPED build fact (w4 built the export screen). A case that wants the other side of that seam
-    // passes it explicitly, so no test silently asserts a configuration users never get.
+    // The SHIPPED build fact. A case that wants the other side of that seam passes it explicitly, so no
+    // test silently asserts a configuration users never get.
     exportSurfaceAvailable: EXPORT_SURFACE_AVAILABLE,
     ...overrides,
   };
@@ -105,13 +101,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     expect(SPINE_STAGE_ORDER).toEqual(['import', 'briefs', 'review', 'chapter-passes', 'export']);
   });
 
-  // ── The shared precondition (final-r02) ─────────────────────────────────────
-  //
-  // ONE predicate, read by the spine's stages 1, 2, 3 and 5 AND by the dashboard's three build rows. It
-  // exists because those two sides spelled it separately and drifted: c01 taught the stages to read both
-  // counts, c02 taught the rows `chapterCount === 0` alone, and a book with three chapters created empty
-  // fell exactly between them - the spine said nothing had been written while the rows beside it offered
-  // to spend a real model run on those chapters.
+  // One predicate, read by the spine's stages AND by the dashboard's build status rows, so
+  // the two sides cannot disagree on a book whose chapters exist but are empty.
 
   describe('buildInputsFor / buildIsRefused', () => {
     it('answers unknown for an absent count on either side, and refuses neither', () => {
@@ -142,8 +133,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
   });
 
-  // ── Stage 1: Import ─────────────────────────────────────────────────────────
-
   describe('stage 1 Import', () => {
     it('is not-started for a book with no chapters, and offers the import', () => {
       const s = stage(deriveStageSpine(signals({ chapters: [], chaptersWithText: 0 })), 'import');
@@ -164,9 +153,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * `null` is NOT KNOWN, and the file's own contract says so at {@link StageSpineSignals}. This branch
-     * used to read `(chaptersWithText ?? 0) > 0`, which turned an absent fact into the positive claim
-     * "none of them has any text yet" and rendered that sentence on a book nothing had been said about.
+     * `null` is NOT KNOWN ({@link StageSpineSignals}): an absent text count must not become the positive
+     * claim "none of them has any text yet".
      */
     it('is unknown, not not-started, when the chapter count is known and the text count is NOT', () => {
       const s = stage(deriveStageSpine(signals({ chapters: null, chapterCount: 12, chaptersWithText: null })), 'import');
@@ -183,8 +171,7 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     it('is unknown, NOT done, before the chapter list has landed', () => {
-      // The retired stepper reported this exact situation as `Structure: Done`, on the reasoning that
-      // mounting required a bookId. Mounting never required chapters.
+      // Mounting never required chapters, so an absent list is not a finished import.
       const s = stage(deriveStageSpine(signals()), 'import');
       expect(s.state).toBeNull();
       expect(s.unknown).toBeTrue();
@@ -199,8 +186,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(everyImportState).not.toContain('running');
     });
   });
-
-  // ── Stage 2: Book briefs ────────────────────────────────────────────────────
 
   describe('stage 2 Book briefs', () => {
     it('is blocked by Import when the book has no chapters', () => {
@@ -218,10 +203,9 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * final-r02. Found live: on a book with three chapters created empty this stage offered `Build briefs`
-     * beside a stage 1 saying nothing had been written in them, and the dashboard's briefs row 200px below
-     * was enabled with it. The server answers that build as a total no-op, so the offer is a claim about
-     * work that will not happen; and c02's walkability rule forbids an action the neighbouring row refuses.
+     * On chapters with no text the server answers a briefs build as a total no-op, so offering
+     * `Build briefs` claims work that will not happen; an action the neighbouring row refuses must not
+     * be offered (walkability).
      */
     it('is blocked by Import when the chapters exist but not one of them carries text', () => {
       const s = stage(deriveStageSpine(signals({
@@ -285,7 +269,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(s.state).toBe('ready');
     });
 
-    // `behind` is the state the strip this replaces could not express AT ALL, and the one users hit most.
     describe('behind', () => {
       it('carries chapters-changed with staleCount as the magnitude', () => {
         const s = stage(deriveStageSpine(signals({
@@ -338,8 +321,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
   });
 
-  // ── Stage 3: Developmental review ───────────────────────────────────────────
-
   describe('stage 3 Developmental review', () => {
     it('is blocked BY THE BRIEFS when hasBriefs is false, and offers building them', () => {
       const s = stage(deriveStageSpine(signals({
@@ -350,10 +331,7 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(s.action).toBe('build-briefs');
     });
 
-    /**
-     * final-r02, the same walkability rule one book further out: the briefs this stage needs cannot be
-     * built from empty chapters either, so naming them would point the author at a refused row.
-     */
+    /** The briefs this stage needs cannot be built from empty chapters either, so naming them would point the author at a refused row. */
     it('names IMPORT on a book whose chapters carry no text, for the same reason', () => {
       const all = deriveStageSpine(signals({
         chapters: chapters(3), chaptersWithText: 0, chaptersExportable: 0,
@@ -364,9 +342,9 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(s.blockedBy).toBe('import');
       expect(s.action).toBe('open-import');
       // Every stage that offers a whole-book BUILD says the same thing and points at the same door. Stage 4
-      // is deliberately NOT among them: it offers navigation into the chapters, which is where the author
-      // has to go to fix this, and it makes no claim to contradict. Stage 5 is blocked here too but on a
-      // DIFFERENT thing (final-r03): it consumes no build, it consumes content, and it names that instead.
+      // is deliberately NOT among them: it navigates into the chapters, where the author has to go to fix
+      // this, and makes no claim to contradict. Stage 5 is blocked here too but on a different thing: it
+      // consumes content, not a build, and names that.
       const blocked = all.filter(x => x.state === 'blocked');
       expect(blocked.map(x => x.id)).toEqual(['briefs', 'review', 'export']);
       const buildStages = blocked.filter(x => x.id !== 'export');
@@ -430,10 +408,9 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * Finding 17: `deriveReview` used to RE-DERIVE the ready/behind decision from
-     * `staleVsBriefs || builtWithDifferentModel` instead of trusting `review.ready`, unlike its sibling
-     * `deriveBriefs`. These two cases seed a `ready` that DISAGREES with the two booleans, which the old
-     * derivation could never see (it never read `ready` at all) - so both fail on the reverted code.
+     * `deriveReview` trusts `review.ready` and never re-derives ready/behind from
+     * `staleVsBriefs || builtWithDifferentModel`, like `deriveBriefs`. These two cases seed a `ready` that
+     * DISAGREES with the two booleans, so a re-derivation fails them.
      */
     it('TRUSTS `ready` over the two booleans: ready=true wins even if staleVsBriefs also says true', () => {
       const s = stage(deriveStageSpine(signals({
@@ -476,8 +453,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(fromClient.state).toBe('running');
     });
   });
-
-  // ── Stage 4: Chapter editing passes ─────────────────────────────────────────
 
   describe('stage 4 Chapter editing passes', () => {
     it('makes NO book-level claim in its steady state: no state token, the chapters instead', () => {
@@ -522,8 +497,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(s.chapters!.filter(c => c.running).map(c => c.chapterId)).toEqual(['ch-2']);
     });
 
-    // c6: the way into the whole-book proofread row. An action, never a state: the steady state above
-    // still carries no token, so the stage makes no book-level claim.
+    // The way into the whole-book proofread row. An action, never a state: the stage makes no book-level
+    // claim.
     it('offers the whole-book proofread row as its action when chapters hold text, steady AND running', () => {
       const steady = stage(deriveStageSpine(signals({ chapters: chapters(3), chaptersWithText: 3 })), 'chapter-passes');
       expect(steady.action).toBe('open-book-proofread');
@@ -544,8 +519,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(s.action).toBe('open-import');
     });
   });
-
-  // ── Stage 5: Export ─────────────────────────────────────────────────────────
 
   describe('stage 5 Export', () => {
     it('is ready on a book with chapters, and offers the export screen (w4)', () => {
@@ -571,18 +544,16 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * THE DEFECT THIS STAGE SHIPPED. `ready` was read off `chapterCount > 0` alone, so a book whose three
-     * chapters were created empty rendered stage 1 `not-started` ("none of them has any text yet") and
-     * stage 5 `ready` in the same column, and the user who followed stage 5 downloaded a .docx containing
-     * nothing, HTTP 200, no error. The signal was already on the wire.
+     * `ready` must not follow `chapterCount > 0` alone: a book of empty chapters would show stage 1
+     * `not-started` beside stage 5 `ready`, and the export endpoint would refuse it with 409 nothingWritten.
      */
     it('is NOT ready when chapters exist but none of them carries any text', () => {
       const all = deriveStageSpine(signals({ chapters: chapters(3), chaptersWithText: 0, chaptersExportable: 0 }));
       const s = stage(all, 'export');
       expect(s.state).not.toBe('ready');
       expect(s.state).toBe('blocked');
-      // final-r03: it names CONTENT, not the Import stage. The rows exist, so Import is not the thing that
-      // is missing here even on this book, where stage 1 also has nothing to show yet.
+      // It names CONTENT, not the Import stage: the rows exist, so Import is not what is missing even on
+      // this book, where stage 1 also has nothing to show yet.
       expect(s.blockedNeed).toBe('exportable-content');
       expect(s.blockedBy).toBeNull();
       // And it agrees with stage 1 rather than contradicting it in the same column.
@@ -591,14 +562,10 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * THE SECOND VERSION OF THE SAME DEFECT, and the state no fixture in this file held (w8 / F2).
-     *
-     * c01 fixed "ready off chapterCount alone" by reading stage 1's `chaptersWithText` - the right shape
-     * with the wrong number. `WordCount > 0` and "the stored SFDT holds a renderable block" are different
-     * questions, so a book imported from a DOCX and never opened in the editor satisfies the first and
-     * fails the second, and the spine rendered `Export: Ready` while the endpoint answered 409
-     * `nothingWritten`. Every seed in this file gave a chapter both properties or neither, so the whole
-     * suite was green across the state that produced the bug. This is that state.
+     * `WordCount > 0` and "the stored SFDT holds a renderable block" are different questions: a book
+     * imported from a DOCX and never opened in the editor satisfies the first and fails the second, and
+     * the export endpoint answers 409 `nothingWritten`. This seed gives chapters text and no renderable
+     * block, the case the export stage must not call ready.
      */
     it('is NOT ready when the chapters carry text but nothing the exporter could render', () => {
       const all = deriveStageSpine(signals({
@@ -612,17 +579,10 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * THE THIRD VERSION OF THE SAME DEFECT, and the one the closing render gate read off the screen
-     * (final-r03). The state above is right; what the row SAID about it was not.
-     *
-     * On a real book with eight imported chapters and `exportableChapterCount: 0`, one viewport held stage 1
-     * "Ready" and stage 5 "Blocked / Needs first: Import" over a button offering to upload a manuscript. The
-     * state was correct and the prerequisite was not missing - it was finished - so the row asked the author
-     * to redo completed work and contradicted a row four places above it.
-     *
-     * These two cases must stay APART. They collapsed into one `blockedByImport` call once already, which is
-     * how naming a finished stage shipped, so the pair below is asserted as a DIFFERENCE and not as two
-     * literals: whatever the wording becomes, the content case may not name the stage the chapters case does.
+     * With eight imported chapters and `exportableChapterCount: 0`, stage 1 reads ready, so stage 5 must
+     * not name Import as its prerequisite nor offer to upload a manuscript: that asks the author to redo
+     * finished work. This case and the no-chapters case below must stay apart, asserted as a difference
+     * and not as two literals: the content case may not name the stage the chapters case does.
      */
     it('names the missing CONTENT and not a finished stage, on a book whose manuscript is already in', () => {
       const all = deriveStageSpine(signals({
@@ -637,9 +597,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
         .withContext('naming a stage here names Import, and Import is DONE: stage 1 reads ready')
         .toBeNull();
       expect(stage(all, 'import').state).toBe('ready');
-      // And it offers no step at all rather than offering the one that is already complete. Stage 4 is the
-      // walkable door on this book and it is still open: it lists the chapters, and writing in one is what
-      // produces the thing stage 5 is waiting for.
+      // It offers no step rather than the one already complete. Stage 4 is the walkable door here: it
+      // lists the chapters, and writing in one produces what stage 5 is waiting for.
       expect(s.action)
         .withContext('re-importing a manuscript that is already imported is not a fix')
         .toBeNull();
@@ -648,10 +607,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * THE OTHER HALF OF THE SAME PIN. `no-chapters` keeps every bit of its old behavior: there Import really
-     * is the missing step, `open-import` really is the fix, and the sentence naming it is right. The two
-     * cases are asserted together, in one test, so an edit that collapses them again fails HERE and says
-     * which pole it moved.
+     * With no chapters Import really is the missing step and `open-import` the fix. Both poles are
+     * asserted in one test, so an edit that collapses them fails here and says which one moved.
      */
     it('keeps the two blocked cases apart: no chapters names Import and offers it, no content does neither', () => {
       const empty = stage(deriveStageSpine(signals({ chapters: [], chaptersWithText: 0 })), 'export');
@@ -672,9 +629,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * The invariant that keeps `blocked`'s first half intact across both kinds: a blocked row names EXACTLY
-     * ONE missing thing, never two and never none. Asserted over every stage of every book shape this file
-     * seeds, so a future third kind cannot be added by setting both fields or neither.
+     * A blocked row names EXACTLY ONE missing thing, never two and never none. Asserted over every stage
+     * of every book shape seeded here, so a future third kind cannot set both fields or neither.
      */
     it('names exactly one missing thing on every blocked row, whatever the book', () => {
       const books = [
@@ -710,10 +666,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     it('says it does not know on the books-list payload, which carries no exportable count', () => {
-      // The counts-only shape (`GET /api/books`). Stage 1 is REAL there and stage 5 is not: the exportable
-      // count cannot be a SQL aggregate, so the list does not carry it and this stage may not guess from
-      // the numbers that are there. Deriving it from `chaptersWithText` here is exactly what shipped the
-      // defect - cheap, and wrong.
+      // The counts-only shape (`GET /api/books`). Stage 1 is real there and stage 5 is not: the list does
+      // not carry the exportable count, so this stage may not guess it from `chaptersWithText`.
       const all = deriveStageSpine(signals({ chapters: null, chapterCount: 4, chaptersWithText: 4 }));
       expect(stage(all, 'import').state).toBe('ready');
       const s = stage(all, 'export');
@@ -737,11 +691,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(s.state).toBeNull();
     });
 
-    // ── The build-fact seam ──────────────────────────────────────────────────
-    //
-    // `exportSurfaceAvailable` is a fact about the CLIENT BUILD, not about the book. It is kept because a
-    // build without the screen is a real (if currently hypothetical) thing; what is asserted here is that
-    // the SHIPPED value can never produce `unavailable`, so no user meets a greyed stage with no reason.
+    // `exportSurfaceAvailable` is a fact about the CLIENT BUILD, not about the book. The SHIPPED value
+    // must never produce `unavailable`, so no user meets a greyed stage with no reason.
 
     it('is unavailable only for a build with no export screen, which is not the shipped one', () => {
       const off = stage(deriveStageSpine(signals({
@@ -771,8 +722,6 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
   });
 
-  // ── The empty book: the live contradiction the brief reproduced ─────────────
-
   describe('the empty book', () => {
     it('lights Import and blocks the review, and NOTHING reads done', () => {
       const all = deriveStageSpine(signals({ chapters: [], chaptersWithText: 0 }));
@@ -780,15 +729,12 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
       expect(stage(all, 'briefs').state).toBe('blocked');
       expect(stage(all, 'review').state).toBe('blocked');
       expect(stage(all, 'chapter-passes').state).toBe('blocked');
-      // w4: stage 5 now says the true thing about THIS BOOK (nothing to put in a file) rather than about
-      // the app (no screen). Both are honest; only one of them is still true.
+      // Stage 5 speaks about THIS BOOK (nothing to put in a file), not about the app.
       expect(stage(all, 'export').state).toBe('blocked');
       expect(all.filter(s => s.state === 'ready')).toEqual([]);
       expect(focusStageId(all)).toBe('import');
     });
   });
-
-  // ── The book with rows and no words: where stage 5 used to say ready ────────
 
   describe('a book whose chapters are all empty', () => {
     it('claims nothing is ready, and the server agrees: this book answers 409 nothingWritten', () => {
@@ -806,16 +752,12 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
   });
 
-  // ── The books-list shape: counts with no chapter list ───────────────────────
-
   it('derives stage 1 from explicit counts when there is no chapter list (the books-list payload)', () => {
     const all = deriveStageSpine(signals({ chapters: null, chapterCount: 4, chaptersWithText: 4 }));
     expect(stage(all, 'import').state).toBe('ready');
     // Stage 4 still refuses a book-level claim; without the list it simply says it does not know.
     expect(stage(all, 'chapter-passes').unknown).toBeTrue();
   });
-
-  // ── Focus ──────────────────────────────────────────────────────────────────
 
   describe('focusStageId', () => {
     it('picks the first stage in canonical order that wants something', () => {
@@ -834,12 +776,10 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * NIT 46, and the assertion the fix for it shipped without: "every stage is settled" and "nothing has
-     * landed yet" both produce a `find` miss, so the settled-book fallback above passes either way. On the
-     * FIRST PAINT of every host the signals are empty and every stage reads `unknown`, and the unguarded
-     * fallback opened "Chapter editing passes" there before visibly jumping to whichever stage actually
-     * wanted attention the instant real data arrived. Deleting the guard leaves the whole suite green
-     * without this case.
+     * "Every stage is settled" and "nothing has landed yet" both produce a `find` miss, so the settled-book
+     * case above passes either way. On first paint every stage reads `unknown`; without the guard the
+     * fallback would open "Chapter editing passes" and then jump when data arrives. Deleting the guard fails
+     * this case and the books-list case below.
      */
     it('lands on Import, not the per-chapter stage, while nothing has landed yet', () => {
       const all = deriveStageSpine(emptyStageSpineSignals());
@@ -851,13 +791,10 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
     });
 
     /**
-     * w8 / E1. The fallback used to be "any stage unknown -> stage 1", which reads as a first-paint guard
-     * but is not one: on the books-list payload (two counts, no statuses) stages 2 to 5 are unknown
-     * FOREVER, so the fallback fired forever and named a stage that is already `ready`. Compact renders
-     * the focus stage behind the word `הבא:` / "Next:", so that was a finished stage called next.
-     *
-     * The premise lines below are what keep this test honest: it is only a real test of the fallback if
-     * the `find` for a wanting stage genuinely misses AND stage 1 is genuinely settled.
+     * "Any stage unknown -> stage 1" is not a first-paint guard: on the books-list payload (two counts,
+     * no statuses) stages 2 to 5 are unknown forever, so it would name the `ready` stage 1, and compact
+     * renders the focus stage behind `הבא:` / "Next:". The premise lines keep the test honest: the `find`
+     * for a wanting stage must genuinely miss AND stage 1 must be genuinely settled.
      */
     it('does not name a SETTLED stage on the books-list payload, where later stages are unknown forever', () => {
       const all = deriveStageSpine(signals({ chapters: null, chapterCount: 5, chaptersWithText: 5 }));
@@ -872,12 +809,8 @@ describe('deriveStageSpine (Wave 3 / w2)', () => {
 
     it('still prefers a stage that wants something over the loading fallback', () => {
       // Half-landed: the chapters and the briefs status are in, the review status is not. Stage 2 wants a
-      // build, and that beats both fallbacks while stage 3 is still loading.
-      //
-      // The fixture used to be `chapters(3), chaptersWithText: 0` and leaned on stages 2 and 3 reading
-      // `unknown` with no payload. final-r02 gave those two stages the same no-text refusal stages 1 and 5
-      // already had, so on that book nothing is `unknown` any more and the premise below could no longer
-      // hold. The case under test is unchanged: a stage that WANTS something outranks the loading fallback.
+      // build, and that beats both fallbacks while stage 3 is still loading. Chapters need text here:
+      // a book with chapters but no text refuses stages 2 and 3, so stage 3 would not read `unknown`.
       const all = deriveStageSpine(signals({
         chapters: chapters(3), chaptersWithText: 3, summary: summary({ hasSummary: false, ready: false }),
       }));

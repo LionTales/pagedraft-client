@@ -1,20 +1,14 @@
 /**
- * Wave 1d (c2): THREE-SURFACE PARITY - the acceptance criterion of this todo.
- *
- * One running job is shown in three places at once:
+ * THREE-SURFACE PARITY: one running job is shown in three places at once, and all three must show the
+ * same number from the same owner (JobRegistryService), never re-derived or re-clamped per surface:
  *   (i)   the run dialog          - app-analysis-run-dialog
  *   (ii)  the in-page indicator   - app-job-progress-inline (inside the analysis panel's async banner)
  *   (iii) the Activity Center     - app-activity-center's panel row
  *
- * Before this wave, (ii) was the editor's full-screen `.analysis-overlay`, whose percent was re-derived
- * from the orchestration service's own `'progress'` events and then re-clamped and forced monotonic
- * locally: a SECOND OWNER of a number JobRegistryService already owned. The three surfaces could drift
- * (different clamp, different terminal handling, different lifetime). This spec is the regression fence.
- *
- * Its whole point is the word ONE. It uses the REAL JobRegistryService (only the HTTP-shaped services
- * underneath it are stubbed) and drives it with a SINGLE progress emission from a single stubbed poll, so
- * a divergence cannot be papered over by feeding each surface its own value. If a future change gives any
- * surface its own progress channel again, the numbers will stop matching here.
+ * It uses the REAL JobRegistryService (only the HTTP-shaped services underneath it are stubbed) and
+ * drives it with a SINGLE progress emission from a single stubbed poll, so a divergence cannot be
+ * papered over by feeding each surface its own value. A surface with its own progress channel stops
+ * matching here.
  */
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -100,17 +94,10 @@ function readoutPercentsIn(root: HTMLElement): SurfaceTriple {
 }
 
 /**
- * c04. The completed/total chunk COUNTS each surface is currently showing, normalized to `completed/total`.
- *
- * The three treatments differ on purpose - the dialog spells out a localized sentence ("הגהה: 3 מתוך 10
- * הושלמו"), the two compact surfaces show a bare "3/10" - and the todo's rule is exactly that: a smaller
- * treatment is fine, a DIFFERENT NUMBER is not. So this pulls the two integers out of whatever each
- * surface renders and compares the PAIR, which is the fact that has to match. Comparing rendered strings
- * instead would either force one treatment on all three or assert nothing at all.
- *
- * c02: module-scope on purpose. The per-KIND fence at the bottom of this file asks the same question of
- * a summary / review / style-baseline job, and it has to ask it with the SAME extractor - two extractors
- * would let the two fences disagree about what "shows a count" even means.
+ * The completed/total chunk COUNTS each surface shows, normalized to `completed/total`. The dialog
+ * renders a localized sentence ("הגהה: 3 מתוך 10 הושלמו") and the compact surfaces a bare "3/10", so
+ * this compares the two integers, not the strings. Module-scope so the per-KIND fence below uses the
+ * SAME extractor.
  */
 function countsPairsIn(root: HTMLElement): SurfaceTriple {
   const pair = (sel: string) => {
@@ -199,9 +186,9 @@ describe('three-surface parity over ONE registry job (Wave 1d c2)', () => {
     expect(readoutPercents()).toEqual({ dialog: '60%', inline: '60%', activityCenter: '60%' });
   });
 
-  // c04. The percent is a DERIVED number; the counts are the raw pair it was derived from, and they are
-  // now on screen too. Both come off the same TrackedJob fields, so the fence has to cover both or the
-  // next change can put "3 of 10" on one surface and "4 of 10" on another while the percents still agree.
+  // The percent is a DERIVED number; the counts are the raw pair it comes from, and both are on screen.
+  // The fence must cover both, or one surface can show "3 of 10" and another "4 of 10" while the
+  // percents still agree.
   it('ONE registry emission puts the SAME chunk COUNTS on all three surfaces', () => {
     poll$.next(progress({ completedChunks: 3, totalChunks: 10, message: 'Running chunk 4/10' }));
     fixture.detectChanges();
@@ -212,8 +199,8 @@ describe('three-surface parity over ONE registry job (Wave 1d c2)', () => {
   });
 
   it('the counts advance together, including through 0 of 10 (the moment that read as stalled)', () => {
-    // The user's screenshot: 0% next to a run that had queued ten chunks, because the parallel workers
-    // had not finished one yet. The percent is honest and useless; the counts are what carry the shape.
+    // 0% next to a run that queued ten chunks, because the parallel workers have not finished one yet:
+    // the percent is honest and useless; the counts carry the shape.
     poll$.next(progress({ completedChunks: 0, totalChunks: 10 }));
     fixture.detectChanges();
     expect(countsPairs()).toEqual({ dialog: '0/10', inline: '0/10', activityCenter: '0/10' });
@@ -266,10 +253,10 @@ describe('three-surface parity over ONE registry job (Wave 1d c2)', () => {
     expect(root().querySelector('.ac-progress-fill--indet')).not.toBeNull();
   });
 
-  // c05. A job can end WITHOUT ever having reported a percent (its poll errors before any chunk count
-  // arrives, or it is canceled). All three surfaces used to render that as the pulsing indeterminate
-  // bar, i.e. as a live task, next to their own "Failed" pill. The fix is keyed on the state machine
-  // rather than on percent nullity, and it has to land on all three or this wave's convergence is gone.
+  // A job can end WITHOUT ever having reported a percent (its poll errors before any chunk count
+  // arrives, or it is canceled). It must not render as the pulsing indeterminate bar (a live task) next
+  // to a "Failed" pill. The rule is keyed on the state machine rather than on percent nullity, and
+  // holds on all three surfaces.
   it('a job that ENDS with no percent shows an inert bar on all three, not the pulsing one', () => {
     poll$.next(progress({ totalChunks: 0, estimatedCompletionPercent: -1 }));
     fixture.detectChanges();
@@ -315,8 +302,8 @@ describe('three-surface parity over ONE registry job (Wave 1d c2)', () => {
     fixture.detectChanges();
     expect(ariaPercents()).toEqual({ dialog: '20', inline: '20', activityCenter: '20' });
 
-    // The orchestration service's own poll of the sync-embedded jobId is exactly the second channel this
-    // wave removed. Even if it fires, the dialog must ignore it.
+    // The orchestration service's own poll of the sync-embedded jobId is a second progress channel.
+    // Even if it fires, the dialog must ignore it.
     host.events$.next({ kind: 'progress', percent: 95, message: 'stale poll text', rawStatus: 'running' });
     fixture.detectChanges();
 
@@ -345,31 +332,13 @@ describe('three-surface parity over ONE registry job (Wave 1d c2)', () => {
 });
 
 /**
- * c02 (run-dialog-starting-state-escape, 2026-08-03): the fence asked of a run that is on NONE of the
- * three surfaces, which is the case the other two blocks cannot see.
+ * A sub-threshold (single-chunk) analysis takes the SYNC route: no `job-started` event, so no
+ * `JobRegistryService.track()` call, no Activity Center row and no in-page indicator; the run dialog is
+ * its only surface, with a close and no minimize.
  *
- * A sub-threshold (single-chunk) analysis takes the SYNC route: one blocking `/analyze` request, a
- * result persisted with a NULL JobId (verified in the database), no `job-started` event, and therefore
- * no `JobRegistryService.track()` call anywhere. So it has NO Activity Center row and NO in-page
- * indicator, and the run dialog is its only surface for the whole run.
- *
- * That is a DECISION, not an accident (see `AnalysisRunDialogComponent.minimize`): the alternative was
- * to track sync runs behind a client-minted synthetic id so minimize, the bell and this very fence would
- * work uniformly, and it was rejected because such a run cannot be reattached after a refresh and does
- * not outlive the analysis panel that owns its HTTP subscription, while the Activity Center is
- * app-level chrome whose whole promise is that it does.
- *
- * This block exists so that decision cannot be reversed by accident. Its assertions are deliberately
- * about the ABSENCE of surfaces, which is exactly what the two blocks above cannot express.
- *
- * WHAT IT DOES AND DOES NOT CATCH, measured during final-r01 rather than assumed. This host drives
- * `JobRegistryService` ITSELF; it does not mount `AnalysisPanelComponent`, which owns the one
- * `track()` call site. So a production change that starts minting a synthetic id in the panel leaves
- * THESE two registry-fed assertions (`.ac-row`, `.jpi-track`) green - it was tried, and the whole suite
- * stayed green. The half of this block that IS a real production guard is the dialog: `.rd-close`
- * present and `.rd-minimize` absent fail immediately if `canMinimize` is widened to state (a). The
- * production-source guard for the track() call itself lives in `analysis-panel.component.spec.ts`
- * ("c02: a SYNC run (no job-started) is NEVER tracked"), and a reversal has to turn BOTH red.
+ * This host drives `JobRegistryService` itself and does not mount `AnalysisPanelComponent`, so it does
+ * not test that production never writes the registry for a sync run: `analysis-panel.component.spec.ts`
+ * does. Its production guard is the dialog: `.rd-minimize` absent fails if `canMinimize` widens to (a).
  */
 describe('a SYNC run is on none of the three surfaces (c02)', () => {
   let fixture: ComponentFixture<ThreeSurfaceHostComponent>;
@@ -403,9 +372,8 @@ describe('a SYNC run is on none of the three surfaces (c02)', () => {
     host = fixture.componentInstance;
 
     // A SYNC run: NO registry.track() call (the orchestration service makes that call only on a
-    // `job-started` dispatch answer - c01 moved it there off the panel), no jobId
-    // for the in-page indicator to point at, and one client-composed status event before the blocking
-    // request returns.
+    // `job-started` dispatch answer), no jobId for the in-page indicator to point at, and one
+    // client-composed status event before the blocking request returns.
     host.jobId = null;
     host.open = true;
     fixture.detectChanges();
@@ -465,20 +433,10 @@ describe('a SYNC run is on none of the three surfaces (c02)', () => {
 });
 
 /**
- * c02 (2026-08-03): the SAME fence, asked PER KIND.
- *
- * `totalChunks` is one wire field with a different UNIT per producer, measured at the call sites:
- * text chunks of the chapter for `proofread` (`UnifiedAnalysisService.SetTotalChunks(chunks.Count)`),
- * the book's CHAPTERS for `summary` (`BookSummaryService`) and `style-baseline`
- * (`StyleBaselineService`), and for `review` (`BookReviewService`) map-reduce WINDOWS plus one
- * synthesis pass plus a variable number of continuity passes - with a legacy branch that reports
- * DIMENSIONS into the same field. None of the three surfaces renders a unit label.
- *
- * The c04 readers gated on `totalChunks !== null` alone, so a review build rendered a bare `3/9` that
- * a reader can only take as chapters, and is wrong. The registry now owns the decision
- * (`showsChunkCounts` / `CHUNK_COUNT_KINDS`) and all three surfaces ask it. This block is the fence:
- * ONE registry emission, three surfaces, asserted per kind - so the two compact surfaces cannot
- * diverge from each other OR from the dialog when the answer differs by kind.
+ * `totalChunks` has a different unit per producer and no surface renders a unit label, so the
+ * registry's `showsChunkCounts` (`CHUNK_COUNT_KINDS`) decides which kinds show a bare count; `review`,
+ * whose denominator counts map-reduce windows plus passes, does not. ONE registry emission per kind, and
+ * all three surfaces must agree on it.
  */
 describe('the bare chunk COUNTS are scoped by job KIND (c02)', () => {
   let fixture: ComponentFixture<ThreeSurfaceHostComponent>;

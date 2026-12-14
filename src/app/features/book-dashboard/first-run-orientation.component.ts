@@ -24,7 +24,7 @@ export type OrientationStringKey =
   | 'closeAria';
 
 /**
- * Hebrew chrome. Cleared by the owner in the w8 native-speaker sweep (`docs/HEBREW_NATIVE_REVIEW.md`):
+ * Hebrew chrome. Cleared by the owner in the w8 native-speaker sweep (`src/docs/HEBREW_NATIVE_REVIEW.md`):
  * the panel title, `איך זה עובד`, the dismiss and read-guide labels and the spine-pointing sentence were
  * kept as written, and `pointRows` was replaced with the owner's own wording.
  *

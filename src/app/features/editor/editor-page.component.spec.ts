@@ -83,9 +83,8 @@ describe('EditorPageComponent (focused logic)', () => {
         { provide: ActivatedRoute, useValue: { params: of({}), queryParams: of({}), snapshot: { queryParams: {} } } },
         { provide: Router, useValue: { navigate: jasmine.createSpy(), getCurrentNavigation: () => null } },
         { provide: BookService, useValue: { getById: () => EMPTY } },
-        // P2-6: the editor reconciles the whole-book build affordance via these when the dashboard is
-        // unmounted. Default to "no active build"; individual tests re-stub as needed.
-        // w5 (MOVE-1): transitive dep of the relocated writing-style row hosted by the dashboard.
+        // StyleBaselineService, BookSummaryService and BookReviewService are deps of the rows hosted by the
+        // dashboard, not of the editor itself. The two status stubs default to "no active build".
         { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER, buildStyleBaseline: () => NEVER } },
         {
           provide: BookSummaryService,
@@ -132,16 +131,16 @@ describe('EditorPageComponent (focused logic)', () => {
         },
         { provide: DocumentVersionService, useValue: { create: versionCreateSpy, list: () => of([]), get: () => EMPTY } },
         { provide: AnalysisService, useValue: {} },
-        // rf-c02: the editor derives the "review running" affordance from the registry and calls reattach on
-        // book load. Default to "nothing running"; individual tests re-stub anyRunningForBook$ as needed.
+        // The editor derives the "review running" affordance from the registry and calls reattach on
+        // book load. Default to "nothing running".
         {
           provide: JobRegistryService,
           useValue: {
             anyRunningForBook$: () => of(false),
             reattach: jasmine.createSpy('reattach'),
-            // w2: the hosted dashboard reads this for the spine's stage-4 running marks.
+            // The hosted dashboard reads this for the spine's stage-4 running marks.
             activeJobs$: of([]),
-            // a1: the hosted ANALYSIS PANEL derives "is a run in flight for this chapter?" from `jobs$`,
+            // The hosted ANALYSIS PANEL derives "is a run in flight for this chapter?" from `jobs$`,
             // and the hosted dashboard watches this book's review build through `jobByKindForBook$`.
             jobs$: of([]),
             jobByKindForBook$: () => of(null),
@@ -184,8 +183,6 @@ describe('EditorPageComponent (focused logic)', () => {
     fixture.destroy();
   });
 
-  // ─── c6: the dashboard's openExport payload reaches the export route as ?kind= ────────────────
-
   it('(c6) goToExport carries a requested export kind as ?kind=, and the plain call stays plain', () => {
     const router = TestBed.inject(Router) as any;
     component.bookId = 'book-1';
@@ -195,8 +192,6 @@ describe('EditorPageComponent (focused logic)', () => {
     component.goToExport();
     expect(router.navigate).toHaveBeenCalledWith(['/books', 'book-1', 'export']);
   });
-
-  // ─── onApplyCorrection: relocation ─────────────────────────────────
 
   it('onApplyCorrection calls relocateOne and uses relocated offsets for the replacement', () => {
     anchorSpy.relocateOne.and.returnValue({
@@ -236,8 +231,6 @@ describe('EditorPageComponent (focused logic)', () => {
     );
   });
 
-  // ─── onApplyCorrection: stale skip ─────────────────────────────────
-
   it('onApplyCorrection skips correction when relocation returns stale', fakeAsync(() => {
     anchorSpy.relocateOne.and.returnValue({
       original: 'deleted',
@@ -262,10 +255,6 @@ describe('EditorPageComponent (focused logic)', () => {
     expect(mockDocEditor.documentEditor.open).not.toHaveBeenCalled();
     expect(sfdtSpy.replacePlainTextInSfdt).not.toHaveBeenCalled();
   }));
-
-  // ─── saveCurrentDocument: highlight strip ──────────────────────────
-
-  // ─── onApplyCorrection: scroll-target bookmark ─────────────────────
 
   it('onApplyCorrection injects _scroll_target bookmark into the corrected SFDT', () => {
     anchorSpy.relocateOne.and.returnValue({
@@ -293,8 +282,6 @@ describe('EditorPageComponent (focused logic)', () => {
     );
   });
 
-  // ─── saveCurrentDocument: highlight strip ──────────────────────────
-
   it('saveCurrentDocument strips highlights before saving even when suggestions are active', () => {
     const HIGHLIGHTED =
       '{"sections":[{"blocks":[{"inlines":[{"text":"Hello","characterFormat":{"highlightColor":"Yellow"}}]}]}]}';
@@ -314,8 +301,6 @@ describe('EditorPageComponent (focused logic)', () => {
       jasmine.objectContaining({ contentSfdt: CLEAN }),
     );
   });
-
-  // ─── saveCurrentDocument: document-owner routing guard ──────────────
 
   it('does not write the loaded scene document into the chapter during a delete/clear transition', () => {
     // The editor still holds scene-1's document (owner = scene-1) but the selection
@@ -355,8 +340,6 @@ describe('EditorPageComponent (focused logic)', () => {
     );
     expect(chapterUpdateSpy).not.toHaveBeenCalled();
   });
-
-  // ─── Scene deletion handlers ────────────────────────────────────────
 
   describe('onDeleteScene', () => {
     let sceneDeleteSpy: jasmine.Spy;
@@ -642,8 +625,6 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ─── wb3-f01: onOpenChapterFromDashboard ───────────────────────────
-
   describe('onOpenChapterFromDashboard (wb3-f01)', () => {
     const CHAPTER_A: import('../../core/models/book').ChapterSummaryDto = {
       id: 'chap-a', title: 'Chapter A', partName: null, order: 0, wordCount: 100, updatedAt: ''
@@ -695,25 +676,23 @@ describe('EditorPageComponent (focused logic)', () => {
     });
 
     it('REVERT-VERIFY: restoring the order fallback opens the wrong chapter (confirms the fix is needed)', () => {
-      // TEMP-REVERT: simulate the removed order fallback inline so this test can verify
-      // that it would navigate to CHAPTER_B (order 1) when the anchor points to a deleted
-      // chapter whose id is gone but whose order coincidentally matches CHAPTER_B.
+      // Simulates an order fallback inline: when the anchor points to a deleted chapter whose id is gone
+      // but whose order coincides with CHAPTER_B, falling back to order would open the wrong chapter.
       const CHAPTER_C_DELETED_ID = 'chap-deleted';
       // The anchor was built when chap-deleted existed at order 1; after deletion CHAPTER_B
-      // sits at order 1. The fallback would wrongly open CHAPTER_B.
+      // sits at order 1.
       const anchor = { chapterId: CHAPTER_C_DELETED_ID, order: 1, title: 'Deleted Chapter' };
 
-      // TEMP-REVERT inline simulation: chapterId miss → order match → wrong chapter
+      // chapterId miss → order match → wrong chapter
       const wrongCh =
         component.book!.chapters.find(c => c.id === anchor.chapterId) ??
         component.book!.chapters.find(c => c.order === anchor.order) ??
         null;
 
-      // The fallback resolves to CHAPTER_B (order 1) — this is the wrong chapter
+      // The fallback resolves to CHAPTER_B (order 1) — this is the wrong chapter. Resolution is
+      // strictly by chapterId, with an alert on a miss.
       expect(wrongCh).toBe(CHAPTER_B);
       expect(wrongCh).not.toBeNull();
-      // REVERT-VERIFY confirmed: the order fallback would open CHAPTER_B instead of showing an error.
-      // The fix (strict chapterId-only resolution + alert) is correct.
     });
 
     it('is a safe no-op (shows alert) when chapterId does not match any chapter and order is also absent', () => {
@@ -743,8 +722,6 @@ describe('EditorPageComponent (focused logic)', () => {
 
       expect(component.selectedChapterId).toBe('chap-b');
     });
-
-    // ── d1: the two edges added on top of the resolution ─────────────────────
 
     it('d1/c02: the LEDGER chip (findingId present) lands in EDIT mode, because that click armed two Edit-mode surfaces', () => {
       component.reviewMode = 'review';
@@ -820,10 +797,9 @@ describe('EditorPageComponent (focused logic)', () => {
       (component as any).settlePendingExcerptNavigation('chap-b', true);
 
       expect(selectRangeSpy).not.toHaveBeenCalled();
-      // c04: chapter B's load LEAVES a phrase stamped for chapter A alone - it is A's own load that
-      // releases it (the spec below). The old rule released whatever was held on any load, which meant a
-      // stale load for the OUTGOING chapter landing late disarmed a hint the reader had only just armed
-      // for the chapter they were opening. Scoping the release to the stamp is what removes that race.
+      // Chapter B's load LEAVES a phrase stamped for chapter A alone - it is A's own load that releases
+      // it. Releasing whatever was held on any load would let a stale load for the OUTGOING chapter,
+      // landing late, disarm a hint the reader had only just armed for the chapter they were opening.
       expect((component as any).pendingExcerptNavigation).toEqual({ chapterId: 'chap-a', phrase: 'some words' });
 
       // ...and A's own load, which by then takes its guarded return, is what ends it.
@@ -843,10 +819,9 @@ describe('EditorPageComponent (focused logic)', () => {
     });
 
     it('d1: a phrase that matches nothing in the document is a silent no-op (today\'s fallback)', fakeAsync(() => {
-      // f10: `docEditor = undefined` (the old setup here) hits `if (!editor) return` at
-      // editor-page.component.ts:2350 - the NO-EDITOR early return - and never reaches the search
-      // fallback at all, so the name's claim ("matches nothing") could not fail for the reason it
-      // states. Drive the real miss: a present editor whose searchModule.find returns null (no
+      // `docEditor = undefined` would hit the NO-EDITOR early return in selectRangeInEditor and never
+      // reach the search fallback, so the name's claim ("matches nothing") could not fail for the reason
+      // it states. Drive the real miss: a present editor whose searchModule.find returns null (no
       // bookmark id, no start/endOffset, so the earlier fallbacks fall through on their own).
       const findSpy = jasmine.createSpy('find').and.returnValue(null);
       const navigateSpy = jasmine.createSpy('navigate');
@@ -874,13 +849,12 @@ describe('EditorPageComponent (focused logic)', () => {
     }));
   });
 
-  // ─── c04: the excerpt one-shot ends on EVERY exit path, not only a successful open() ───
-  //
-  // P2 finding 13. `consumePendingExcerptNavigation` ran only after a successful `open()`, so the
-  // guarded return inside `loadChapterContent`, that load's (previously absent) error arm and the whole
-  // scene path all left the phrase armed - and a phrase is stamped with a chapter id, so it waits for
-  // that chapter and fires at whoever opens it next, jumping the view, selecting a passage nobody asked
-  // for and taking the caret. Each spec below drives one of those exit paths.
+  // The excerpt one-shot ends on EVERY exit path, not only a successful open(): the guarded return
+  // inside `loadChapterContent` and its error arm must release the phrase, as must the scene path once
+  // past its guard (a STALE scene load deliberately does not).
+  // A phrase is stamped with a chapter id, so a phrase left armed waits for that chapter and fires at
+  // whoever opens it next, jumping the view, selecting a passage nobody asked for and taking the caret.
+  // Each spec below drives one of those exit paths.
 
   describe('c04: pendingExcerptNavigation lifecycle', () => {
     let selectRangeSpy: jasmine.Spy;
@@ -895,7 +869,7 @@ describe('EditorPageComponent (focused logic)', () => {
       (component as any).pendingExcerptNavigation = { chapterId: 'chap-b', phrase: 'She turned' };
 
       // The reader moved on before the response landed, so loadChapterContent's inner guard takes the
-      // early return and open() never runs. Under the old code the phrase survived this untouched.
+      // early return and open() never runs. The phrase must still be released.
       component.selectedChapterId = 'chap-a';
       (component as any).loadChapterContent('chap-b');
       tick();
@@ -960,12 +934,10 @@ describe('EditorPageComponent (focused logic)', () => {
     }));
 
     it('c16: the REAL call site fires the phrase - loadChapterContent hands it over after open() succeeds', fakeAsync(() => {
-      // P3 finding 64. Every other spec for the settle helper calls it DIRECTLY, and the c04 specs
-      // above drive loadChapterContent only through its exits that must NOT fire (guarded, GET error,
-      // scene). So nothing pinned the one call site that DOES fire: the
-      // `settlePendingExcerptNavigation(chapterId, true)` line under `open()` inside loadChapterContent.
-      // Deleting that line left the whole d1 + c04 suite green with the search edge dead. This spec
-      // drives the real path end to end; comment that line out and it is the only thing that goes red.
+      // Every other spec for the settle helper calls it DIRECTLY, and the specs above drive
+      // loadChapterContent only through its exits that must NOT fire (guarded, GET error, scene). This
+      // one pins the call site that DOES fire: the `settlePendingExcerptNavigation(chapterId, true)`
+      // line under `open()` inside loadChapterContent, which no other spec covers.
       const chapterSvc = TestBed.inject(ChapterService) as any;
       chapterSvc.getById = jasmine.createSpy('getById').and.returnValue(of({ contentSfdt: SAMPLE_SFDT }));
       sfdtSpy.ensureSfdtRtl.and.callFake((s: string) => s);
@@ -993,14 +965,12 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ─── c05: selectRangeInEditor re-checks the document under its own deferral ───
-  //
-  // P2 finding 15. `selectRangeInEditor` captures the editor once and defers the whole navigation by a
-  // requestAnimationFrame plus setTimeout(150), with no re-check of the document in between - and since
-  // d1 this fires automatically at the end of every finding click, with the chapter tree one click away.
-  // A switch inside that window made the search run against the newly opened document and then navigate
-  // + focusIn on an arbitrary match in the chapter the reader had just moved to. Every spec below holds
-  // that window open and moves the document inside it; a synchronous test cannot express any of them.
+  // `selectRangeInEditor` captures the editor once and defers the whole navigation by a
+  // requestAnimationFrame plus setTimeout(150); it fires at the end of a finding click that opens its
+  // chapter on a phrase, with the chapter tree one click away. It must re-check the document at the end of that window, or a
+  // switch inside it would run the search against the newly opened document and navigate + focusIn on an
+  // arbitrary match in the chapter the reader had just moved to. Every spec below holds that window open
+  // and moves the document inside it; a synchronous test cannot express any of them.
 
   describe('c05: the deferred selection re-checks the document it was aimed at', () => {
     let findSpy: jasmine.Spy;
@@ -1027,7 +997,7 @@ describe('EditorPageComponent (focused logic)', () => {
       component.selectedSceneId = null;
       component.documentOwnerChapterId = 'chap-1';
       component.documentOwnerSceneId = null;
-      // Same reason as f10's spec above: the real requestAnimationFrame fires outside fakeAsync's clock,
+      // Same reason as the no-match spec above: the real requestAnimationFrame fires outside fakeAsync's clock,
       // so run its callback inline and let tick() own the 150ms - that timeout IS the window under test.
       spyOn(window, 'requestAnimationFrame').and.callFake((cb: FrameRequestCallback) => {
         cb(0);
@@ -1109,8 +1079,6 @@ describe('EditorPageComponent (focused logic)', () => {
     }));
   });
 
-  // ─── d1: the excerpt is trimmed before it reaches the literal search ────────
-
   describe('excerptSearchPhrase (d1)', () => {
     it('keeps at most the first 12 words, so one loose clause cannot fail the whole match', () => {
       const excerpt =
@@ -1127,9 +1095,8 @@ describe('EditorPageComponent (focused logic)', () => {
     });
 
     it('strips the review\'s own framing (quote marks, ellipsis) from BOTH edges', () => {
-      // Was 'She turned"' - only the leading regexes were anchored, so the closing quote (also
-      // framing, per the function's own doc comment) survived and would break the literal
-      // searchModule.find match this function exists to protect. Both edges strip now.
+      // Both edges strip: a closing quote is as much framing as a leading one, and left in place it
+      // would break the literal searchModule.find match this function exists to protect.
       expect(excerptSearchPhrase('"She turned"')).toBe('She turned');
       expect(excerptSearchPhrase('...she turned')).toBe('she turned');
       expect(excerptSearchPhrase('She turned...')).toBe('She turned');
@@ -1154,8 +1121,6 @@ describe('EditorPageComponent (focused logic)', () => {
       expect(excerptSearchPhrase('היא הסתובבה, והכול השתנה')).toBe('היא הסתובבה, והכול השתנה');
     });
   });
-
-  // ─── ds-c05: focus / distraction-light mode ─────────────────────────
 
   describe('toggleFocusMode (ds-c05)', () => {
     it('entering focus mode collapses the ReviewPanel and exiting restores its prior open-state', () => {
@@ -1239,14 +1204,11 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ─── ReviewPanel resize (width persistence + clamp) ─────────────────────────
-
   describe('ReviewPanel resize', () => {
     const KEY = 'pd.reviewPanelWidth';
 
-    // `window.innerWidth` is redefined rather than spied on because the karma host window is whatever
-    // size the runner gives it, which is not a number a spec may assume. Hoisted to THIS describe (it
-    // used to live only in the nested `width ceiling (c1)` block) so the restore-path specs above can
+    // `window.innerWidth` is overridden because the karma host window is whatever size the runner gives
+    // it, which is not a number a spec may assume. Declared at this level so the restore-path specs can
     // pin a literal ceiling too.
     let originalInnerWidth: PropertyDescriptor | undefined;
 
@@ -1260,12 +1222,9 @@ describe('EditorPageComponent (focused logic)', () => {
 
     afterEach(() => {
       localStorage.removeItem(KEY);
-      // P3-72: `delete window.innerWidth` used to be the fallback here, but that deletes the
-      // BROWSER'S OWN property, not just this spec's override - if `getOwnPropertyDescriptor` ever
-      // came back undefined (it should not, in a real browser host), every later spec in the same
-      // karma run would then read `window.innerWidth` as `undefined`. Restoring the saved descriptor
-      // is only safe when one was actually captured; when none was, leave the property as this spec
-      // left it rather than deleting it out from under the rest of the run.
+      // Never `delete window.innerWidth`: that deletes the BROWSER'S OWN property, not just this spec's
+      // override, and every later spec in the karma run would read it as `undefined`. Restore the saved
+      // descriptor only when one was captured; otherwise leave the property as this spec left it.
       if (originalInnerWidth) {
         Object.defineProperty(window, 'innerWidth', originalInnerWidth);
       }
@@ -1290,11 +1249,8 @@ describe('EditorPageComponent (focused logic)', () => {
     });
 
     it('clamps an out-of-range persisted width to the viewport ceiling on restore', () => {
-      // P2-20: this used to assert `cmp.reviewPanelWidth === cmp.reviewPanelMaxWidth`, which compares
-      // the clamp's OUTPUT to the same getter the clamp READS. That is f(x) == f(x): true for any
-      // ceiling whatsoever, including 0 or an NaN-derived one, so no implementation could fail it.
-      // The expectation is now an EXTERNAL literal, derived here by hand rather than read back off
-      // the component:
+      // The expectation is an EXTERNAL literal, derived by hand rather than read back off the component:
+      // comparing the clamp's output to the getter it reads would be true for any ceiling whatsoever.
       //   ceiling = max(640, round(innerWidth / 2)) = max(640, round(2560 / 2)) = max(640, 1280) = 1280
       // 9999 is above that ceiling, so the restore must land on exactly 1280.
       setViewportWidth(2560);
@@ -1360,12 +1316,10 @@ describe('EditorPageComponent (focused logic)', () => {
       expect(component.reviewPanelWidth).toBe(400);
     });
 
-    // ─── c1: the ceiling follows the viewport ────────────────────────────────
-    //
-    // 640 stopped being the ceiling and became its FLOOR: the panel may now reach half the viewport,
-    // so a large screen can show a suggestion card at a readable width. These specs pin both ends of
+    // The ceiling follows the viewport: 640 is the FLOOR and the panel may reach half the viewport, so a
+    // large screen can show a suggestion card at a readable width. These specs pin both ends of
     // `max(640, round(50vw))` and the re-clamp that keeps a wide panel from surviving into a small
-    // window. The `window.innerWidth` override and its P3-72 restore live one level up, in the
+    // window. The `window.innerWidth` override and its restore live one level up, in the
     // `ReviewPanel resize` describe, so the restore-path specs share them.
     describe('width ceiling (c1)', () => {
       it('keeps the 640 floor on a laptop-sized viewport (50vw is smaller)', () => {
@@ -1401,8 +1355,8 @@ describe('EditorPageComponent (focused logic)', () => {
         expect(component.reviewPanelWidth).toBe(1280);
       });
 
-      // P3-70: the re-clamp is rAF-coalesced now, so the assertion comes after an animation frame
-      // rather than straight after the event. `tick(20)` flushes it (zone.js schedules a patched
+      // The re-clamp is rAF-coalesced, so the assertion comes after an animation frame rather than
+      // straight after the event. `tick(20)` flushes it (zone.js schedules a patched
       // requestAnimationFrame as a ~16ms macrotask under fakeAsync).
       it('re-clamps the panel when the window shrinks below the current width', fakeAsync(() => {
         setViewportWidth(2560);
@@ -1439,15 +1393,12 @@ describe('EditorPageComponent (focused logic)', () => {
         expect(component.reviewPanelWidth).toBe(500);
       }));
 
-      // ── the restore path (P2-20) ────────────────────────────────────────────
-      //
-      // ngOnInit -> restoreReviewPanelWidth -> clampReviewPanelWidth is the ONE path a width persisted
-      // from a WIDER previous session takes, and none of the specs above reaches it: every one of them
-      // drives an ALREADY-CONSTRUCTED component through a drag, a key or a resize event, so the width
-      // they clamp was never read out of localStorage. A fresh component over a seeded key is the only
-      // way in. Every expectation below is a literal transcribed from the arithmetic written beside it,
-      // never `cmp.reviewPanelMaxWidth` - reading the ceiling back off the component is the f(x) == f(x)
-      // shape this block exists to replace.
+      // The restore path. ngOnInit -> restoreReviewPanelWidth -> clampReviewPanelWidth is the ONE path a
+      // width persisted from a WIDER previous session takes, and the specs above drive an
+      // ALREADY-CONSTRUCTED component, so they never read the width out of localStorage. A fresh
+      // component over a seeded key is the only way in. Every expectation below is a literal transcribed
+      // from the arithmetic written beside it, never `cmp.reviewPanelMaxWidth`: reading the ceiling back
+      // off the component is the f(x) == f(x) shape that no implementation could fail.
       describe('restoring a width persisted by a previous session', () => {
         it('clamps a width persisted on a big screen down to 640 on a 1280px laptop', () => {
           // ceiling = max(640, round(1280 / 2)) = max(640, 640) = 640; 1800 is above it, so 640.
@@ -1510,25 +1461,21 @@ describe('EditorPageComponent (focused logic)', () => {
       });
     });
 
-    // ─── c12 + P3-70: telling Syncfusion, and not tanking the frame rate ──────
+    // Telling Syncfusion the frame moved, without tanking the frame rate. Widening the panel shrinks the
+    // editor column through a CSS grid-track change, which fires NO window resize event, so Syncfusion
+    // keeps the layout it measured before the drag and paints the document clipped.
+    // `documentEditor.resize()` is what reflows it.
     //
-    // Widening the panel shrinks the editor column through a CSS grid-track change, which fires NO
-    // window resize event, so Syncfusion keeps the layout it measured before the drag and paints the
-    // document clipped. `documentEditor.resize()` is what reflows it (confirmed in a real browser at
-    // 2560px: a 380 -> 1280 drag took the container 1870 -> 970 while visibleBounds stayed at 1868, and
-    // one resize() brought it to 968).
+    // WHAT THESE PIN, one spec each: the resize happens ONCE and at the END (a resize() per pointermove
+    // relays out the whole document and stalls the editor), it is DEFERRED rather than synchronous (the
+    // width it has to measure is a template binding the handler has not painted yet), the keyboard paths
+    // get the same treatment as the drag, and a window-resize burst collapses to one re-clamp.
     //
-    // WHAT THESE PIN, and why each is a separate spec: that the resize happens ONCE and at the END
-    // (a resize() per pointermove relays out the whole document and stalls the editor), that it is
-    // DEFERRED rather than synchronous (the width it has to measure is a template binding the handler
-    // has not painted yet), that the keyboard paths get the same treatment as the drag, and that a
-    // window-resize burst collapses to one re-clamp.
-    //
-    // WHY `fixture.ngZone.run(...)` WRAPS EVERY CALL: the deferral hangs off `NgZone.onStable`, which
-    // is the only hook that runs AFTER change detection has applied the new grid track. A handler
-    // invoked outside the zone never makes the zone unstable, so nothing would ever stabilize and the
-    // deferred work would not run - in the app these handlers are always DOM events, which are always
-    // in the zone.
+    // WHY `fixture.ngZone.run(...)` WRAPS THE HANDLER CALLS: the deferral hangs off `NgZone.onStable`,
+    // which is the only hook that runs AFTER change detection has applied the new grid track. A handler
+    // invoked outside the zone never makes the zone unstable, so the deferred work would not run - in
+    // the app these handlers are DOM events, which are in the zone. The window-resize specs dispatch
+    // without the wrapper: that listener runs outside the zone and re-enters it itself.
     describe('c12: notifying Syncfusion that the writing frame moved', () => {
       let resizeSpy: jasmine.Spy;
 
@@ -1568,10 +1515,9 @@ describe('EditorPageComponent (focused logic)', () => {
 
       it('does not resize SYNCHRONOUSLY inside the handler, because the new width is not painted yet', () => {
         // The width is a template binding: at the instant the handler returns, Angular has not applied
-        // the new grid track, so a synchronous resize() would re-measure the OLD width. Measured in the
-        // browser: with a plain setTimeout(0) (which this app's `eventCoalescing: true` tick runs
-        // BEFORE), a Home jump from 300 to 1280 resized against the 300px frame and left the document
-        // 980px too wide for its column.
+        // the new grid track, so a synchronous resize() would re-measure the OLD width. A plain
+        // setTimeout(0) is no better: this app's `eventCoalescing: true` tick runs AFTER it, so it too
+        // measures the old frame.
         let resizedBeforeTheHandlerReturned = false;
         inZone(() => {
           component.onReviewResizeKeydown({ key: 'Home', preventDefault: () => {} } as KeyboardEvent);
@@ -1621,11 +1567,8 @@ describe('EditorPageComponent (focused logic)', () => {
         expect(resizeSpy).not.toHaveBeenCalled();
       });
 
-      // ── P3-70: the window listener ─────────────────────────────────────────
-      //
-      // This component had no host listener at all before the ceiling became viewport-derived, so the
-      // one c1 added made every resize event tick change detection through `ngDoCheck` and
-      // `ngAfterViewChecked`. A window drag fires dozens per second.
+      // The window listener is registered outside the zone and rAF-coalesced, because a window drag fires
+      // dozens of resize events per second; this spec pins the coalescing.
       it('coalesces a burst of window resize events into a single re-clamp', fakeAsync(() => {
         setViewportWidth(2560);
         component.reviewPanelWidth = 1280;
@@ -1691,8 +1634,6 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ─── NIT-2: onReviewModeChange typed handler ────────────────────────────────
-
   describe('onReviewModeChange (NIT-2)', () => {
     it('sets reviewMode to "edit" when a valid "edit" value is received', () => {
       component.reviewMode = 'review';
@@ -1713,8 +1654,6 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ─── rf-f13: onChecklistSwitchToReview selects Findings tab ────────────────
-
   describe('onChecklistSwitchToReview (rf-f13)', () => {
     it('switches reviewMode to "review"', () => {
       component.reviewMode = 'edit';
@@ -1733,8 +1672,6 @@ describe('EditorPageComponent (focused logic)', () => {
       (component as any).dashboardComp = undefined;
       expect(() => component.onChecklistSwitchToReview()).not.toThrow();
     });
-
-    // ── d1: the finding id survives the mode switch that mounts the ledger ────
 
     it('d1: holds the finding id until the dashboard exists, then opens it there', (done) => {
       component.reviewMode = 'edit';
@@ -1780,12 +1717,9 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ─── w5 / D13 retarget: the per-chapter deviations pointer resolves here ────
-
   /**
    * The Linguistic result's "these deviations were measured against a writing style that is missing or out
-   * of date" hint used to open a whole-book consent prompt from a per-chapter surface. Since the build
-   * moved to the dashboard (MOVE-1), the hint points at the new home instead, and the editor is the one
+   * of date" hint points at the writing-style row hosted by the dashboard, and the editor is the one
    * component that owns both halves of that journey: the assistant's mode switch and the dashboard.
    */
   describe('onOpenStyleBaselineHome (w5)', () => {
@@ -1808,8 +1742,6 @@ describe('EditorPageComponent (focused logic)', () => {
       expect(component.focusBaselineToken).toBe(first + 1);
     });
   });
-
-  // ─── NIT-7: reviewModeOptions memoization ───────────────────────────────────
 
   describe('reviewModeOptions memoization (NIT-7)', () => {
     it('starts with English labels when book language is en', () => {
@@ -1856,12 +1788,10 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
-  // ── Wave 1d: the run-progress dialog replaces the pf-f01 blocking overlay ────────────
-  //
-  // The old full-screen `.analysis-overlay` blocked the editor for sync runs and was dismissed early on
-  // `asyncJobStarted`. It is gone, together with the editor-local percent it carried (the second owner of
-  // a running job's progress). What the editor owns now is only: open the dialog on a FRESH stream per
-  // run, transport raw run events into it, and play the minimize flight.
+  // The editor opens the run-progress dialog on a FRESH stream per run, transports raw run events into
+  // it, plays the minimize flight, and reconciles the card in ngDoCheck (drops it on a book switch, and
+  // on any context change once it is terminal). It holds no percent of its own (the registry is the one
+  // owner of a running job's progress).
   describe('Wave 1d run-progress dialog wiring', () => {
     it('onAnalysisStarted opens the dialog on a brand-new event stream', () => {
       expect(component.runDialogOpen).toBe(false);
@@ -1908,43 +1838,38 @@ describe('EditorPageComponent (focused logic)', () => {
       component.onAnalysisStarted();
       component.onAnalysisRunEvent({ kind: 'error', message: 'boom' });
 
-      // The old overlay hid itself here (analysisCompleted / asyncJobStarted). The dialog now renders its
-      // own terminal state until the user closes it, so the editor must NOT flip `open`.
+      // The dialog renders its own terminal state until the user closes it, so the editor must NOT flip
+      // `open`.
       expect(component.runDialogOpen).toBe(true);
     });
   });
 });
 
-// ─── c04 / P2-5: ReviewPanel IA — real-template DOM rendering ────────────────────────
-//
-// The specs above test component fields/methods with the template overridden to `<div></div>`,
-// so none of them prove the redesigned IA actually wires the rendered DOM. This block renders
-// the REAL template (`editor-page.component.html`) but swaps the heavy child components
-// (app-book-dashboard, app-analysis-panel, app-issue-panel, app-segmented-control) for inert
-// stub components with the SAME selectors. That keeps the structural `@if` directives — the
-// thing under test — fully live while keeping the Syncfusion / dashboard dependency graph out
-// of the TestBed. We query the rendered DOM (querySelector), not just component fields, so a
-// regression that breaks the `@if (reviewMode === ...)` / `@if (editHelpView === ...)` gating
-// would fail here.
+// ReviewPanel IA — real-template DOM rendering. The specs above test component fields/methods with the
+// template overridden to `<div></div>`, so none of them prove the IA wires the rendered DOM. This block
+// renders the REAL template (`editor-page.component.html`) but swaps the heavy child components
+// (app-book-dashboard, app-analysis-panel, app-issue-panel, app-segmented-control) for inert stubs with
+// the SAME selectors. That keeps the structural `@if` directives — the thing under test — live while
+// keeping the Syncfusion / dashboard dependency graph out of the TestBed. We query the rendered DOM, not
+// just component fields, so a break in the `@if (reviewMode === ...)` / `@if (editHelpView === ...)`
+// gating fails here.
 
 @Component({ selector: 'app-book-dashboard', standalone: true, template: '' })
 class StubBookDashboardComponent {
-  // rf-c02: the dashboard no longer drives the editor "review running" affordance (its buildRunningChange
-  // @Output was deleted). The affordance is now derived from the job registry; the dashboard only bubbles
-  // openChapter. Kept as an inert stub so the real template's <app-book-dashboard> resolves.
+  // The "review running" affordance is derived from the job registry; the dashboard only bubbles
+  // openChapter. An inert stub so the real template's <app-book-dashboard> resolves.
   @Output() openChapter = new EventEmitter<unknown>();
   /**
-   * D12: the FULL spine on this route is hosted inside the dashboard, so this input is the one wire that
-   * carries the exporter's count from the book payload into it (`editor-page.component.html:249`). It is
-   * DECLARED here, rather than being swallowed by NO_ERRORS_SCHEMA, so a spec can read what the template
-   * actually bound - the wire shipped with no spec at all on either host.
+   * The FULL spine on this route is hosted inside the dashboard, so this input is the one wire that
+   * carries the exporter's count from the book payload into it. It is DECLARED here, rather than being
+   * swallowed by NO_ERRORS_SCHEMA, so a spec can read what the template actually bound.
    */
   @Input() exportableChapterCount: number | null = null;
   /** Declared for the same reason: the pair is bound off ONE book object and the pair is what stage 5 reads. */
   @Input() chapters: unknown = null;
 }
 
-/** rf-f03: inert stub for ImportHandoffCardComponent — same selector, emits both outputs. */
+/** Inert stub for ImportHandoffCardComponent — same selector, declares both outputs. */
 @Component({ selector: 'app-import-handoff-card', standalone: true, template: '' })
 class StubImportHandoffCardComponent {
   @Output() startReview = new EventEmitter<void>();
@@ -1952,17 +1877,16 @@ class StubImportHandoffCardComponent {
 }
 
 /**
- * rf-c02, migrated by Wave 3 / w3: controllable JobRegistryService stub.
+ * Controllable JobRegistryService stub.
  *
- * The editor no longer reads a per-book boolean (`anyRunningForBook$` is gone from this page along with
- * the two chrome dots it fed). It reads `activeJobs$` and derives the stage spine's per-kind running state
- * from it, filtered by the CURRENT bookId - so this stub now drives the SAME surface the product drives:
- * a real tracked job, for a named book, of a named kind. `setRunning(bookId, running)` keeps the old
- * shorthand for "a whole-book review build is in flight for this book", which is what every rf-c02 test
- * means. `reattach` stays a spy so the "reattach once per book load, no second poller" contract holds.
+ * The editor reads `activeJobs$` and derives the stage spine's per-kind running state from it, filtered
+ * by the CURRENT bookId - so this stub drives the SAME surface the product drives: a real tracked job,
+ * for a named book, of a named kind. `setRunning(bookId, running)` is the shorthand for "a whole-book
+ * review build is in flight for this book". `reattach` is a spy so the "reattach once per book load, no
+ * second poller" contract holds.
  */
 class RegistryStub {
-  /** c02: per-job snapshot streams, held open for the whole test (see jobById$). */
+  /** Per-job snapshot streams, held open for the whole test (see jobById$). */
   private readonly jobs = new Map<string, BehaviorSubject<TrackedJob | null>>();
   reattach = jasmine.createSpy('reattach');
   /**
@@ -1970,31 +1894,27 @@ class RegistryStub {
    * the three streams below are derived from. Held open for the life of the test so a running build can
    * start and finish inside one spec.
    *
-   * finding 57: this used to be an `active` list that "only ever holds non-terminal jobs", with `jobs$`
-   * and `jobByKindForBook$` both aliased straight onto it - so `setRunning(book, false)` published a
-   * REMOVAL (and, through `jobByKindForBook$`, a `null`) and this stub could not emit a terminal job at
-   * all. Both a1 consumers hosted on this page key on exactly that event: the analysis panel refetches
-   * history when a job it saw running goes terminal, and the dashboard's `watchReviewBuild` bumps the
-   * findings token on the same transition. Neither could be reached from here, and a harness that cannot
-   * deliver the event under test reads exactly like one that does. The real registry RETAINS a terminal
-   * job on `jobs$` (capped) and filters it out of `activeJobs$`; so does this now.
+   * Terminal jobs must be representable: the analysis panel refetches history when a job it saw running
+   * goes terminal, and the dashboard's `watchReviewBuild` bumps the findings token on the same
+   * transition, so a stub that could only REMOVE a job could not deliver the event under test. The real
+   * registry RETAINS a terminal job on `jobs$` (capped) and filters it out of `activeJobs$`; so does this.
    */
   private readonly all = new BehaviorSubject<TrackedJob[]>([]);
-  /** Wave 3: non-terminal jobs only. The editor's spine signals read this one. */
+  /** Non-terminal jobs only. The editor's spine signals read this one. */
   readonly activeJobs$: Observable<TrackedJob[]> =
     this.all.pipe(map(jobs => jobs.filter(j => !isTerminal(j.status))));
   /**
-   * a1: the hosted ANALYSIS PANEL derives "is a run in flight for the chapter I am showing?" from the
+   * The hosted ANALYSIS PANEL derives "is a run in flight for the chapter I am showing?" from the
    * full job list - and notices a run FINISHING by seeing a job it saw running turn terminal on this
    * same stream. So this one carries terminals; see {@link finish}.
    */
   readonly jobs$: Observable<TrackedJob[]> = this.all.asObservable();
 
   /**
-   * a1: the hosted DASHBOARD watches this book's review build here, so a build that finishes while the
+   * The hosted DASHBOARD watches this book's review build here, so a build that finishes while the
    * status row is unmounted still refreshes the findings ledger. Derived from the same list the rest of
    * this stub publishes, so `setRunning` and `finish` both drive it - and it prefers the ACTIVE job of a
-   * kind, falling back to the last one, exactly as the real `jobByKindForBook$` does.
+   * kind, falling back to the last one, as the real `jobByKindForBook$` does.
    */
   jobByKindForBook$(bookId: string, kind: 'summary' | 'review' | 'proofread' | 'style-baseline'): Observable<TrackedJob | null> {
     return this.all.pipe(map(jobs => {
@@ -2011,12 +1931,12 @@ class RegistryStub {
   }
 
   /**
-   * finding 57: drive a tracked job to its TERMINAL, which is the event both a1 consumers key on.
+   * Drive a tracked job to its TERMINAL, which is the event both `jobs$` consumers key on.
    *
    * Deliberately NOT `setRunning(book, false)`. That removes the row, and a removal is not a terminal:
    * the panel's watcher looks for a job it saw running whose STATUS became terminal, and the dashboard's
-   * `watchReviewBuild` ignores a `null` outright. A build that ends really does leave a terminal row
-   * behind in the registry, which is why the real service retains one.
+   * `watchReviewBuild` ignores a `null` outright. A build that ends leaves a terminal row behind in the
+   * registry, which is why the real service retains one.
    */
   finish(bookId: string, kind: 'summary' | 'review' = 'review', status: TrackedJob['status'] = 'succeeded'): void {
     this.all.next(this.all.value.map(j =>
@@ -2025,19 +1945,19 @@ class RegistryStub {
         : j));
   }
 
-  /** finding 19: push an arbitrary set of jobs verbatim, for tests that need a specific kind. */
+  /** Push an arbitrary set of jobs verbatim, for tests that need a specific kind. */
   pushActive(jobs: TrackedJob[]): void {
     this.all.next(jobs);
   }
 
   /**
-   * c01: the run dialog is now a REAL component in this suite (it is the surface the panel's unmount must
-   * not strand), and it injects the registry. c02 needs the dialog to actually REACH state (b) and state
-   * (c), so this is a per-job BehaviorSubject held OPEN for the life of the test rather than a
-   * synchronous `of()`: a collapsed window would let a stale-card assertion pass against the bug.
+   * The run dialog is a REAL component in this suite and injects the registry. It must be able to REACH
+   * state (b) and state (c), so this is a per-job BehaviorSubject held OPEN for the life of the test
+   * rather than a synchronous `of()`: a collapsed window would let a stale-card assertion pass against
+   * the bug.
    *
-   * A job that no test ever pushes through {@link setJob} stays `null` forever, which keeps c01's unmount
-   * cases exactly as they were (they never send `job-started`, so state (a) never advances).
+   * A job that no test ever pushes through {@link setJob} stays `null` forever, so a run that never
+   * sends `job-started` never advances past state (a).
    */
   jobById$(jobId: string): Observable<TrackedJob | null> {
     return this.jobSubjectFor(jobId).asObservable();
@@ -2083,10 +2003,6 @@ function makeTrackedJob(bookId: string, kind: 'summary' | 'review'): TrackedJob 
  * template binds - `(analysisStarted)` and `(runEvent)` - so those bindings are real subscriptions here
  * rather than stray DOM event listeners.
  *
- * c01: the former `(asyncJobStarted)` declaration and its comment ("the real template binds
- * (asyncJobStarted); the stub must declare it") were removed. The template binds neither that nor
- * `analysisCompleted` any more; both @Outputs were deleted after the run terminal moved onto `runEvent`.
- *
  * `startRun()` / `ngOnDestroy()` mirror the real panel's lifecycle contract: it emits `analysisStarted`
  * when a run begins and, per its ngOnDestroy, emits the `'run-finished'` terminal on `runEvent` if a run
  * is still in flight when it is destroyed. That the REAL panel honours this (and that the emit survives
@@ -2112,11 +2028,10 @@ class StubAnalysisPanelComponent implements OnDestroy {
 }
 
 /**
- * b2: `bookLanguage` is DECLARED here rather than being swallowed by NO_ERRORS_SCHEMA, because the
- * issue panel now HIDES its detect button when this input resolves to Hebrew (and it defaults to `'he'`
- * inside the panel). An unwired binding would therefore hide the button on English books too, and with
- * NO_ERRORS_SCHEMA on, a deleted binding would fail nothing. Declaring the input makes the wire itself
- * assertable.
+ * `bookLanguage` is DECLARED here rather than being swallowed by NO_ERRORS_SCHEMA, because the issue
+ * panel HIDES its detect button when this input resolves to Hebrew (and it defaults to `'he'` inside the
+ * panel). An unwired binding would hide the button on English books too, and with NO_ERRORS_SCHEMA on, a
+ * deleted binding would fail nothing. Declaring the input makes the wire itself assertable.
  */
 @Component({ selector: 'app-issue-panel', standalone: true, template: '' })
 class StubIssuePanelComponent {
@@ -2135,7 +2050,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
   /** Held-open book load: nothing emits until the test calls bookLoad$.next(book). */
   let bookLoad$: Subject<BookDetailDto>;
   let routeParams$: Subject<Record<string, string>>;
-  /** rf-c02: controllable registry stub driving the editor's "review running" affordance per book. */
+  /** Controllable registry stub driving the editor's "review running" affordance per book. */
   let registryStub: RegistryStub;
 
   const BOOK: BookDetailDto = {
@@ -2169,7 +2084,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
         // Held-open book load: the controlled Subject lets us assert the in-between state
         // (bookId set, book not yet resolved) before emitting.
         { provide: BookService, useValue: { getById: () => bookLoad$.asObservable() } },
-        // rf-c02: the editor derives the "review running" affordance from the job registry (per book) and calls
+        // The editor derives the "review running" affordance from the job registry (per book) and calls
         // reattach on book load. The controllable stub lets tests push the running flag for a specific book.
         { provide: JobRegistryService, useValue: registryStub },
         {
@@ -2209,12 +2124,11 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
             StubBookDashboardComponent,
             StubSegmentedControlComponent,
             StubImportHandoffCardComponent,
-            // Wave 3 / w3: NOT stubbed. The compact spine IS the running indicator now, so the rf-c02
-            // contracts are asserted on its real rendered output rather than on a stub's inputs.
+            // NOT stubbed. The compact spine IS the running indicator, so the contracts are asserted on
+            // its real rendered output rather than on a stub's inputs.
             StageSpineComponent,
-            // c01: NOT stubbed. The defect is that the run terminal never crosses from the `@if`-mounted
-            // panel to the dialog, so the dialog's own state machine has to be the real one for the
-            // assertion to mean anything.
+            // NOT stubbed. The run terminal must cross from the `@if`-mounted panel to the dialog, so
+            // the dialog's own state machine has to be the real one for the assertion to mean anything.
             AnalysisRunDialogComponent,
           ],
           schemas: [NO_ERRORS_SCHEMA], // tolerate <ejs-documenteditorcontainer> + its bindings
@@ -2232,8 +2146,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
   afterEach(() => {
     fixture.destroy();
   });
-
-  // ── 1. reviewMode switch mounts/unmounts the right body ──────────────────────────
 
   it('switching reviewMode edit→review mounts app-book-dashboard and unmounts app-analysis-panel (and back reverses it)', () => {
     component.bookId = 'book-1';
@@ -2259,8 +2171,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect(has('app-analysis-panel')).toBe(true);
     expect(has('app-book-dashboard')).toBe(false);
   });
-
-  // ── 2. Book-review body requires BOTH bookId AND book; held-open load asserts the gap ──
 
   it('mounts app-book-dashboard only once bookId AND book are both present (held-open book load)', () => {
     component.reviewMode = 'review';
@@ -2292,14 +2202,12 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect(has('app-book-dashboard')).toBe(false);
   });
 
-  // ── 2b. c02: the mode switch on the openChapter seam is narrowed to the LEDGER chip ─────────────
-  //
-  // ONE `@Output() openChapter` on the dashboard is fed by THREE producers (book-dashboard.component.ts:236
-  // the stage spine's per-chapter breakdown, :338 the findings ledger, :346 the Story Bible). Only the
-  // ledger arms the Edit-mode surfaces, and it is the only producer in the app that stamps `findingId`
-  // (book-review-findings.component.ts:352-359). These three specs drive the REAL template's
-  // `(openChapter)` binding and assert what the READER would see - whether the Book review body they were
-  // reading survived the click - not just the `reviewMode` field.
+  // The mode switch on the openChapter seam is narrowed to the LEDGER chip. ONE `@Output() openChapter`
+  // on the dashboard is fed by THREE producers (the stage spine's per-chapter breakdown, the findings
+  // ledger, the Story Bible). Only the ledger arms the Edit-mode surfaces, and it is the only producer
+  // that stamps `findingId`. These three specs drive the REAL template's `(openChapter)` binding and
+  // assert what the READER would see - whether the Book review body they were reading survived the
+  // click - not just the `reviewMode` field.
 
   const DASH_CHAPTER: import('../../core/models/book').ChapterSummaryDto = {
     id: 'chap-a', title: 'Chapter A', partName: null, order: 0, wordCount: 100, updatedAt: '',
@@ -2330,7 +2238,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
   it('c02: the FINDINGS LEDGER chip (findingId present) switches to Edit help - the Book review body unmounts', () => {
     const selectSpy = mountReviewBodyWithChapter();
 
-    // book-review-findings.component.ts:355-359 stamps findingId (and sets the revise context).
+    // The findings ledger stamps findingId (and sets the revise context).
     emitOpenChapter({ chapterId: 'chap-a', order: 0, title: 'Chapter A', findingId: 'f-1' });
 
     expect(has('app-book-dashboard')).toBe(false);
@@ -2342,7 +2250,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
   it('c02: the STORY BIBLE anchor chip (bare anchor) does NOT switch modes - the Book review body stays mounted', () => {
     const selectSpy = mountReviewBodyWithChapter();
 
-    // book-story-bible.component.ts:258-259 emits a bare ChapterAnchor: no findingId, no revise context.
+    // The Story Bible emits a bare ChapterAnchor: no findingId, no revise context.
     emitOpenChapter({ chapterId: 'chap-a', order: 0, title: 'Chapter A' });
 
     // The surface the reader was reading is still on screen, and Edit help never took over.
@@ -2356,7 +2264,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
   it('c02: the STAGE SPINE per-chapter breakdown does NOT switch modes - the Book review body stays mounted', () => {
     const selectSpy = mountReviewBodyWithChapter();
 
-    // book-dashboard.component.ts:1731-1732 rebuilds the payload as {chapterId, order, title} only.
+    // The dashboard rebuilds the spine's payload as {chapterId, order, title} only.
     emitOpenChapter({ chapterId: 'chap-a', order: 0, title: 'Chapter A' });
 
     expect(has('app-book-dashboard')).toBe(true);
@@ -2365,7 +2273,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect(selectSpy).toHaveBeenCalledOnceWith(DASH_CHAPTER);
   });
 
-  // ── Phase 4d-10c: a book switch clears the revise-context (root singleton) ────────
+  // A book switch clears the revise-context (a root singleton).
   it('clears the revise-context (Addressing chip) when the route bookId changes to a different book', () => {
     const reviseCtx = TestBed.inject(ReviseContextService);
     fixture.detectChanges(); // ngOnInit subscribes to route params
@@ -2392,9 +2300,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect(reviseCtx.snapshot).not.toBeNull();
   });
 
-  // ── c02: a book switch resets the imported/handoff one-shot (card + counts) ────────
-  //
-  // The handoff card + imported* counts are read ONCE in ngOnInit for the FIRST book. On a SUBSEQUENT
+  // A book switch resets the imported/handoff one-shot (card + counts). The handoff card + imported* counts are read ONCE in ngOnInit for the FIRST book. On a SUBSEQUENT
   // in-place book switch there is no fresh imported nav state, so a stale card must not carry over.
   it('clears showHandoffCard and the imported* fields when the route bookId changes to a different book', () => {
     fixture.detectChanges(); // ngOnInit subscribes to route params
@@ -2429,12 +2335,10 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect(component.importedChapters).toBe(7);
   });
 
-  // ── c04: a book switch drops BOTH held navigation one-shots ────────
-  //
-  // P2 finding 14. This page SURVIVES a book switch (the route params change in place, the component is
-  // not recreated), and neither one-shot was dropped when they did. A held finding id then published
-  // into the NEXT book's ledger, where openFinding cleared that book's filters for an id it does not
-  // carry; a held phrase waited for a chapter id that means nothing in the new book's chapter list.
+  // A book switch drops BOTH held navigation one-shots. This page SURVIVES a book switch (the route
+  // params change in place, the component is not recreated), so a held finding id would publish into the
+  // NEXT book's ledger, where openFinding would clear that book's filters for an id it does not carry,
+  // and a held phrase would wait for a chapter id that means nothing in the new book's chapter list.
   it('c04: drops a held open-finding request AND a held excerpt phrase when the route bookId changes', () => {
     fixture.detectChanges(); // ngOnInit subscribes to route params
 
@@ -2465,8 +2369,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect((component as any).pendingExcerptNavigation).toEqual({ chapterId: 'c-3', phrase: 'She turned' });
   });
 
-  // ── 3. editHelpView toggles the edit-mode body between analysis and issue panels ──────
-
   it('editHelpView toggles the edit-mode body between app-analysis-panel and app-issue-panel', () => {
     component.bookId = 'book-1';
     component.book = BOOK;
@@ -2490,9 +2392,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     expect(has('app-issue-panel')).toBe(false);
   });
 
-  // ── 3b. b2: the issue panel's bookLanguage binding is REAL ────────────────────────────
-  //
-  // The panel gates its detect button on this input and defaults it to 'he' internally, so an unbound
+  // The issue panel's bookLanguage binding is REAL. The panel gates its detect button on this input and defaults it to 'he' internally, so an unbound
   // (or deleted) binding would hide the button on every English book while every panel-level spec still
   // passed. This asserts the wire from `book.language` through `editor-page.component.html`.
 
@@ -2537,18 +2437,11 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     ).toBe('he');
   });
 
-  // ── 4. rf-c02 (migrated by Wave 3 / w3): the whole-book "running" signal, now IN THE SPINE ──────────
-  //
-  // WHAT CHANGED, AND WHAT DID NOT. rf-c02's contract is unchanged: a whole-book build stays visible on
-  // this route while the book dashboard is @if-destroyed - panel closed, focus mode, or Edit help - and it
-  // is derived from the ONE job registry rather than from a dashboard @Output or an editor-owned poll.
-  // What changed is WHERE it renders. The two bespoke pulsing dots (on the focus toggle and on the reopen
-  // button) are gone (Q12b); the signal is now the `running` state of the COMPACT stage spine, which this
-  // route mounts exactly when the full spine is off screen. So these tests assert the same three unmount
-  // cases, the same book-scoping, and the same single reattach - against the surface that replaced them.
-  //
-  // THE FOCUS BUTTON IS UNTOUCHED by all of this (owner keeper decision): it still renders, still toggles,
-  // and `describe('toggleFocusMode (ds-c05)')` above pins its behavior unchanged.
+  // The whole-book "running" signal: a whole-book build stays visible on this route while the book
+  // dashboard is @if-destroyed (panel closed, focus mode, or Edit help). It is derived from the ONE job
+  // registry rather than from a dashboard @Output or an editor-owned poll, and renders as the `running`
+  // state of the COMPACT stage spine, which this route mounts exactly when the full spine is off screen.
+  // The focus button carries no running dot; the `toggleFocusMode` describe above pins its behavior.
   describe('rf-c02/w3 whole-book running signal (spine-carried, survives close/focus/Edit-help)', () => {
     /**
      * Drive the real book-load flow so the editor derives spine signals for the book and calls reattach.
@@ -2589,12 +2482,10 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       expect(registryStub.reattach).toHaveBeenCalledWith('book-1', 'he');
     });
 
-    // ── THE DENSITY HANDOFF (Q1-D) ────────────────────────────────────────────────────────────────
-    //
-    // On a book route the FULL spine is the surface, and the compact density exists only to cover the
-    // states where the full one is off screen. These four cases are the whole rule, and asserting the
-    // COUNT (never zero, never two) is what makes "the running indicator lives in exactly one place" a
-    // fact rather than a claim: two mounted spines would be the old two-dots defect in a new costume.
+    // THE DENSITY HANDOFF. On a book route the FULL spine is the surface, and the compact density exists
+    // only to cover the states where the full one is off screen. These four cases are the whole rule, and
+    // asserting the COUNT (never zero, never two) is what makes "the running indicator lives in exactly
+    // one place" a fact rather than a claim.
 
     it('shows the FULL spine and no compact one while the panel is showing the review', () => {
       loadBook('book-1');
@@ -2640,8 +2531,8 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       fixture.detectChanges();
       // No editor status bar exists in this state, so the EMPTY WRITING PANE carries it instead - and
       // carries it exactly once, which is what the two placements' mutually exclusive guards buy.
-      // (c05 moved this mount out of the reopen zone: that zone requires the panel to be CLOSED, so it
-      // could never cover the panel-OPEN half of "no chapter open". See the c05 matrix describe below.)
+      // (The reopen zone requires the panel to be CLOSED, so it could never cover the panel-OPEN half of
+      // "no chapter open"; see the spine-presence matrix below.)
       expect(el().querySelector('.review-reopen')).not.toBeNull();
       expect(compactSpines().length).toBe(1);
       expect(el().querySelectorAll('.editor-empty [data-testid="stage-spine-compact"]').length).toBe(1);
@@ -2687,11 +2578,10 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       expect(compactReviewState()).not.toBe('running');
     });
 
-    // finding 57: a build ENDING is not a build DISAPPEARING, and until now this harness could only
-    // express the second. Both a1 consumers this page hosts key on the terminal STATUS - the analysis
-    // panel refetches history for a job it saw running that turned terminal, and the dashboard's
-    // `watchReviewBuild` bumps the findings token on the same transition, ignoring a `null` outright - so
-    // a stub whose only ending was a removal could not deliver the event either of them exists for.
+    // A build ENDING is not a build DISAPPEARING. Both consumers this page hosts key on the terminal
+    // STATUS - the analysis panel refetches history for a job it saw running that turned terminal, and the
+    // dashboard's `watchReviewBuild` bumps the findings token on the same transition, ignoring a `null`
+    // outright - so a stub whose only ending was a removal could not deliver the event either needs.
     it('a build that goes TERMINAL clears the spine and is still on the two a1 channels', async () => {
       loadBook('book-1');
       component.selectedChapterId = 'chap-1';
@@ -2706,7 +2596,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       // The editor reads `activeJobs$`, which drops a terminal job exactly as the real registry does.
       expect(compactReviewState()).not.toBe('running');
 
-      // ...and the row the two a1 consumers read is still there, carrying the terminal. This is the
+      // ...and the row the two consumers read is still there, carrying the terminal. This is the
       // emission a removal cannot produce: `jobByKindForBook$` would have answered `null`.
       const seen = await firstValueFrom(registryStub.jobs$);
       const terminal = seen.find(j => j.bookId === 'book-1' && j.kind === 'review');
@@ -2836,22 +2726,19 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── c05: THE SPINE-PRESENCE CELL MATRIX (P1-9 + P2-31) ────────────────────────────────────────
+  // THE SPINE-PRESENCE CELL MATRIX. The density-handoff tests above all set `selectedChapterId =
+  // 'chap-1'`, so they cannot see the no-chapter cells. The status-bar mount needs a chapter and the
+  // reopen zone needs the panel CLOSED, so panel-open + no-chapter (where an import and "just let me
+  // edit" both land the reader) needs the empty-pane mount.
   //
-  // The rf-c02/w3 tests above assert the density HANDOFF, but every one of them sets
-  // `selectedChapterId = 'chap-1'` before asserting - which is exactly why the empty cell was invisible
-  // to the suite and had to be found by a browser. The status-bar mount needs a chapter; the old
-  // no-chapter mount (the reopen zone) needs the panel CLOSED; so panel-open + no-chapter had NEITHER
-  // density, and that is where an import and "just let me edit" both land the reader.
+  // These tests drive the CELLS: the full cross of the four inputs that gate the mounts (panel
+  // open/closed x focus on/off x panel body x chapter selected/not), plus the book-not-yet-loaded pair.
+  // The expected placement per cell is HAND-AUTHORED from the crossed template guards, not computed from
+  // the production getters, so a change to those getters cannot quietly re-derive its own oracle.
   //
-  // These tests therefore drive the CELLS: the full cross of the four inputs that gate the mounts
-  // (panel open/closed x focus on/off x panel body x chapter selected/not), plus the book-not-yet-loaded
-  // pair. The expected placement per cell is HAND-AUTHORED from the crossed template guards, not computed
-  // from the production getters, so a change to those getters cannot quietly re-derive its own oracle.
-  //
-  // Focus mode is an owner KEEPER decision (2026-08-09): it HIDES both side zones, so the full spine
-  // hides with them and the compact one is the surface that remains. The `focus: true` rows below pin
-  // that as CORRECT behaviour, not as a gap to be closed by forcing the full spine into focus mode.
+  // Focus mode HIDES both side zones, so the full spine hides with them and the compact one is the
+  // surface that remains. The `focus: true` rows pin that as CORRECT behaviour, not as a gap to be
+  // closed by forcing the full spine into focus mode.
 
   describe('c05 spine presence: every cell of the crossed matrix', () => {
     type Body = 'review' | 'edit' | 'handoff';
@@ -2898,7 +2785,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       { panelOpen: true,  focus: false, body: 'review',  chapter: true,  expected: 'full' },
       { panelOpen: true,  focus: false, body: 'review',  chapter: false, expected: 'full' },
       // ... but the review body is REPLACED by Edit help and by the import handoff card, and neither
-      // hosts a spine. These two `chapter: false` rows are the cells that rendered NOTHING before c05.
+      // hosts a spine. These `chapter: false` rows are where only the empty-pane mount can carry one.
       { panelOpen: true,  focus: false, body: 'edit',    chapter: true,  expected: 'status-bar' },
       { panelOpen: true,  focus: false, body: 'edit',    chapter: false, expected: 'empty-pane' },
       { panelOpen: true,  focus: false, body: 'handoff', chapter: true,  expected: 'status-bar' },
@@ -2906,7 +2793,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       // The book GET has not resolved yet, so the review body cannot mount either.
       { panelOpen: true,  focus: false, body: 'review',  chapter: true,  bookLoaded: false, expected: 'status-bar' },
       { panelOpen: true,  focus: false, body: 'review',  chapter: false, bookLoaded: false, expected: 'empty-pane' },
-      // Panel closed: the reopen zone renders, and (since c05) carries no spine of its own.
+      // Panel closed: the reopen zone renders and carries no spine of its own.
       { panelOpen: false, focus: false, body: 'review',  chapter: true,  expected: 'status-bar' },
       { panelOpen: false, focus: false, body: 'review',  chapter: false, expected: 'empty-pane' },
       { panelOpen: false, focus: false, body: 'edit',    chapter: true,  expected: 'status-bar' },
@@ -2957,8 +2844,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       });
     }
 
-    // ── The two cells the live browser measured as `compact: 0, full: 0` ─────────────────────────
-
     it('THE DEFECT CELL: panel open + Edit help + no chapter selected still shows a spine', () => {
       drive({ panelOpen: true, focus: false, body: 'edit', chapter: false, expected: 'empty-pane' });
       // This is where "just let me edit" (onHandoffEditMode) lands a reader on the headline empty book.
@@ -2984,8 +2869,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       expect(el().querySelectorAll('.review-reopen-zone [data-testid="stage-spine-compact"]').length).toBe(0);
       expect(emptyPaneSpines()).toBe(1);
     });
-
-    // ── Focus mode is UNCHANGED by c05 (owner keeper decision) ───────────────────────────────────
 
     it('focus mode still hides both side zones and keeps the compact spine, with a chapter open', () => {
       component.bookId = 'book-1';
@@ -3041,8 +2924,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── rf-f03: import handoff card — DOM rendering ─────────────────────────────────────────────────
-
   describe('rf-f03 import handoff card (DOM rendering)', () => {
     it('shows app-import-handoff-card in review mode when showHandoffCard is true', () => {
       component.bookId = 'book-1';
@@ -3087,12 +2968,9 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── f07: review-reopen button hit area ─────────────────────────────────────────────────────────
-  //
   // The (click)="openReviewPanel()" must live on the <button> element itself, not on the inner label
-  // span, so that the button's padding area and the running-dot area both reopen the panel and so
-  // that a keyboard Enter/Space on the focused button fires the handler. Clicking the BUTTON HOST
-  // (not the inner span) must invoke openReviewPanel().
+  // span, so that the button's padding area reopens the panel and so that a keyboard Enter/Space on
+  // the focused button fires the handler.
 
   describe('f07 review-reopen button hit area', () => {
     it('clicking the .review-reopen button host (not the inner span) invokes openReviewPanel()', () => {
@@ -3114,19 +2992,19 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── c01: unmounting the analysis panel mid-run must not strand the run dialog ──────────────────
-  //
   // The panel is `@if`-mounted (`@if (editHelpView === 'analysis')` inside `@else if (reviewMode ===
   // 'edit')`); the dialog is NOT - it sits outside that block and survives. Switching the Edit-help
-  // sub-tab therefore destroys the panel, which cancels the in-flight run, while the dialog stays on
-  // screen. On the sync path nothing was ever registry-tracked, so the dialog had no route out of
-  // "Starting..." and kept a live indeterminate bar up for a run that no longer existed. The old overlay
-  // was a full-screen blocker, which is why this navigation was impossible before this wave.
+  // sub-tab therefore destroys the panel while the dialog stays on screen. A run the panel owns and the
+  // orchestration service does not (the streaming path) ends with it, and the panel's ngOnDestroy emits
+  // `run-finished`; a service-owned `startRun` run survives the unmount and emits nothing. On the sync
+  // path nothing is registry-tracked, so without that signal the dialog has no route out of "Starting..."
+  // and keeps a live indeterminate bar up for a run that no longer exists. The stub panel here emits for
+  // any running state.
   //
   // This drives the REAL editor-side wiring end to end - the panel's `(runEvent)` binding, the editor's
   // transport into `runEvents$`, and the real dialog's state machine - and asserts the RENDERED card,
-  // because the entire defect is that the signal never crossed the component boundary. Calling
-  // `onAnalysisRunEvent` by hand would skip the only part that was broken.
+  // because the signal must cross the component boundary. Calling `onAnalysisRunEvent` by hand would
+  // skip that.
   describe('c01 the run dialog resolves when the analysis panel is unmounted mid-run', () => {
     /** The stub panel currently mounted by the real template's `@if`. */
     function panelStub(): StubAnalysisPanelComponent {
@@ -3166,7 +3044,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       // The dialog is still mounted - and it now says the run is over instead of pretending it runs.
       expect(dialogCard()).not.toBeNull();
       expect(dialogStatus()).toBe(RUN_DIALOG_LABELS_HE['canceled']);
-      // c02: the message line is the COMPOSED localized sentence, not the bare pill label. No
+      // The message line is the COMPOSED localized sentence, not the bare pill label. No
       // analysisType was set on this run, so the type resolves to the generic 'ניתוח'.
       expect(dialogMessage()).toBe(runString('he', 'runCanceled', { type: 'ניתוח' }));
       // Terminal, so the dismiss control is a plain close: there is no job left to minimize into.
@@ -3199,13 +3077,11 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── c02: the run dialog is reconciled to the unit the user is looking at ───────────────────────
-  //
-  // Contract (B), book-scoped (see the plan's `## c02 decision`): a chapter/scene switch does NOT take a
-  // LIVE run's card away - the panel does not end its run on a context switch, and a background run
-  // outliving the surface that started it is the whole premise of the minimize gesture - but a BOOK
-  // switch always clears it, and a TERMINAL card clears on any context change because a finished run for
-  // a unit the user has left has nothing left to tell them.
+  // The run dialog is reconciled to the unit the user is looking at. Contract (B), book-scoped: a
+  // chapter/scene switch does NOT take a LIVE run's card away - the panel does not end its run on a
+  // context switch, and a background run outliving the surface that started it is the premise of the
+  // minimize gesture - but a BOOK switch always clears it, and a TERMINAL card clears on any context
+  // change because a finished run for a unit the user has left has nothing left to tell them.
   //
   // These drive the real wiring: the panel's `(runEvent)` binding, the editor's transport, the REAL
   // dialog's state machine, and the REAL registry stream for state (b)/(c). The registry subject is held
@@ -3231,7 +3107,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
         titleEn: 'Proofread',
         status: 'running',
         percent: 40,
-        // c04: no chunk shape by default, so this fixture renders no counts and no ETA.
+        // No chunk shape by default, so this fixture renders no counts and no ETA.
         completedChunks: null,
         totalChunks: null,
         chunkClock: EMPTY_CHUNK_CLOCK,
@@ -3372,19 +3248,16 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       expect(dialogStatus()).toBe(RUN_DIALOG_LABELS_HE['pending']);
     });
 
-    // ── c06 (recorded above as c02's second finding, fixed here) ───────────────────────────────────
-    //
     // Contract (B) keeps a state-(a) card across a chapter switch. On the SYNC path that card resolves
-    // off the result EVENT, so a result the panel discards as stale-context used to leave a green "Done"
-    // over a chapter whose suggestions were never surfaced anywhere - the panel dropped them, and a sync
-    // run is never registry-tracked, so the Activity Center has no row for it either.
+    // off the result EVENT, so a result the panel discards as stale-context must not leave a green "Done"
+    // over a chapter whose suggestions were never surfaced: a sync run is never registry-tracked, so the
+    // Activity Center has no row for it either.
     //
     // These two drive the real wiring end to end - the panel's `(runEvent)` binding, the editor's
-    // transport into `runEvents$`, and the REAL dialog's state machine - and assert the RENDERED card,
-    // because the defect is entirely about what the user is left looking at. Which of the two events the
-    // panel actually sends for a given navigation is pinned over the real panel (with its real origin
-    // guard) in `analysis-panel.component.spec.ts`, "c06 a discarded result is not reported to the host
-    // as a success".
+    // transport into `runEvents$`, and the REAL dialog's state machine - and assert the RENDERED card.
+    // Which of the two events the panel sends for a given navigation is pinned over the real panel (with
+    // its real origin guard) in `analysis-panel.component.spec.ts`, "a discarded result is not
+    // reported to the host as a success".
     it('c06 CLOSES an untracked card when the panel discards the result as stale-context', () => {
       panelStub().startRun();
       fixture.detectChanges();
@@ -3433,7 +3306,6 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── c07 finding 19: the per-chapter running mark is scoped to CHAPTER_SCOPED_KINDS ────────────────
   describe('finding 19: the chapter breakdown reads an explicit kind allowlist, not any chapterId', () => {
     beforeEach(() => {
       component.bookId = 'book-1';
@@ -3448,14 +3320,9 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
 
     /**
-     * Verified independently before this fix (not just trusted from the review): today only `proofread`
-     * ever carries a `chapterId` - `job-registry.service.ts`'s `analysisJobToSource` (the ONLY place a
-     * `TrackedJob.chapterId` is ever set from a reattach) hardcodes `kind: 'proofread'`, and the three
-     * book-level reattach sources (summary/review/style-baseline) never set `chapterId` at all. So this
-     * exact scenario - a NON-proofread kind carrying a chapterId - cannot happen in the shipped product
-     * today. It is exactly the scenario `CHAPTER_SCOPED_KINDS` exists to guard against: a future kind
-     * that starts carrying a chapterId without this reader being updated to know about it. This fails on
-     * the reverted code, which read the bare presence of `chapterId` with no kind check at all.
+     * A non-proofread kind carrying a chapterId is the scenario `CHAPTER_SCOPED_KINDS` guards against: a
+     * future kind that starts carrying a chapterId without this reader being updated to know about it.
+     * The reader must check the kind, not the bare presence of `chapterId`.
      */
     it('ignores a chapterId on a job whose kind is not in CHAPTER_SCOPED_KINDS', () => {
       registryStub.pushActive([
@@ -3476,21 +3343,15 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
   });
 
-  // ── 5. Q12 close: ONE scope statement, never a chapter/scene contradiction ─────────────────────
-  //
-  // The scope pill used to read "This chapter" / "פרק נוכחי" unconditionally in edit mode while the
-  // adjacent meta line correctly said "scene" once a scene was selected - the exact single-screen
-  // contradiction WAVE3_REDESIGN_BRIEF.md's Q12 row was written to resolve, and that the Wave 3 docs
-  // pass found still reproducible. reviewScopeLabel + reviewContextMeta are retired; one getter
-  // (reviewScopeStatement) now owns the whole pill, so it cannot describe two different scopes at
-  // once. These specs pin the new shape and assert the ABSENCE of the old contradiction directly.
+  // ONE scope statement, never a chapter/scene contradiction: a single getter (reviewScopeStatement)
+  // owns the whole pill, so it cannot describe two different scopes at once. These specs assert the
+  // ABSENCE of a contradiction between the pill and the selection directly.
   describe('reviewScopeStatement (Q12 close): the pill never contradicts the selection', () => {
-    // f01: a realistic Hebrew chapter title, not the unrepresentative 'Chapter one'. Hebrew
-    // manuscripts overwhelmingly title chapters with "פרק" (the DOCX parser splits on that
-    // marker), and .review-context-label legitimately renders it beside the scene title by
-    // design (`${chapterLabel} · ${sceneLabel}`, reviewContextLabel) - so a regression guard
-    // that scans .review-context's full text for "פרק" would go red against correct code once
-    // the fixture carries a realistic title. See the re-scoped guards below.
+    // A realistic Hebrew chapter title: Hebrew manuscripts overwhelmingly title chapters with "פרק" (the
+    // DOCX parser splits on that marker), and .review-context-label legitimately renders it beside the
+    // scene title by design (`${chapterLabel} · ${sceneLabel}`, reviewContextLabel) - so a guard that
+    // scans .review-context's full text for "פרק" would go red against correct code. The guards below
+    // are scoped to .scope-pill.
     const CHAPTER_BOOK: BookDetailDto = {
       ...BOOK,
       chapters: [{ id: 'chap-1', title: 'פרק ראשון', partName: null, order: 0, wordCount: 900, updatedAt: '' }],
@@ -3558,13 +3419,10 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       expect(scenePill?.textContent).not.toContain('chapter');
     });
 
-    // ── c01: the THIRD edit-mode scope state - no chapter resolves ──────────────────────────────
-    //
-    // The Q12 close walked two of the three states. These seed the cell no fixture held: a book with an
-    // EMPTY chapters array (a chapterless book is what a new author sees first, and it is what every
-    // book looks like for the moment before its chapters load) and a book whose selectedChapterId
-    // matches nothing (a stale id). In both, the pill must not claim a chapter scope - it said
-    // "פרק נוכחי" beside a label reading "בחר פרק" until this fix.
+    // The third edit-mode scope state: no chapter resolves. Seeded by a book with an EMPTY chapters array
+    // (what a new author sees first, and every book before its chapters load) and by a book whose
+    // selectedChapterId matches nothing (a stale id). In both, the pill must not claim a chapter scope
+    // ("פרק נוכחי") beside a label reading "בחר פרק".
     it('c01 he: an EMPTY chapters array does not make the pill claim a chapter', () => {
       component.book = { ...CHAPTER_BOOK, chapters: [] };
       component.selectedChapterId = null;
@@ -3575,15 +3433,13 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
       expect(pill).withContext('the pill is the strip\'s only scope statement; it must still render').not.toBeNull();
       expect(pill?.textContent?.trim()).toBe('לא נבחרה יחידה');
       expect(pill?.textContent).not.toContain('פרק');
-      // ...and it now agrees with its sibling label, which already resolved the chapter correctly.
+      // ...and it agrees with its sibling label.
       expect(el().querySelector('.review-context-label')?.textContent?.trim()).toBe('בחר פרק');
 
-      // final-r01: with `selectedChapterId = null` the EMPTY ARRAY is not load-bearing - the pill is
-      // unresolved for the null id alone, and swapping the empty list for a populated one leaves this
-      // spec green (measured). So seed the state where the empty array is the ONLY reason nothing
-      // resolves: every chapter deleted while its id is still selected. Now a non-empty `chapters`
-      // resolves `chap-1` and the pill goes back to claiming a chapter, which is what makes the
-      // fixture's own subject - a chapterless book - the axis this spec actually pins.
+      // With `selectedChapterId = null` the EMPTY ARRAY is not load-bearing: the pill is unresolved for
+      // the null id alone. So seed the state where the empty array is the ONLY reason nothing resolves:
+      // every chapter deleted while its id is still selected. A non-empty `chapters` would resolve
+      // `chap-1` and the pill would claim a chapter again.
       component.selectedChapterId = 'chap-1';
       fixture.detectChanges();
 
@@ -3627,7 +3483,7 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
     });
 
     it('c01: a stale scene id cannot resurrect a scope claim when no chapter resolves', () => {
-      // The old getter branched on selectedSceneId ALONE, so this state read "סצנה נוכחית".
+      // The scope statement must not branch on selectedSceneId alone: that would read "סצנה נוכחית".
       component.book = { ...CHAPTER_BOOK, chapters: [] };
       component.selectedChapterId = null;
       component.selectedSceneId = 'sc-1';
@@ -3647,12 +3503,11 @@ describe('EditorPageComponent ReviewPanel IA (real-template DOM, c04 / P2-5)', (
   });
 });
 
-// ─── rf-f04: imported=1 query param decoupled from the ephemeral handoff card ─────────────────────
-//
-// Acceptance matrix (rf-f04 scope 1):
+// The imported=1 query param is decoupled from the ephemeral handoff card:
 //   A. imported=1 query param ALONE (no nav state)  → reviewMode='review', showHandoffCard=false
 //   B. imported=1 query param + nav state            → reviewMode='review', showHandoffCard=true
-//   C. no imported param                             → reviewMode='edit' (unchanged default)
+//   C. no imported param                             → reviewMode='edit' (default)
+//   D. nav state alone: no change (the import page must send the param)
 //
 // Each scenario uses its own isolated TestBed so the Router/ActivatedRoute providers can be
 // tailored per case without the shared beforeEach interfering.
@@ -3713,8 +3568,6 @@ describe('EditorPageComponent rf-f04: imported mode decoupling (query param vs n
     TestBed.resetTestingModule();
   });
 
-  // ── A. Refresh scenario: query param present, NO nav state → Review mode, NO card ──
-
   it('(A) imported param alone (simulate refresh): opens Review mode but does NOT show the handoff card', async () => {
     await buildImportTestBed({ imported: '1' }, null);
     const fx = TestBed.createComponent(EditorPageComponent);
@@ -3726,8 +3579,6 @@ describe('EditorPageComponent rf-f04: imported mode decoupling (query param vs n
     expect(cmp.showHandoffCard).toBe(false);
     fx.destroy();
   });
-
-  // ── B. Fresh navigation: query param + nav state → Review mode + card shown ──
 
   it('(B) imported param + nav state (fresh navigation): opens Review mode AND shows the handoff card', async () => {
     const navState = { importedChapters: 12, importedWords: 45000, importedParts: 3 };
@@ -3745,8 +3596,6 @@ describe('EditorPageComponent rf-f04: imported mode decoupling (query param vs n
     fx.destroy();
   });
 
-  // ── C. No imported param → Edit mode (existing books unchanged) ──
-
   it('(C) no imported param: stays in Edit mode and does not show the handoff card', async () => {
     await buildImportTestBed({}, null);
     const fx = TestBed.createComponent(EditorPageComponent);
@@ -3758,8 +3607,6 @@ describe('EditorPageComponent rf-f04: imported mode decoupling (query param vs n
     fx.destroy();
   });
 
-  // ── D. Nav state alone (no imported param) → no change (import-page must send the param) ──
-
   it('(D) nav state WITHOUT imported param: does not activate Review mode or show the card', async () => {
     await buildImportTestBed({}, { importedChapters: 5, importedWords: 2000, importedParts: 1 });
     const fx = TestBed.createComponent(EditorPageComponent);
@@ -3770,8 +3617,6 @@ describe('EditorPageComponent rf-f04: imported mode decoupling (query param vs n
     expect(cmp.showHandoffCard).toBe(false);
     fx.destroy();
   });
-
-  // ── c02: consuming imported=1 strips it from the URL so a later refresh/escape is honored ──
 
   it('(c02) strips the imported query param from the URL after consuming it (query param alone)', async () => {
     await buildImportTestBed({ imported: '1' }, null);
@@ -3825,8 +3670,6 @@ describe('EditorPageComponent rf-f04: imported mode decoupling (query param vs n
     fx.destroy();
   });
 });
-
-// ── rf-f03: import handoff card handlers (focused logic, no template) ──────────────────────────
 
 describe('EditorPageComponent rf-f03 handoff handlers (focused logic)', () => {
   let component: EditorPageComponent;
@@ -3982,13 +3825,10 @@ describe('EditorPageComponent rf-f03 imported signal — refresh (no router stat
   });
 });
 
-// ── Chatbot phase B: the `focus` deep link a citation chip navigates to ──────────────────────────────
-//
-// The chip is only as good as what happens when it lands. These pin the three halves of that: the param
-// is CONSUMED (mode + panel), it is STRIPPED (the `imported=1` lesson: a sticky param re-forces itself on
-// every refresh and overrides a later choice), and it is read as a STREAM rather than a snapshot, because
-// the commonest click is a chip pressed while already on this book's page, which changes only the query
-// params and never re-runs ngOnInit.
+// The `focus` deep link a citation chip navigates to. Pinned: the param is CONSUMED (mode + panel), it is
+// STRIPPED (a sticky param re-forces itself on every refresh and overrides a later choice, as
+// `imported=1` would), and it is read as a STREAM rather than a snapshot, because a chip pressed while
+// already on this book's page changes only the query params and never re-runs ngOnInit.
 describe('EditorPageComponent chatbot phase B: the focus deep link', () => {
   let component: EditorPageComponent;
   let fixture: ComponentFixture<EditorPageComponent>;
@@ -4032,9 +3872,8 @@ describe('EditorPageComponent chatbot phase B: the focus deep link', () => {
   }));
 
   it('HOLDS the request until the dashboard exists, then publishes it', fakeAsync(() => {
-    // Measured live: a plain setTimeout fired BEFORE the @if mounted the dashboard, so the request went
-    // to nobody and the chip navigated correctly and then did nothing. Waiting on the ViewChild is a
-    // fact about the view rather than a guess about task ordering.
+    // A plain setTimeout fires BEFORE the @if mounts the dashboard, so the request would go to nobody.
+    // Waiting on the ViewChild is a fact about the view rather than a guess about task ordering.
     const seen: unknown[] = [];
     focus.focus$.subscribe(r => seen.push(r));
 
@@ -4150,13 +3989,13 @@ describe('EditorPageComponent chatbot phase B: the focus deep link', () => {
 });
 
 /**
- * c02 (review finding #9): THE TWO FOCUS ONE-SHOTS AND THEIR DIFFERENT RESET RULES.
+ * THE TWO FOCUS ONE-SHOTS AND THEIR DIFFERENT RESET RULES.
  *
- * Both are set in one place and consumed in another, and the whole defect lives in the INTERVAL between
- * the two. So the interval is driven here with Subjects that stay open across assertions - the book load
+ * Both are set in one place and consumed in another, and the reset logic lives in the INTERVAL between
+ * the two. So the interval is driven with Subjects that stay open across assertions - the book load
  * is a `Subject` created per `getById` call and resolved by hand, and the route params and query params
  * are Subjects too. A synchronous `of()` would collapse the interval into a single tick and every one of
- * these specs would pass against the un-reset code.
+ * these specs would pass against code that never resets.
  *
  * The asymmetry is the point, and it is pinned from both sides: a DASHBOARD focus is discarded by a
  * switch back to Edit (the author has changed their mind about looking at the dashboard) and a CHAPTER
@@ -4403,11 +4242,9 @@ describe('EditorPageComponent c02: the focus one-shots and their reset rules', (
 });
 
 /**
- * THE AMBIENT OPEN CHAPTER, published outward for the assistant drawer (chatbot phase B, a2).
+ * THE AMBIENT OPEN CHAPTER, published outward for the assistant drawer.
  *
- * This is the publication seam d2 section (0) found missing: the open chapter lived in this component
- * and nothing app-level could read it, so a question that said "this chapter" resolved nothing. What is
- * pinned here is the lifecycle (open, switch, leave to the dashboard, leave the page) and the two rules
+ * Pinned here: the lifecycle (open, switch, leave to the dashboard, leave the page) and the two rules
  * that cannot be enforced anywhere else - the dashboard carve-out, which the server has no way to
  * verify, and the freshness of the pair after the chapter list moves under it.
  */
@@ -4588,20 +4425,17 @@ describe('EditorPageComponent chatbot phase B: the ambient open chapter', () => 
 });
 
 /**
- * D1 / D12 / D20: THE EXPORT COUNT IS THE SERVER'S ANSWER, AND IT HAS TO BE RE-ASKED.
+ * THE EXPORT COUNT IS THE SERVER'S ANSWER, AND IT HAS TO BE RE-ASKED.
  *
- * Stage 5 stopped counting words and started reading `BookDetailDto.exportableChapterCount`, which the
- * exporter computes, under a docstring that says the sentence "NOW SAYS WHAT THE SERVER WILL DO"
- * (`stage-spine.copy.ts`). This page then captured that number ONCE per book load, so the promise held
- * for exactly as long as the author did not write anything: import a DOCX (count 0), open the editor,
- * write chapter one, save - the export endpoint would now succeed while the spine went on saying the book
- * holds nothing that can go into a file, for the rest of the session.
+ * Stage 5 reads `BookDetailDto.exportableChapterCount`, which the exporter computes
+ * (the stage-5 sentence in `stage-spine.copy.ts` says what the server will do), so a save that makes the
+ * export endpoint succeed must refetch the book, or the spine keeps saying nothing can go into a file.
  *
  * THE WINDOW IS THE TEST. Every load here is its OWN `Subject`, opened by `getById` and resolved by hand,
  * and the hub is a set of open `Subject`s too. A synchronous `of()` would collapse the interval between
- * "the author saved" and "the server answered" into one tick, and the interval is where both the defect
- * and the fix live: the assertions below check the count is still the OLD one while the refetch is in
- * flight (nothing is invented client-side) and the NEW one only once the server has spoken.
+ * "the author saved" and "the server answered" into one tick: the assertions check the count is still the
+ * OLD one while the refetch is in flight (nothing is invented client-side) and the NEW one only once the
+ * server has spoken.
  *
  * The surface asserted is RENDERED: the compact spine's stage-5 pip, whose real component is mounted here
  * rather than stubbed, and for the full spine the input the template actually bound into its host.
@@ -4633,9 +4467,9 @@ describe('EditorPageComponent D1: the export count is re-asked, not captured at 
   };
 
   /**
-   * A book with ONE written chapter and a caller-chosen exporter count. That pair is the state this whole
-   * finding lives in and the one no fixture held: the chapter carries the author's imported words
-   * (`wordCount: 900`) while the exporter can make nothing from what is stored (`exportable: 0`).
+   * A book with ONE written chapter and a caller-chosen exporter count. The state under test is the
+   * chapter carrying the author's words (`wordCount: 900`) while the exporter can make nothing from what
+   * is stored (`exportable: 0`).
    */
   const bookWith = (exportable: number | undefined, id = 'book-1'): BookDetailDto => ({
     id, title: 'My Book', author: null, language: 'he', createdAt: '', updatedAt: '', aiTier: 'fast',
@@ -4718,8 +4552,6 @@ describe('EditorPageComponent D1: the export count is re-asked, not captured at 
 
   afterEach(() => fixture.destroy());
 
-  // ── D12: the one wire into the FULL spine, which shipped with no spec on either host ───────────────
-
   it('binds the payload count into the hosted full spine (the wire at editor-page.component.html:249)', fakeAsync(() => {
     openBook(2);
     component.reviewPanelOpen = true;   // panel open + review mode: the FULL spine is the surface
@@ -4739,8 +4571,6 @@ describe('EditorPageComponent D1: the export count is re-asked, not captured at 
     const host = fixture.debugElement.query(By.directive(StubBookDashboardComponent));
     expect(host.componentInstance.exportableChapterCount).toBeNull();
   }));
-
-  // ── D1: the save. The failing scenario, driven end to end through the open window ──────────────────
 
   it('re-asks the server after a chapter save, and stage 5 stops saying nothing can go into a file', fakeAsync(() => {
     openBook(0);
@@ -4795,9 +4625,9 @@ describe('EditorPageComponent D1: the export count is re-asked, not captured at 
     const loadsBefore = loads.length;
 
     sync.chapterUpdated$.next({ bookId: 'book-1', chapterId: 'chap-1', wordCount: 0, updatedAt: '' });
-    // Asserted BEFORE resolving: the book load opened at navigation is a Subject that never completes,
-    // so without this the payload below would reach that subscription instead and the spine would update
-    // whether or not the save refreshed anything. This is the assertion that makes the next one mean it.
+    // Asserted BEFORE resolving: the navigation load is a Subject that never completes, so without this
+    // the payload below would reach that subscription and the spine would update whether or not the save
+    // refreshed anything.
     expect(loads.length)
       .withContext('the save must open a fresh book load of its own')
       .toBe(loadsBefore + 1);
@@ -4809,13 +4639,9 @@ describe('EditorPageComponent D1: the export count is re-asked, not captured at 
       .toBe('blocked');
   }));
 
-  // ── D20: the one path that DID refetch rebuilt everything except the spine ─────────────────────────
-
   it('rebuilds the spine on the refetch path itself, not only on the next activeJobs$ emission (D20)', fakeAsync(() => {
-    // `chapterCreated$` already called `refreshBook()` before this change, and `refreshBook()` assigned
-    // the book and rebuilt only the review-mode options - so the ONE path that re-asked the server left
-    // the spine rendering the counts from book load. Nothing here touches the job registry, so an
-    // `activeJobs$` rebuild cannot be what makes this pass.
+    // `refreshBook()` must rebuild the spine's counts itself, not leave them as of book load. Nothing here
+    // touches the job registry, so an `activeJobs$` rebuild cannot be what makes this pass.
     openBook(0);
     expect(exportPip()).toBe('blocked');
     const loadsBefore = loads.length;
@@ -4829,8 +4655,6 @@ describe('EditorPageComponent D1: the export count is re-asked, not captured at 
 
     expect(exportPip()).toBe('ready');
   }));
-
-  // ── Scoping and cost ──────────────────────────────────────────────────────────────────────────────
 
   it('ignores an event for a DIFFERENT book, so a collaborator elsewhere cannot refetch this one', fakeAsync(() => {
     openBook(0);

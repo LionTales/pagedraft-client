@@ -1,27 +1,16 @@
 /**
- * tier-ux-rework c3: the shared tier toggle.
+ * The shared tier toggle. Most of what is tested is what the surface REFUSES to do: name a provider, a
+ * model or a version (model identity is internal IP); show separate toggles for analysis types that are
+ * one setting; commit 'thinking' without the consent step when the server asks for one, or render that
+ * step when it does not; render a dead option without a reason; repaint an older snapshot over a newer one.
  *
- * The behaviour under test is mostly about what the surface REFUSES to do:
- *  - it never names a provider, a model or a version (model identity is internal IP). That pin is carried
- *    forward from the deleted dashboard control's f1 test and made STRICTER here, because the payload no
- *    longer carries routes at all;
- *  - it never shows four independent toggles for four analysis types that are secretly one setting;
- *  - it never commits 'thinking' without the consent step WHEN THE SERVER ASKS FOR ONE, and never renders a
- *    consent step when it does not;
- *  - it never renders a dead option without a reason;
- *  - it never repaints an older snapshot over a newer one (the race/supersession suite is carried forward
- *    from the predecessor control, whose defects were real).
+ * he/en parity and RTL are asserted here because a missing key falls back to the KEY NAME in label(),
+ * which reads like a real English string.
  *
- * he/en parity and RTL are asserted here rather than left to the browser gate because a missing key falls
- * back to the KEY NAME in this codebase's label() idiom, which reads like a real English string.
- *
- * WHY THIS SUITE DRIVES THE REAL `AiTierService` OVER `HttpTestingController` (tier-ux-rework fixes c02).
- * Since c02 the answer this control paints is owned by the service and shared by every toggle mounted on the
- * book, so a jasmine spy standing in for the service would stub out the very ordering rules these tests
- * exist to pin (which answer supersedes which) and would let a component that paints nothing at all pass.
- * The testing backend also gives what a spy returning `of()` cannot: a request that stays OPEN across
- * assertions, which is the window every race here lives in. `req.cancelled` replaces the old
- * `subject.observers.length` proxy - it is the same fact, measured on the request rather than on the stub.
+ * The suite drives the REAL `AiTierService` over `HttpTestingController`: the service owns the painted
+ * answer and shares it across every toggle on the book, so a spy would stub out the ordering rules under
+ * test (which answer supersedes which). The testing backend keeps a request OPEN across assertions, the
+ * window every race here lives in; `req.cancelled` means the request is no longer in flight.
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Component, SimpleChange } from '@angular/core';
@@ -34,14 +23,12 @@ import { NO_TIER_TASK_VALUES } from '../../core/utils/ai-task-key';
 import { BookAiTierDto, BookAiTierTaskDto } from '../../core/models/book';
 
 /**
- * FIXTURE FIDELITY (be-c01, from the P1 that let the P0 through). These defaults are a row the server really
- * sends: `storedTier: null` + `effectiveTier: 'fast'` + `ready` is what an inheriting task on a fast book
- * looks like. That is a property of the DEFAULTS ONLY - the moment a test overrides `thinkingReadiness`, the
- * inherited `effectiveTier` stops being an observation and becomes an assumption, and the vacuous
- * language-rung spec is what that costs. Under the fixed contract `effectiveTier` reports the tier that will
- * actually ROUTE, so it may read 'thinking' only when the readiness is 'ready'; every not-ready row reads
- * 'fast' whatever the book default or the stored override says. Write the whole row out when the case is
- * about which word is highlighted.
+ * FIXTURE FIDELITY. These defaults are a row the server really sends: `storedTier: null` +
+ * `effectiveTier: 'fast'` + `ready` is an inheriting task on a fast book. That holds for the DEFAULTS
+ * ONLY: once a test overrides `thinkingReadiness`, the inherited `effectiveTier` is an assumption.
+ * `effectiveTier` reports the tier that will actually ROUTE, so it may read 'thinking' only when the
+ * readiness is 'ready'; every not-ready row reads 'fast' whatever the book default or the stored override
+ * says. Write the whole row out when the case is about which word is highlighted.
  */
 function makeTask(overrides: Partial<BookAiTierTaskDto> = {}): BookAiTierTaskDto {
   return {
@@ -149,8 +136,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     return el(testId).nativeElement as HTMLButtonElement;
   }
 
-  // ── The two words, and which one is highlighted ─────────────────────────────
-
   it('renders exactly the two tier words, with the effective one selected (fast)', () => {
     mount(makeDto());
 
@@ -176,8 +161,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     mount(makeDto(), 'Proofread', 'en');
     expect(el('tier-toggle').attributes['dir']).toBe('ltr');
   });
-
-  // ── The info affordance ─────────────────────────────────────────────────────
 
   it('explains both tiers by SIZE and COST, never by model or provider', () => {
     mount(makeDto(), 'Proofread', 'en');
@@ -211,8 +194,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(el('tier-toggle-info-popover').attributes['id']).toBe(component.popoverId);
   });
 
-  // ── Analysis type -> task key ───────────────────────────────────────────────
-
   /**
    * LiteraryAnalysis, BookOverview, CharacterAnalysis and StoryAnalysis all ROUTE to LinguisticAnalysis.
    * Binding a toggle to the analysis type instead of the task would render four toggles that silently share
@@ -239,10 +220,8 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
   });
 
   /**
-   * Wave 3 / w5, THE Q11-A RESIDUE. This test used to assert that the control rendered NOTHING for the two
-   * passes the server reports no tier for. The owner's answer to Q11 kept the control at the point of use
-   * and named exactly one thing to fix: those two passes get a disabled state WITH a reason instead of an
-   * unexplained absence, because a control that silently vanishes reads as a rendering bug.
+   * A pass the server reports no tier for (Summarization, which the picker offers, and Custom, a persisted-result type) gets
+   * a disabled state WITH a reason instead of an unexplained absence: a control that silently vanishes reads as a rendering bug.
    */
   it('Q11-A residue: renders a DISABLED control with a reason for the two passes with no tier', () => {
     for (const analysisType of ['Summarization', 'Custom']) {
@@ -284,13 +263,10 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
   });
 
   /**
-   * wave3-spine fixes c08, finding 27. `noTierControl` used to be "a non-empty task that did not resolve",
-   * so ANY unrecognized string - a typo, a binding that was never a task, a seventh analysis type shipped
-   * without a map entry - rendered the assertive sentence "The server does not report a tier for it, so
-   * there is nothing to change here". That is a claim about the SERVER derived from a gap in the CLIENT's
-   * table, and for a task the server does report a tier for it is flatly wrong. The explained-absence shape
-   * is now reserved for `NO_TIER_TASK_VALUES`; everything else renders nothing, exactly as an unbound task
-   * does. Silence says nothing untrue.
+   * The explained-absence shape ("The server does not report a tier for it, so there is nothing to
+   * change here") is reserved for `NO_TIER_TASK_VALUES`: it is a claim about the SERVER, and an
+   * unrecognized string (a typo, a seventh analysis type with no map entry) is only a gap in the CLIENT's
+   * table. Everything else renders nothing, exactly as an unbound task does.
    */
   it('says NOTHING for a task it does not recognize, rather than asserting the server reports no tier', () => {
     for (const unknown of ['Nonsense', 'proofread', 'QA-2', 'Synopsis']) {
@@ -337,8 +313,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(exists('tier-toggle-consent')).toBeFalse();
     expect(pendingWrites().length).toBe(0);
   });
-
-  // ── The consent path ────────────────────────────────────────────────────────
 
   it('does NOT write on the first click when the server asks for consent: it opens the confirm', () => {
     mount(makeDto({ consentRequired: true }));
@@ -416,8 +390,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(component.selectedTier).toBe('fast');
   });
 
-  // ── Disabled WITH a reason ──────────────────────────────────────────────────
-
   it('disables thinking with a reason for every not-ready readiness token', () => {
     const cases: Array<[BookAiTierTaskDto['thinkingReadiness'], string]> = [
       ['taskNotEligible', 'reasonTaskNotEligible'],
@@ -440,19 +412,10 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
   });
 
   /**
-   * THE P0 CASE, AGAINST THE PAYLOAD THE SERVER REALLY SENDS.
-   *
-   * This test used to set only `{ thinkingReadiness: 'languageAlwaysFast' }` and inherit `effectiveTier:
-   * 'fast'` from `makeTask`'s default - and it was green against the live defect, because at the time the
-   * server sent `effectiveTier: "thinking"` for exactly this state whenever the book default was thinking.
-   * The fixture pinned a payload production could not produce, so the assertion below was never exercised.
-   *
-   * The row is now written out in FULL, and it is the row captured verbatim from a live `GET
-   * /api/books/{id}/ai-tier` on an English book whose default had just been PUT to "thinking" under the
-   * be-c01 contract. Every field is stated rather than inherited, so a future change to `makeTask`'s defaults
-   * cannot quietly re-vacuum it. The BOOK DEFAULT is thinking here on purpose: that is the whole point of the
-   * case - the default says thinking, and this task must still read fast because the {task}_{lang} rung
-   * outranks the tier rung.
+   * The payload the server really sends: the row as returned by `GET /api/books/{id}/ai-tier` on an
+   * English book whose default was PUT to "thinking". Every field is stated rather than inherited from
+   * `makeTask`'s defaults, so a default change cannot make the assertion vacuous. The BOOK DEFAULT is thinking on purpose: the task must still read fast because the
+   * {task}_{lang} rung outranks the tier rung.
    */
   it('the English-book Proofread case (language rung) reads as fast, disabled, with the language reason', () => {
     mount(
@@ -472,16 +435,15 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(button('tier-toggle-thinking').getAttribute('aria-checked')).toBe('false');
     expect(button('tier-toggle-thinking').getAttribute('aria-disabled')).toBe('true');
     expect(text('tier-toggle-reason')).toContain('book language');
-    // The three-contradictory-statements bug: the highlighted word, the reason line and the warning all
-    // disagreed. There is no warning to disagree with now, and no dead "follow the book default" link either
-    // (this task carries no override of its own to clear).
+    // The highlighted word, the reason line and the warning must not disagree: there is no warning, and no
+    // dead "follow the book default" link either (this task carries no override of its own to clear).
     expect(exists('tier-toggle-fallback')).withContext('nothing on this control claims thinking').toBeFalse();
     expect(exists('tier-toggle-follow-default')).toBeFalse();
   });
 
   /**
-   * The other two rows of the same P0, on a book default of thinking: LineEdit and BookReview are outside the
-   * tier allowlist, so the default cannot reach them at all. Same rendered shape, different reason token.
+   * On a book default of thinking, LineEdit and BookReview are outside the tier allowlist, so the default
+   * cannot reach them at all. Same rendered shape, different reason token.
    */
   it('a non-allowlisted task reads as fast under a thinking book default, with its own reason and no warning', () => {
     for (const task of ['LineEdit', 'BookReview']) {
@@ -505,10 +467,10 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
   });
 
   /**
-   * THE OTHER HALF OF THE CONTRACT, which the clamp must not swallow: the SAME language-rung state but with
-   * an override the user really did store (a Hebrew book opted in, then switched to English). Here the pill
-   * still reads fast - that is what runs - and the warning DOES appear, because a setting the user made is
-   * not being honoured, and the clear link is offered so they can act on it.
+   * The other half of the contract, which the clamp must not swallow: the SAME language-rung state but
+   * with an override the user really did store (a Hebrew book opted in, then switched to English). The pill
+   * still reads fast (what runs) and the warning DOES appear, because a setting the user made is not being
+   * honoured; the clear link is offered so they can act on it.
    */
   it('a dormant stored opt-in on the language-rung case still warns, and offers the clear link', () => {
     mount(
@@ -552,15 +514,13 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(exists('tier-toggle-fallback')).toBeFalse();
   });
 
-  // ── Fall back visibly ───────────────────────────────────────────────────────
-
   /**
    * The operator kill-switch: the task stores thinking, the `{task}_thinking` key is gone, the run is local.
    *
-   * FIXTURE FIDELITY (be-c01): `effectiveTier` is 'fast' here, not 'thinking'. It reports the tier that will
-   * actually ROUTE, so a killed route reads fast while `storedTier` keeps saying thinking - that PAIRING is
-   * the fallback, and it is the shape the live server sends. The old fixture paired `effectiveTier:
-   * 'thinking'` with `routeNotConfigured`, which the server can no longer produce.
+   * FIXTURE FIDELITY: `effectiveTier` is 'fast' here, not 'thinking'. It reports the tier that will
+   * actually ROUTE, so a killed route reads fast while `storedTier` keeps saying thinking; that PAIRING
+   * is the fallback. `effectiveTier: 'thinking'` with `routeNotConfigured` is a shape the server cannot
+   * produce.
    */
   it('says so out loud when a task set to thinking is actually running fast', () => {
     mount(withTask(makeDto(), 'Proofread', {
@@ -576,8 +536,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(component.selectedTier).toBe('fast');
     expect(text('tier-toggle-reason')).toBe(component.label('reasonRouteNotConfigured'));
   });
-
-  // ── Follow the book default again ───────────────────────────────────────────
 
   it('offers "follow the book default" only when the task carries its OWN override', () => {
     mount(makeDto());
@@ -602,8 +560,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(component.taskStatus!.storedTier).toBeNull();
   });
 
-  // ── The book-default scope ──────────────────────────────────────────────────
-
   it('in book scope it reads the book default and writes it WITHOUT a task', () => {
     mount(makeDto({ tier: 'fast' }), null);
 
@@ -627,14 +583,10 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(exists('tier-toggle-follow-default')).toBeFalse();
   });
 
-  // ── Model identity is internal IP: it must never render ─────────────────────
-
   /**
-   * Carried forward from the deleted dashboard control's f1 pin test, and tightened. The payload no longer
-   * carries provider/model at all (c2 removed the routes array), so this asserts the stronger property: NO
-   * provider name, model id or vendor string appears anywhere in the rendered output, in either language,
-   * on either tier, with the info popover open. The IP decision has to stay pinned somewhere, and this is
-   * now the only component that renders tier UI.
+   * The payload carries no provider/model at all, so this asserts: NO provider name, model id or vendor
+   * string appears anywhere in the rendered output, in either language, on either tier, with the info
+   * popover open. This is the only component that renders tier UI, so the IP decision is pinned here.
    */
   it('never renders a provider, model or vendor name anywhere (model identity is internal IP)', () => {
     const forbidden = ['Ollama', 'ollama', 'OpenRouter', 'gemma', 'Gemma', 'google/', 'Dicta', 'Nemotron', 'GPT', 'Claude'];
@@ -653,12 +605,9 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     }
   });
 
-  // ── he/en parity + no em-dash ───────────────────────────────────────────────
-  //
-  // The enumeration below is MECHANICAL (driven off TIER_TOGGLE_LABEL_KEYS, which is derived from
-  // Object.keys(TIER_TOGGLE_LABELS_HE) in the component), not a hand-copied list: a label added to the
-  // component's maps is picked up here automatically, so it cannot slip past both guards at once the way a
-  // hand-authored list here could.
+  // The enumeration below is driven off TIER_TOGGLE_LABEL_KEYS (derived from
+  // Object.keys(TIER_TOGGLE_LABELS_HE) in the component), not a hand-copied list, so a label added to the
+  // component's maps is picked up here automatically.
 
   it('the derived label key set is not vacuous', () => {
     // Guards against the accessor itself going empty (e.g. a broken export returning []), which would make
@@ -697,8 +646,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
       }
     }
   });
-
-  // ── Failure handling ────────────────────────────────────────────────────────
 
   it('surfaces a load failure with a retry rather than rendering an empty toggle', () => {
     component.bookId = 'book-1';
@@ -783,8 +730,8 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
   });
 
   /**
-   * NO OPTIMISTIC FLIP, measured in the window where an optimistic control would already have moved: the
-   * request is issued and left OPEN, and the pill must still read what the server last said.
+   * NO OPTIMISTIC FLIP: the request is issued and left OPEN, and the pill must still read what the
+   * server last said.
    */
   it('does not move the pill while a write is in flight', () => {
     mount(makeDto());
@@ -820,12 +767,10 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(component.loading).toBeFalse();
   });
 
-  // ── Same-key request supersession (carried forward from the predecessor control) ──
-
   /**
    * The bookId guard is a context-CHANGE guard and does not cover two reads for the SAME book resolving out
-   * of order. Every test in this block holds the requests OPEN across the assertions: an `of()`-based version
-   * would collapse the very window the defect lives in and prove nothing.
+   * of order. Every test in this block holds the requests OPEN across the assertions: an `of()`-based
+   * version would collapse the window the guard lives in and prove nothing.
    */
   it('shows the NEWER answer when two reads for the SAME book resolve out of order', () => {
     component.bookId = 'book-1';
@@ -922,8 +867,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     expect(pending.cancelled).toBeFalse();
   });
 
-  // ── The `saving` latch across a context change ──────────────────────────────
-
   it('clears the saving latch on a book switch, so a late write cannot lock the next book', () => {
     mount(withTask(makeDto(), 'Proofread', { storedTier: 'thinking', effectiveTier: 'thinking' }));
 
@@ -1005,21 +948,16 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
 });
 
 /**
- * THE SHARED PER-BOOK ANSWER (tier-ux-rework fixes c02).
+ * THE SHARED PER-BOOK ANSWER. The dashboard mounts two toggles against one book (the book-default row and
+ * the BookReview row) and the analysis panel a third. They share one answer owned by the service: a write
+ * from one repaints every toggle on the book from the write's own response, and a page load costs one GET.
+ * Private per-toggle snapshots would leave a sibling showing stale state plus a now-false fallback warning.
  *
- * MEASURED DEFECT: the dashboard mounts two of these against one book (the book-default row and the
- * BookReview row) and the analysis panel a third. Each held its own private snapshot, so clicking Fast on the
- * book-default row repainted that row while the toggle higher up the SAME page kept showing thinking plus a
- * now-false fallback warning - even though the write's own response carried that task's new answer. Two
- * identical GETs also fired per dashboard load.
+ * Tests that assert a SIBLING PILL MOVING use an allowlisted task (see `bookOnThinking` for the fidelity
+ * rule), because a BookReview pill can never show 'thinking'.
  *
- * The measurement was taken on the BookReview toggle, before be-c01 clamped `effectiveTier`; that particular
- * pill can no longer show 'thinking' at all, so the tests that assert a SIBLING PILL MOVING use an
- * allowlisted task (see `bookOnThinking` for the fidelity rule). The staleness itself is unchanged - it is a
- * property of the shared answer, not of which task is watching it.
- *
- * Every test below mounts REAL components against the REAL service and holds the requests open, because the
- * property at issue is exactly what happens between two components while a request is in flight.
+ * Every test mounts REAL components against the REAL service and holds the requests open, because the
+ * property at issue is what happens between two components while a request is in flight.
  */
 describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)', () => {
   let http: HttpTestingController;
@@ -1063,9 +1001,9 @@ describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)',
   }
 
   /**
-   * Answers every read currently open for the book. Deliberately not `reads()[0]`: how MANY reads two mounted
-   * toggles produce is the subject of its own test below, and hard-coding one here would make the other tests
-   * fail during setup (with an unanswered toggle) instead of on the assertion they exist to make.
+   * Answers every read currently open for the book, deliberately not `reads()[0]`: how MANY reads two
+   * mounted toggles produce is the subject of its own test, and hard-coding one would fail other tests
+   * during setup (with an unanswered toggle) instead of on their own assertion.
    */
   function flushReads(answer: BookAiTierDto, bookId = 'book-1'): void {
     const pending = reads(bookId);
@@ -1078,17 +1016,11 @@ describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)',
   }
 
   /**
-   * The live shape: the book default is thinking and LinguisticAnalysis is riding it.
-   *
-   * FIXTURE FIDELITY (final-r03). The sibling whose PILL has to move is an ALLOWLISTED task, because since
-   * be-c01 `effectiveTier` is the tier that will actually ROUTE and BookReview / LineEdit are outside
-   * `AiTierPolicy.TieredTasks` - the server reads them `fast` + `taskNotEligible` whatever the book default
-   * says, so a BookReview pill can never show 'thinking' and cannot witness a repaint. An earlier draft of
-   * these fixtures overrode BookReview to `thinking` + `ready`, a payload production cannot produce; that is
-   * the class of fixture that made the language-rung spec vacuous through the original P0. BookReview is
-   * still mounted as the second toggle wherever the property under test is about the CHANNEL rather than the
-   * pill (one GET per page load, adoption, in-flight isolation, the per-instance error and saving state),
-   * which is the dashboard's real pairing.
+   * The live shape: the book default is thinking and LinguisticAnalysis rides it. The pill that moves is
+   * an ALLOWLISTED task: BookReview and LineEdit are outside `AiTierPolicy.TieredTasks`, so the server
+   * reads them `fast` + `taskNotEligible` whatever the default, and a BookReview pill cannot witness a
+   * repaint. BookReview is still the second toggle where the test is about the shared CHANNEL (one GET,
+   * adoption, in-flight isolation, per-instance error and saving state): the dashboard's real pairing.
    */
   function bookOnThinking(): BookAiTierDto {
     return withTask(makeDto({ tier: 'thinking' }), 'LinguisticAnalysis', {
@@ -1286,9 +1218,9 @@ describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)',
   });
 
   /**
-   * THE REAL DASHBOARD SHAPE, measured in the browser: its two toggles do not mount together. The BookReview
-   * row's toggle appears about 140ms after the book-default row's, by which time the first GET has already
-   * finished - so joining an in-flight read is not enough on its own to make a page load cost one GET.
+   * The dashboard's two toggles do not mount together: the BookReview row's appears after the book-default
+   * row's first GET has already finished, so joining an in-flight read is not enough on its own to make a
+   * page load cost one GET.
    */
   it('(b) a toggle mounting AFTER the first read landed adopts that answer instead of reading again', async () => {
     const early = toggle({ task: null });
@@ -1307,9 +1239,8 @@ describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)',
   });
 
   /**
-   * The other half of that bargain (trap b): the held answer must not outlive the toggles. Once the last one
-   * for a book goes away there is nothing left to adopt, so the next visit reads rather than flashing a
-   * snapshot from the previous one.
+   * The held answer must not outlive the toggles. Once the last one for a book goes away there is nothing
+   * left to adopt, so the next visit reads rather than flashing a snapshot from the previous one.
    */
   it('does not hand a previous VISIT\'s answer to a fresh mount', async () => {
     const first = toggle({ task: 'Proofread' });
@@ -1356,20 +1287,17 @@ describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)',
 });
 
 /**
- * tier-ux-rework fixes c04: the `tierChanged` @Output.
+ * The `tierChanged` @Output. A tier change moves the ACTIVE MODEL, which `builtWithDifferentModel` on the
+ * style-baseline / book-summary / book-review statuses is computed from, so a successful write has to tell
+ * its host. What it must NOT tell it:
  *
- * A tier change moves the ACTIVE MODEL, which is what `builtWithDifferentModel` on the style-baseline /
- * book-summary / book-review statuses is computed from - and those rows render inches from this control. So
- * a successful write has to tell its host, and the interesting part is everything it must NOT tell it:
+ *  - a failure or a 409 (nothing moved, so no status went stale);
+ *  - a no-op click, which never reaches the write path;
+ *  - more than ONCE per write however many toggles the shared answer repaints. The emit-count case
+ *    mounts TWO instances, because a one-instance test passes against an emit driven off the shared channel.
  *
- *  - not on a failure or a 409 (nothing moved, so no status went stale);
- *  - not on a no-op click, which never reaches the write path at all;
- *  - and, since c02 made the ANSWER shared across every toggle on the book, exactly ONCE per write however
- *    many toggles that answer repaints. This suite therefore mounts TWO instances for the emit-count case,
- *    because a one-instance test passes just as happily against an emit driven off the shared channel.
- *
- * The window is driven with the testing backend, not `of()`: a request held open across assertions is the
- * only shape in which "the emit happened when the answer landed, not when the click did" is observable.
+ * The window is driven with the testing backend, not `of()`: only a request held open across assertions
+ * makes "the emit happened when the answer landed, not when the click did" observable.
  */
 describe('TierToggleComponent tierChanged (tier-ux-rework fixes c04)', () => {
   let http: HttpTestingController;
@@ -1425,12 +1353,11 @@ describe('TierToggleComponent tierChanged (tier-ux-rework fixes c04)', () => {
   /**
    * The book default is thinking and both ALLOWLISTED tasks are riding it, so a flip really moves both pills.
    *
-   * FIXTURE FIDELITY (final-r03). Only Proofread and LinguisticAnalysis may carry `effectiveTier: 'thinking'`:
-   * since be-c01 the field is the tier that will actually ROUTE, and BookReview / LineEdit are outside
-   * `AiTierPolicy.TieredTasks`, so the server reads them `fast` + `taskNotEligible` whatever the book default
-   * says. `makeDto` already writes those two rows correctly and this helper leaves them alone - an earlier
-   * draft overrode BookReview to `thinking` + `ready`, which is a payload production cannot produce and is
-   * exactly the class of fixture that made the language-rung spec vacuous through the original P0.
+   * FIXTURE FIDELITY: only Proofread and LinguisticAnalysis may carry `effectiveTier: 'thinking'`.
+   * `effectiveTier` is the tier that will actually ROUTE, and BookReview / LineEdit are outside
+   * `AiTierPolicy.TieredTasks`, so the server reads them `fast` + `taskNotEligible` whatever the book
+   * default says. `makeDto` writes those rows correctly; overriding BookReview to `thinking` + `ready`
+   * would be a payload production cannot produce.
    */
   function bookOnThinking(): BookAiTierDto {
     const riding = { storedTier: null, effectiveTier: 'thinking', thinkingReadiness: 'ready', fallbackActive: false } as const;
@@ -1445,9 +1372,9 @@ describe('TierToggleComponent tierChanged (tier-ux-rework fixes c04)', () => {
 
   it('(a) a successful write emits exactly ONE tierChanged, even with two toggles mounted on the book', () => {
     const writer = toggle({ task: null });
-    // The sibling is an ALLOWLISTED task on purpose (final-r03): a BookReview toggle can never show anything
-    // but 'fast', so it cannot witness a repaint - the emit-count half of that pairing is covered by the
-    // per-TASK test below, which keeps the dashboard's real book-default + BookReview shape.
+    // The sibling is an ALLOWLISTED task on purpose: a BookReview toggle can never show anything but
+    // 'fast', so it cannot witness a repaint. The per-TASK test below pairs a
+    // BookReview sibling with a per-task writer.
     const sibling = toggle({ task: 'LinguisticAnalysis' });
     flushReads(bookOnThinking());
     writer.fixture.detectChanges();
@@ -1573,22 +1500,16 @@ describe('TierToggleComponent tierChanged (tier-ux-rework fixes c04)', () => {
 });
 
 /**
- * LAYOUT: the info panel must stay inside the narrow scrolling column it lives in.
+ * LAYOUT: the info panel must stay inside the narrow scrolling column it lives in. Real assertions, not
+ * structure proxies: the suite runs in Chrome with `src/styles.scss` loaded (angular.json test
+ * target), so styles and tokens are live and `getBoundingClientRect()` is real geometry. The popover's
+ * inline edges are measured against its nearest clipping ancestor, not the viewport: a viewport-only
+ * check passes while the copy is cut off by an `overflow: auto` column.
  *
- * WHY THESE ARE REAL ASSERTIONS AND NOT STRUCTURE PROXIES. The suite runs in ChromeHeadless with
- * `src/styles.scss` loaded (angular.json test target), so the component's own stylesheet and the design
- * tokens are both live and `getBoundingClientRect()` returns real geometry. These specs therefore measure the
- * SAME property the browser gate measures: the popover's inline edges against its nearest clipping ancestor,
- * not the viewport. A viewport-only check passes while the copy is being cut off, which is exactly how this
- * shipped: anchored to the 1.15rem `?` wrapper mid-row, an 18rem panel grew straight out through the edge of
- * a ~347px `overflow: auto` column and lost 50-80px of Hebrew and 57px of English, with no horizontal
- * scrollbar to recover it.
- *
- * WHAT THEY DO NOT PROVE. They stand up ONE synthetic scroller of a representative width; they do not prove
- * the three real placements (analysis run tab, book review status row, the book default card) are inside
- * THEIR ancestors at THEIR widths, nor that the copy reads correctly to a human. That is the browser gate's
- * job and it was run. What these pin is the mechanism: row-anchored + clamped, so a future edit that moves
- * the containing block back to the `?` or drops the clamp fails here rather than in a screenshot months later.
+ * Not proved: they use ONE synthetic scroller of a representative width, so the three real placements
+ * (analysis run tab, book review status row, book default card) at their own widths, and how the copy
+ * reads, are the browser gate's job. What they pin is the mechanism, row-anchored and clamped: moving the
+ * containing block back to the `?` or dropping the clamp fails here.
  */
 @Component({
   standalone: true,
@@ -1727,8 +1648,7 @@ describe('TierToggleComponent layout (tier-ux-rework c3 loop-back)', () => {
 
   /**
    * The book default row is the LAST element of the dashboard's scrolling column, so a panel hanging below it
-   * lands past the block-end edge and shows ~7px of itself. It opens block-start there and block-end
-   * everywhere else.
+   * lands past the block-end edge. It opens block-start there and block-end everywhere else.
    */
   it('opens the panel block-start in book scope and block-end in task scope', () => {
     render('book', 'he');
@@ -1747,10 +1667,9 @@ describe('TierToggleComponent layout (tier-ux-rework c3 loop-back)', () => {
   });
 
   /**
-   * The book-default card is a ONE-LINE settings row. The title used to be a bold body-sm flex item with an
-   * auto basis, and because flex line-breaking runs BEFORE flex shrinking its full max-content width decided
-   * the line: the `?` was pushed onto a second flex row and the card rendered 87px tall. The title now takes a
-   * zero basis, so it yields to the control and wraps its own text instead.
+   * The book-default card is a ONE-LINE settings row. Flex line-breaking runs BEFORE flex shrinking, so a
+   * title with an auto basis would decide the line by its max-content width and push the `?` onto a second
+   * flex row; the title takes a zero basis so it yields to the control and wraps its own text.
    */
   it('keeps the info button on the same line as the segmented control in book scope', () => {
     render('book', 'he');

@@ -27,9 +27,9 @@ function ctx(overrides: Partial<AnalysisRunContext>): AnalysisRunContext {
 }
 
 /**
- * c01: the service now WRITES the registry on `job-started` (it owns the run, so it owns the one write
- * that has to outlive the panel). The real {@link JobRegistryService} is a root singleton that injects
- * five HTTP-backed services, so every describe here stubs it - a `TestBed.inject` without it fails with
+ * The service WRITES the registry on `job-started` (it owns the run, so it owns the one write that has
+ * to outlive the panel). The real {@link JobRegistryService} is a root singleton that injects
+ * several HTTP-backed services, so every describe here stubs it - a `TestBed.inject` without it fails with
  * a NullInjector error naming HttpClient rather than the dependency that introduced it.
  */
 function registryStub(): jasmine.SpyObj<JobRegistryService> {
@@ -69,7 +69,7 @@ describe('AnalysisRunOrchestrationService', () => {
 
   describe('shouldUseAsyncJob', () => {
     it('returns true (always) for single-shot whole-chapter types, even with no documentText', () => {
-      // Wave 3 / w7: 'Custom' was a fourth member of this list and is no longer startable.
+      // 'Custom' is not startable and so is not in this list.
       for (const t of ['LinguisticAnalysis', 'LiteraryAnalysis', 'Summarization']) {
         expect(service.shouldUseAsyncJob(ctx({ selectedAnalysisType: t, documentText: '' }))).toBeTrue();
       }
@@ -266,20 +266,16 @@ describe('AnalysisRunOrchestrationService', () => {
 });
 
 /**
- * c01: the bounded read-after-write retry on `loadFinalResultForJob`.
+ * The bounded read-after-write retry on `loadFinalResultForJob`. The read fires the instant the progress
+ * poll reports `succeeded`, before the server may have committed the row; a failure there becomes
+ * `{ kind: 'error' }`, which the panel shows as `runError` and the run dialog latches as FAILED for an
+ * analysis the server did persist.
  *
- * THE DEFECT. This read fires the instant the progress poll reports `succeeded`, and it used to make ONE
- * `getByJob` call whose every failure became `{ kind: 'error' }`. The panel sets `runError` from that and
- * the run dialog latches a FAILED terminal - for an analysis the server had actually persisted. The user
- * reproduced it on a 10-chunk Hebrew Proofread: a failure banner, and the correct analysis sitting there
- * after a browser refresh.
- *
- * WHY THE STUB IS A SUBJECT, ONE PER CALL. Every case here lives in the window between "the request went
- * out" and "it answered". A synchronous `of()` / `throwError()` closes that window inside the subscribe
- * call, so the retry finishes before the first assertion runs and the test passes just as happily against
- * the one-shot version. Holding each attempt open makes "how many requests exist", "which of them have
- * answered" and "what the caller has been told so far" three separately observable facts, and `fakeAsync`
- * + `tick` makes the DELAY between attempts a fact too rather than something inferred from a call count.
+ * The stub is a Subject, one per call. Every case lives in the window between "the request went out"
+ * and "it answered"; a synchronous `of()` / `throwError()` closes that window inside the subscribe call,
+ * so a one-shot version would pass. Holding each attempt open makes "how many requests exist", "which
+ * have answered" and "what the caller has been told" separately observable, and `fakeAsync` + `tick`
+ * makes the DELAY between attempts a fact too.
  */
 describe('AnalysisRunOrchestrationService final-result read-after-write retry (c01)', () => {
   let service: AnalysisRunOrchestrationService;
@@ -470,12 +466,14 @@ describe('AnalysisRunOrchestrationService final-result read-after-write retry (c
 });
 
 /**
- * c02: EVERY string this service composes is localized, and it composes them in the RUN's language.
+ * EVERY string this service composes is localized, and it composes them in the RUN's language.
  *
- * The enumeration in the plan's `## c02 decision` is the checklist; this describe walks it. The
- * assertions are deliberately paired - the exact expected sentence AND "no Latin letters at all in the
- * Hebrew one" - because the exact-sentence half alone would still pass if someone put English into the
- * Hebrew map, and the no-Latin half alone would pass for an empty string.
+ * The assertions are paired - the exact expected sentence AND "no Latin letters at all in the Hebrew
+ * one" - because the exact-sentence half alone would still pass if English were put into the Hebrew
+ * map, and the no-Latin half alone would pass for an empty string.
+ *
+ * A server `{ error }` body is passed through verbatim (`runFailureMessage`), so "no Latin letters"
+ * holds only for the sentences this service composes itself.
  *
  * `ctx.language` is the panel's normalized `bookLanguage`, so composing here in that language puts the
  * same language on the run dialog (book-scoped) and on the panel banner (book-scoped) that render it.
@@ -632,7 +630,7 @@ describe('AnalysisRunOrchestrationService run-string localization (c02)', () => 
       const events: AnalysisRunEvent[] = [];
       const sub = service.loadFinalResultForJob('b', 'c', 'job-1', 'he').subscribe(e => events.push(e));
 
-      // Exhaust the c01 budget (1 + 3) so the TERMINAL error is the one under test.
+      // Exhaust the retry budget (1 + 3) so the TERMINAL error is the one under test.
       for (let i = 0; i < 4; i++) {
         getByJobSubject.error(new HttpErrorResponse({ status: 404 }));
         getByJobSubject = new Subject<AnalysisResultDto>();
@@ -653,7 +651,7 @@ describe('AnalysisRunOrchestrationService run-string localization (c02)', () => 
       const sub = service.doRunAnalysisSync(ctx({ language: 'he', documentText: 'short' }))
         .subscribe(e => events.push(e));
 
-      // A transport failure: Angular's own `err.message` is English and used to shadow the fallback.
+      // A transport failure: Angular's own `err.message` is English and must not shadow the fallback.
       runSubject.error(new HttpErrorResponse({ status: 0, statusText: 'Unknown Error' }));
 
       const error = events.find(e => e.kind === 'error') as { message: string };
@@ -719,30 +717,21 @@ describe('AnalysisRunOrchestrationService run-string localization (c02)', () => 
 });
 
 /**
- * c01 (run-dialog-starting-state-escape): the bounded START budget.
+ * The bounded START budget. The run dialog is MODAL while a run is live and its state (a) lasts until
+ * the first event arrives, so a request that never answers (a socket that accepts and never replies, no
+ * bound in the browser, the dev proxy or this client) would leave the app behind a scrim with an
+ * `inert` background indefinitely.
  *
- * THE DEFECT. The run dialog is MODAL while a run is live, and its state (a) lasts until the first
- * event arrives. Nothing bounded that wait, so a request that never answered left the entire app behind
- * a scrim with an `inert` background and an indeterminate bar, indefinitely - reported by the user as an
- * endless wait on 2026-08-03.
- *
- * THE MEASUREMENT behind the budget (also recorded in the plan's `## c01 decision`): with a socket on
- * :5114 that ACCEPTS the connection and never replies - an API mid-start, or a wedged model runner - a
- * request through the dev proxy was still open at 100 seconds, which was the measuring client's own
- * timeout rather than any bound in the browser, the proxy or this client. The wait genuinely had no
- * ceiling.
- *
- * WHY THE STUBS ARE `NEVER` AND SUBJECTS. Every case here lives in the window between "the request went
- * out" and "it answered". A synchronous `of()` closes that window inside the subscribe call, so the run
- * would resolve before the first assertion and a version with no guard at all would pass. `fakeAsync` +
- * `tick` then makes the BUDGET itself a fact rather than something inferred.
+ * The stubs are `NEVER` and Subjects: every case lives in the window between "the request went out" and
+ * "it answered". A synchronous `of()` closes that window inside the subscribe call, so a version with
+ * no guard at all would pass. `fakeAsync` + `tick` makes the BUDGET itself a fact.
  */
 describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
   /** The one call the sync route makes; held open so the run stays silent. */
   let runSubject: Subject<AnalysisResultDto>;
   /** The async dispatch. Answering it is what proves the server accepted the run. */
   let startAsyncSubject: Subject<{ jobId: string }>;
-  /** c01: the registry this service now writes on `job-started`. */
+  /** The registry this service writes on `job-started`. */
   let registry: jasmine.SpyObj<JobRegistryService>;
 
   /**
@@ -769,7 +758,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
 
   let service: AnalysisRunOrchestrationService;
 
-  /** Sub-threshold Proofread: the SYNC route, which is the route the reported hang took. */
+  /** Sub-threshold Proofread: the SYNC route. */
   function syncCtx(overrides: Partial<AnalysisRunContext> = {}): AnalysisRunContext {
     return ctx({ selectedAnalysisType: 'Proofread', documentText: 'one two three', ...overrides });
   }
@@ -786,14 +775,10 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
     service = build();
   });
 
-  // The ONE assertion on the budget's VALUE rather than its mechanism, and it exists because f01 removed
-  // the accidental fence that used to hold it: both spec files hand-mirrored the literal `180_000`, so a
-  // change to the constant broke them. They now tick RELATIVE to the export, which is right - they test
-  // the mechanism - but it means every other timing assertion here stays green at any value at all.
-  // c02 MEASURED this number as one that MISFIRES (a healthy cold near-threshold Hebrew LineEdit returned
-  // a real result in 394.3s against it) and kept it anyway, choosing to make the misfire RETRACTABLE
-  // instead of raising it, because no constant can bound a local generation whose length varies 13x. That
-  // is a decision with evidence behind it, and it should not be quietly undone by editing one number.
+  // The ONE assertion on the budget's VALUE rather than its mechanism: the other timing assertions tick
+  // RELATIVE to the export, so they stay green at any value. The value can misfire on a healthy slow
+  // SYNC run; the mitigation is that the expiry is RETRACTABLE, because no constant can bound a local
+  // generation whose length varies widely. Do not "fix" a misfire by editing one number.
   it('is 180s, and that is a DECISION with measurements behind it, not a default', () => {
     expect(RUN_START_BUDGET_MS)
       .withContext('c02 measured this budget misfiring at 394.3s and deliberately did NOT raise it - it '
@@ -807,7 +792,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
     const sub = service.runAnalysisAfterSave(syncCtx({ language: 'he' })).subscribe(e => events.push(e));
 
     // The only thing on the channel is the CLIENT-composed opener - which is exactly what the user was
-    // staring at. It must not be mistaken for a sign of life.
+    // showing. It must not be mistaken for a sign of life.
     expect(events.map(e => e.kind)).toEqual(['status']);
 
     tick(RUN_START_BUDGET_MS - 1);
@@ -828,8 +813,8 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
   }));
 
   it('says something DIFFERENT from a run that genuinely failed, in both languages', fakeAsync(() => {
-    // Decision (c). "The run failed" leaves the user nothing to do; "the run did not start" tells them
-    // to try again. One sentence for both facts would re-create the ambiguity this fixes.
+    // "The run failed" leaves the user nothing to do; "the run did not start" tells them to try again.
+    // One sentence for both facts would be ambiguous.
     for (const lang of ['he', 'en'] as const) {
       runSubject = new Subject<AnalysisResultDto>();
       startAsyncSubject = new Subject<{ jobId: string }>();
@@ -850,7 +835,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
 
   it('logs the expiry once, on the console seam this failure mode has no other trace on', fakeAsync(() => {
     // A start-budget expiry leaves NO HTTP error behind to correlate against: the request is still open.
-    // Without this line the only record of it would be the user's screenshot.
+    // Without the log nothing would record it.
     const warn = spyOn(console, 'warn');
     const sub = service.runAnalysisAfterSave(syncCtx()).subscribe();
 
@@ -872,7 +857,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
     const sub = service.runAnalysisAfterSave(asyncCtx()).subscribe(e => events.push(e));
 
     // The dispatch answers one second inside the budget. From here the run is healthy, and a
-    // whole-chapter analysis routinely runs for minutes (Linguistic was measured at ~3 min).
+    // whole-chapter analysis routinely runs for minutes (Linguistic).
     tick(RUN_START_BUDGET_MS - 1_000);
     startAsyncSubject.next({ jobId: 'JOB-1' });
     expect(events.some(e => e.kind === 'job-started')).toBeTrue();
@@ -975,13 +960,9 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
     sub2.unsubscribe();
   }));
 
-  // ── a1: the service OWNS the run ────────────────────────────────────────────────────────────────
-  //
-  // The analysis panel is mounted under an `@if` and destroyed on every Edit-help tab switch. While its
-  // subscription was the only one, that destruction CANCELLED the in-flight `/analyze`: the user's run
-  // stopped, silently, and the run dialog was told `canceled`. `startRun` subscribes the run here, so a
-  // caller detaching is just a caller detaching. The subjects this describe already uses are exactly
-  // what makes that observable: `runSubject.observed` IS "the request is still in flight".
+  // The service OWNS the run. The analysis panel is mounted under an `@if` and destroyed on every
+  // Edit-help tab switch; `startRun` subscribes the run here, so a caller detaching must not cancel the
+  // in-flight `/analyze`. `runSubject.observed` IS "the request is still in flight".
   describe('a1 startRun: the run outlives its caller', () => {
     it('keeps the request alive when the CALLER unsubscribes, and publishes the run while it is in flight', () => {
       const events: AnalysisRunEvent[] = [];
@@ -1015,17 +996,16 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
       sub.unsubscribe();
     });
 
-    // finding 59: `fakeAsync` is the ENFORCEMENT, not a convenience. Every run this service owns carries
+    // `fakeAsync` is the ENFORCEMENT, not a convenience. Every run this service owns carries
     // `withStartTimeout`'s `timer(180_000)`, and a spec that starts a run it never ends leaves that timer
     // pending past its own teardown - a real one, on a real clock, in a suite whose order is randomized.
     // The one it can land in is `logs the expiry once`, which asserts `toHaveBeenCalledTimes(1)` on a
     // `console.warn` spy that a zombie expiry from another spec would make 2. Inside `fakeAsync` a
     // leftover timer FAILS the spec that leaked it, so the ending below is checked rather than remembered.
     it('SUPERSEDES the previous owned run rather than accumulating them', fakeAsync(() => {
-      // c06 (finding 11): this used to assert only that `activeRun.runId` had CHANGED and was truthy,
-      // which `++this.runSeq` satisfies whether or not the previous run was discarded - and it then threw
-      // away the one instrument that could tell the difference by reassigning `runSubject` before looking
-      // at it. The first request is held here instead: `observed` going false IS the supersession.
+      // A changed `activeRun.runId` would not prove supersession (`++this.runSeq` changes it whether or not
+      // the previous run was discarded), so the first request is held instead: `observed` going false IS
+      // the supersession.
       const firstRequest = runSubject;
       const first = service.startRun(syncCtx()).subscribe();
       const firstRunId = service.activeRun?.runId;
@@ -1047,29 +1027,26 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
 
       first.unsubscribe();
       second.unsubscribe();
-      // Unsubscribing the CALLER is a1's whole point: it leaves run 2 owned, in flight, and holding its
+      // Unsubscribing the CALLER leaves run 2 owned, in flight, and holding its
       // start budget. End the run itself.
       runSubject.complete();
     }));
   });
 
-  // ── c06: the abandoned run says SOMETHING ───────────────────────────────────────────────────────
-  //
-  // Two ordinary things leave an owned run with no subscriber at the moment it ends: the author starts
-  // another run (which detaches the panel and supersedes this one), and the Edit-help tab switch that
-  // destroys the panel. a1 made the RUN survive both and left its REPORT behind: every terminal travelled
-  // on a stream that is completed and dropped when the run ends, so it reached whoever happened to be
-  // attached and was otherwise discarded. On the sync route that meant a chapter's analysis disappearing
-  // with no message of any kind, and on any route it meant a 500 or a start-budget expiry leaving the
-  // PREVIOUS result on screen with no banner.
+  // The abandoned run says SOMETHING. Two ordinary things leave an owned run with no subscriber when it
+  // ends: the author starts another run (which detaches the panel and supersedes this one), and the
+  // Edit-help tab switch that destroys the panel. The run survives both, so its terminal must not travel
+  // only on a stream that is completed and dropped when the run ends: on the sync route the analysis
+  // would vanish without a message, and a 500 or a start-budget expiry would leave the PREVIOUS result
+  // on screen with no banner.
   describe('c06 the abandoned run reports something', () => {
     /** The tuple every run surface keys on, and the one a surface claims a pending terminal with. */
     function scope(overrides: Partial<RunTerminalScope> = {}): RunTerminalScope {
       return { bookId: 'b', chapterId: 'c', sceneId: null, analysisType: 'Proofread', ...overrides };
     }
 
-    // finding 59: `fakeAsync` for the reason given on `SUPERSEDES the previous owned run` above - the
-    // superseding run 2 is left owned and holding its 180s start budget unless the run itself is ended.
+    // `fakeAsync` for the reason given on `SUPERSEDES the previous owned run` above: the superseding run 2
+    // is left owned and holding its 180s start budget unless the run itself is ended.
     it('ends the SUPERSEDED run with an explicit terminal on its own stream, not a bare completion', fakeAsync(() => {
       const abandoned: AnalysisRunEvent[] = [];
       let completed = false;
@@ -1095,12 +1072,12 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
       runSubject.complete();
     }));
 
-    // finding 59: same enforcement. Here it is the ASYNC dispatch of run 2 that is never answered, so
+    // `fakeAsync` enforcement again. Here it is the ASYNC dispatch of run 2 that is never answered, so
     // nothing ever proves the server replied and the start budget runs to full term after the spec.
     it('does NOT report a DISPATCHED async job as stopped: the server is still running it', fakeAsync(() => {
       // The registry started its own poll for this job, so supersession costs it only the
-      // orchestration-side poll. Saying it was stopped would be the same false ending a1 removed when it
-      // stopped emitting `run-finished` from the panel's ngOnDestroy.
+      // orchestration-side poll. Saying it was stopped would be a false ending, like emitting
+      // `run-finished` from the panel's ngOnDestroy.
       const abandoned: AnalysisRunEvent[] = [];
       service.startRun(asyncCtx()).subscribe(e => abandoned.push(e));
       startAsyncSubject.next({ jobId: 'job-77' });
@@ -1122,8 +1099,8 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
 
     it('KEEPS a terminal nobody heard, scoped to the unit, for the surface that comes back', () => {
       const sub = service.startRun(syncCtx({ language: 'en' })).subscribe();
-      // The Edit-help tab switch: the only subscriber detaches and the run keeps going, which is a1's
-      // whole point - and is exactly how the terminal below came to reach nothing.
+      // The Edit-help tab switch: the only subscriber detaches and the run keeps going, so a terminal
+      // sent on the dropped stream would reach nothing.
       sub.unsubscribe();
       expect(runSubject.observed).withContext('precondition: the run itself is still in flight').toBeTrue();
 
@@ -1169,7 +1146,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
       sub.unsubscribe();
     });
 
-    // finding 59: same enforcement again - the run that CLEARS the notice is itself left in flight.
+    // `fakeAsync` enforcement again: the run that CLEARS the notice is itself left in flight.
     it('drops a pending notice for the unit that is starting a run of its own', fakeAsync(() => {
       const sub = service.startRun(syncCtx({ language: 'en' })).subscribe();
       sub.unsubscribe();
@@ -1186,19 +1163,11 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
     }));
   });
 
-  // ── c01 (registry-write-survives-unmount): the run's ONE registry write ─────────────────────────
-  //
-  // a1 made this service the OWNER of an async run and the registry the single authority on its state,
-  // but the WRITE that creates the registry row stayed inside `AnalysisPanelComponent.handleRunEvent`.
-  // The panel is `@if`-mounted and its `ngOnDestroy` unsubscribes the run view, so a dispatch POST that
-  // answered after an Edit-help tab switch was published NOWHERE: no Activity Center row, no
-  // per-chapter running mark, no in-panel bar, nothing for a remounted panel to derive its state from,
-  // and only a page reload's `reattach` to recover it.
-  //
-  // This describe is where that write's CONTRACT now lives; it moved here from
-  // `analysis-panel.component.spec.ts` with the code. The end-to-end proof that the write survives the
-  // panel's destruction (a dispatch held open ACROSS an unmount) needs the real panel and lives in that
-  // component's spec.
+  // The run's ONE registry write. The service owns the run, so it makes the write that creates the
+  // registry row on `job-started`; made from the `@if`-mounted panel, a dispatch POST answered after an
+  // Edit-help tab switch would be published NOWHERE (no Activity Center row, no running mark, no in-panel
+  // bar). The end-to-end proof that the write survives the panel's destruction (a dispatch held open
+  // ACROSS an unmount) needs the real panel and lives in `analysis-panel.component.spec.ts`.
   describe('c01 publishing a dispatched job to the registry', () => {
     /** Always-async (LinguisticAnalysis needs no document to take the job route), Hebrew book. */
     function publishCtx(overrides: Partial<AnalysisRunContext> = {}): AnalysisRunContext {
@@ -1265,7 +1234,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
       expect(registry.track).toHaveBeenCalledWith('proofread', 'book-1', 'async-scene', {
         analysisType: 'LinguisticAnalysis',
         chapterId: 'chap-1',
-        // a1: the scene half of the scope is CARRIED, not merely encoded in the label - so a panel
+        // The scene half of the scope is CARRIED, not merely encoded in the label - so a panel
         // showing the CHAPTER can tell this job apart from a chapter-scoped run of the same type.
         sceneId: 'scene-1',
         scopeLabel: 'סצנה',
@@ -1329,7 +1298,7 @@ describe('AnalysisRunOrchestrationService bounded start budget (c01)', () => {
     it('c02: a SYNC run is NEVER published, so the bell gets no row it cannot honor', () => {
       // A sync run persists with a NULL JobId, cannot be reattached, and has no id to track at start.
       // `three-surface-parity.spec.ts` pins the RENDERED consequence; this is the production-source
-      // guard, asserted at the one place a registry write for a run can now be made.
+      // guard, asserted at the one place a registry write for a run can be made.
       const sub = service.startRun(syncCtx()).subscribe();
       runSubject.next({
         id: 'r-1', chapterId: 'c', type: 'Proofread', analysisType: 'Proofread',

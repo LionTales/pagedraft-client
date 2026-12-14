@@ -1,11 +1,9 @@
 /**
  * An analysis result as the API returns it.
  *
- * DELIBERATELY CARRIES NO MODEL IDENTITY. This used to have a `modelName` (provider:model) that the run tab
- * and the history tab rendered beside the result heading, so a finished run displayed e.g.
- * "ספרותי (Ollama:gemma4:12b)". Which model ran is internal IP and changes over time, so the server stopped
- * sending it. Do not re-add it here: the field no longer exists on the wire, and AiTierResultSurface-
- * DeidentificationTests (API) fails if it comes back.
+ * DELIBERATELY CARRIES NO MODEL IDENTITY: which model ran is internal IP and changes over time, so the
+ * server does not send it. Do not add a `modelName` (provider:model) field: the API's
+ * AiTierResultSurfaceDeidentificationTests fails if one comes back on the wire.
  */
 export interface AnalysisResultDto {
   id: string;
@@ -20,20 +18,18 @@ export interface AnalysisResultDto {
   sceneId?: string | null;
   bookId?: string | null;
   language?: string | null;
-  /** True when the Proofread run produced no changes - including a genuinely-clean result. No longer drives the Run-tab warning by itself; use proofreadResultUnreliable for that. */
+  /** True when the Proofread run produced no changes, including a genuinely clean result. Does not drive the Run-tab warning; proofreadResultUnreliable does. */
   proofreadNoChangesHint?: boolean;
   /** True when the proofread result is untrustworthy (model returned empty or content unrelated to input). Drives the Run-tab "unreliable result" warning; clean text leaves this false. */
   proofreadResultUnreliable?: boolean;
   /**
-   * INFORMATIONAL only (character-register-editing d1 section 4): this result was produced BEFORE the
-   * book's character register was last changed, so the character facts the model was given may since
-   * have been corrected. Never means the result is wrong, and nothing on the server re-runs, archives
-   * or invalidates anything because of it.
+   * INFORMATIONAL only: this result was produced BEFORE the book's character register last changed, so
+   * the character facts the model was given may since have been corrected. Never means the result is
+   * wrong; nothing on the server re-runs, archives or invalidates anything because of it.
    *
-   * Server-computed at READ time (`register.UpdatedAt` vs `result.CreatedAt`) and gated to the analysis
-   * types that actually pull the register into their prompt, so any other type reports false. It also
-   * reports false on a FRESHLY produced result (`POST .../analyze`), which is correct: the run just saw
-   * the current register. It becomes true only on a read-back route, i.e. `getHistory` and `getByJob`.
+   * Server-computed at READ time (`register.UpdatedAt` vs `result.CreatedAt`), only for analysis types
+   * that pull the register into their prompt (false for any other). False on a FRESH result (`POST
+   * .../analyze`); true only on a read-back route (`getHistory`, `getByJob`).
    */
   characterRegisterStale?: boolean;
   /** Active/Archived status of this analysis result. */
@@ -43,13 +39,9 @@ export interface AnalysisResultDto {
 }
 
 /**
- * The body of `POST .../analyze`, as this client sends it.
- *
- * Wave 3 / w7: `templateId` and `customPrompt` are GONE FROM HERE. Both belonged to the free-form
- * Custom pass and its save-as-template companion, which this wave retired from the UI; `templateId`
- * had in fact been dead for longer than that, with no writer anywhere in the client. The API still
- * accepts both fields and still runs `AnalysisType.Custom` when asked - this interface describes what
- * the client sends, and the client no longer sends either. Re-adding one is re-opening the surface.
+ * The body of `POST .../analyze`, as this client sends it. The API also accepts `templateId` and
+ * `customPrompt` for the Custom pass; the client has no surface that sends either, and adding one back
+ * re-opens that surface.
  */
 export interface RunAnalysisRequest {
   stream?: boolean;
@@ -59,30 +51,19 @@ export interface RunAnalysisRequest {
 }
 
 /**
- * EVERY analysis type this client knows how to NAME. The full vocabulary, not the picker's menu.
+ * EVERY analysis type this client knows how to NAME: the full vocabulary, not the picker's menu.
  *
- * `value` IS THE WIRE VALUE (the API's `AnalysisType` enum) and may never be renamed here: it is what
- * `POST .../analyze` carries, what every persisted `AnalysisResult` row holds, and what the repair-config
- * and tier-routing keys are looked up by. `label` is a DISPLAY string and nothing else - see the Wave 3 /
- * w6 note on {@link ANALYSIS_TYPE_LABELS} for the one that changed.
+ * `value` IS THE WIRE VALUE (the API's `AnalysisType` enum) and is never renamed here: `POST .../analyze`
+ * carries it, every persisted `AnalysisResult` row holds it, and repair-config and tier-routing keys are
+ * looked up by it. `label` is a display string only (see {@link ANALYSIS_TYPE_LABELS}).
  *
- * ── Wave 3 / w7 (Q5): THIS LIST AND THE PICKER'S LIST ARE NOW DIFFERENT SETS ──────────────────────
- * Until w7 there was one constant, and it fed TWO surfaces that only happened to want the same thing:
- * the analysis panel's run-tab picker (what you can START) and the history tab's type-filter chips
- * (what you can FIND). w7 retires the Custom free-form pass from the product, and the scope fence on
- * that removal is explicit: the API keeps `AnalysisType.Custom`, keeps its persisted rows, and keeps
- * its repair-config entry, so an author who ran Custom before this release still has those results and
- * must still be able to read them.
+ * This list drives the history tab's type-filter chips (what you can FIND) and the task-key partition
+ * oracle in `ai-task-key.spec.ts`; {@link STARTABLE_ANALYSIS_TYPES} drives the run-tab picker (what you
+ * can START). The API keeps `AnalysisType.Custom` and its persisted rows, so `Custom` stays here or
+ * those results lose their filter chip.
  *
- * Deleting the entry from the single shared constant would have satisfied the picker and silently
- * taken the history FILTER CHIP with it, leaving those results reachable only by scrolling "All". So
- * the constant is SPLIT instead: this one stays complete and drives the filter chips (and the
- * task-key partition oracle in `ai-task-key.spec.ts`, which is about the vocabulary, not the menu),
- * and {@link STARTABLE_ANALYSIS_TYPES} below drives the picker.
- *
- * ADDING A TYPE: add it here, then decide DELIBERATELY whether it belongs in the startable list too.
- * REMOVING a type from the product: remove it from the startable list only. It stays here for as long
- * as a persisted row can carry it, which is forever unless a migration says otherwise.
+ * ADDING A TYPE: add it here, then decide DELIBERATELY whether it is startable too. REMOVING a type from
+ * the product: remove it from the startable list only; it stays here while a persisted row can carry it.
  */
 export const ANALYSIS_TYPES = [
   { value: 'Proofread', label: 'Proofread' },
@@ -97,49 +78,33 @@ export const ANALYSIS_TYPES = [
 type NotCustom = { value: 'Custom' };
 
 /**
- * The strict-subset element type {@link STARTABLE_ANALYSIS_TYPES} is typed as: every member of
- * {@link ANALYSIS_TYPES} except the one whose `value` is `'Custom'`. This is what makes the subset
- * relation a TYPE-level fact rather than only a runtime one pinned by a test (finding C11) - a future
- * edit that widened the filter back to the full vocabulary would fail to compile against this type, not
- * merely fail a spec.
+ * The element type of {@link STARTABLE_ANALYSIS_TYPES}: every member of {@link ANALYSIS_TYPES} except
+ * `'Custom'`. Dropping the type guard below fails to compile. The guard's predicate is NOT checked by
+ * the compiler: widening it back to the full vocabulary still compiles, and only the spec catches it.
  */
 type StartableAnalysisType = Exclude<(typeof ANALYSIS_TYPES)[number], NotCustom>;
 
 /**
- * The passes an author can START, i.e. the run-tab picker's buttons, in the order it renders them.
+ * The passes an author can START: the run-tab picker's buttons, in the order it renders them.
  *
- * A strict subset of {@link ANALYSIS_TYPES}, enforced structurally by {@link StartableAnalysisType}
- * above (and, redundantly, still pinned dynamically by `analysis-labels.spec.ts` as a regression check
- * on the actual runtime contents). `Custom` is the one member of the full vocabulary that is
- * deliberately NOT here: Wave 3 / w7 retired the free-form prompt surface in favour of the Show
- * assistant, which is the product's ask surface now. Nothing else about Custom was removed - see the
- * note on {@link ANALYSIS_TYPES}.
+ * A strict subset of {@link ANALYSIS_TYPES}, enforced by {@link StartableAnalysisType} and pinned at
+ * runtime by `analysis-labels.spec.ts`. `Custom` is deliberately absent: the Show assistant is the
+ * product's ask surface. Custom results stay readable; see {@link ANALYSIS_TYPES}.
  */
 export const STARTABLE_ANALYSIS_TYPES: readonly StartableAnalysisType[] =
   ANALYSIS_TYPES.filter((t): t is StartableAnalysisType => t.value !== 'Custom');
 
 /**
- * Shared he/en label maps for analysis types. Used by every surface that shows a
- * human-readable analysis-type label (analysis-panel, analysis-run-tab,
- * analysis-history-tab) so all three stay in sync. The canonical Hebrew values are
- * the SHORT forms ('לשוני', 'ספרותי') used on picker buttons.
+ * Shared he/en label maps for analysis types, so every surface that shows a human-readable type label
+ * agrees. The Hebrew values are the SHORT forms ('לשוני', 'ספרותי') used on picker buttons.
  *
- * ── Wave 3 / w6 (Q9-C): `Summarization` IS DISPLAYED AS "Chapter recap" / "תמצית פרק" ──────────────
- * The pass used to be labelled "Summarize" / "סיכום", which collided head-on with the book-level build
- * this wave settled as "Book briefs" / "תקצירי ספר" - and in Hebrew it collided twice, because the
- * legacy name of that same book-level build is "סיכום הספר". The guides burned two sections and an FAQ
- * entry keeping the two apart and the confusion survived, which is why Q9 chose to rename rather than
- * only annotate.
+ * `Summarization` reads "Chapter recap" / "תמצית פרק" so it cannot be confused with the book-level build
+ * "Book briefs" / "תקצירי ספר" (which the guides also call "סיכום הספר"): "תמצית פרק" shares no root with
+ * "תקציר" (ק.צ.ר), is not "סיכום" (ס.כ.ם), and carries its own scope word, פרק. Native-reviewed, not a
+ * draft (`src/docs/HEBREW_NATIVE_REVIEW.md`, section "The renamed pass").
  *
- * THE NEW HEBREW AVOIDS BOTH COLLIDING WORDS. "תמצית פרק" shares no root with "תקציר" (ק.צ.ר) and is
- * not "סיכום" (ס.כ.ם); it also carries its own scope word, פרק, so the label states what it is scoped
- * to. CLEARED by the owner's native-speaker sweep (2026-08-11, `src/docs/HEBREW_NATIVE_REVIEW.md`,
- * group 2), not a draft.
- *
- * THE KEYS ARE WIRE VALUES AND DID NOT MOVE. `Summarization` is still what the client sends, what the
- * server persists and what a history row read back from the database carries, so an older result renders
- * under the new label with no migration and no dual-read. Renaming a key here would break every one of
- * those at once; this map is a display mapping and is the correct place to absorb a label change.
+ * The keys are WIRE values: what the client sends, the server persists and a history row carries. Absorb
+ * a label change here; renaming a key breaks all three at once.
  */
 export const ANALYSIS_TYPE_LABELS: {
   he: Record<string, string>;
@@ -150,7 +115,7 @@ export const ANALYSIS_TYPE_LABELS: {
     LineEdit: 'עריכת שורה',
     LinguisticAnalysis: 'לשוני',
     LiteraryAnalysis: 'ספרותי',
-    // CLEARED, not draft (2026-08-11 native sweep). Was 'סיכום'; see the collision note above.
+    // Native-reviewed, not a draft. Not 'סיכום': see the collision note above.
     Summarization: 'תמצית פרק',
     Custom: 'מותאם',
   },
@@ -165,20 +130,13 @@ export const ANALYSIS_TYPE_LABELS: {
 };
 
 /**
- * Wave 3 / w6 (Q9-C's second half): THE RELATIONSHIP STATEMENT, ON THE SURFACE.
- *
- * The decision was rename AND state on the surface what the pass does and does not feed, because the
- * guides already tried explaining it in three places and the confusion survived. The statement is
- * therefore rendered in the product, in TWO places, and it lives here so those two cannot drift:
- *
- *  - {@link pass}   on the chapter analysis Run tab, whenever the recap pass is the selected one. Said
- *                   from the pass's side: this is what you get, and this is what it does not feed.
- *  - {@link briefs} on the book-briefs row of the book dashboard, which is the OTHER end of the same
- *                   confusion (the author who ran the recap on every chapter and wonders why the briefs
- *                   are still not built). Said from the briefs' side, naming the pass by its new label.
- *
- * No em-dash and no en-dash in either sentence. Hebrew is CLEARED, not draft (2026-08-11,
- * `src/docs/HEBREW_NATIVE_REVIEW.md`, group 2) - see the note on {@link ANALYSIS_TYPE_LABELS} above.
+ * What the chapter recap pass does and does not feed, rendered in TWO places from this one constant so
+ * they cannot drift:
+ *  - `pass` on the chapter analysis Run tab, said from the pass's side;
+ *  - `briefs` on the book dashboard's book-briefs row, said from the briefs' side and naming the pass by
+ *    its label.
+ * No em-dash and no en-dash in either sentence. The Hebrew is native-reviewed, not a draft
+ * (`src/docs/HEBREW_NATIVE_REVIEW.md`, section "The renamed pass").
  */
 export const CHAPTER_RECAP_RELATIONSHIP: {
   pass: { he: string; en: string };
@@ -193,12 +151,6 @@ export const CHAPTER_RECAP_RELATIONSHIP: {
     en: 'The book briefs are a separate build. Running Chapter recap on every chapter does not produce them.',
   },
 };
-
-// Wave 3 / w7: `PromptTemplateDto` LIVED HERE. Its only two readers were `AnalysisService.getTemplates()`
-// and `createTemplate()`, which existed for the save-as-template button beside the Custom prompt box.
-// The button and the pass are gone, so both service methods and this shape went with them. The API's
-// `TemplatesController` and its `PromptTemplate` entity are untouched and still serve `/api/templates`;
-// this client simply has no surface that reads or writes a template any more.
 
 /** Unified suggestion model used in the UI for Proofread and Line Edit. */
 export interface AnalysisSuggestion {
@@ -265,11 +217,10 @@ export interface AnalysisProgressDto {
    */
   estimatedRemainingSeconds?: number | null;
   /**
-   * Whole-book REVIEW build-shape (wb4-c06). Populated ONLY on a BookReview build's TERMINAL progress poll —
-   * the LIVE build-completion channel for the window/continuity/failed-window provenance the persisted status
-   * probe reports as 0/false. Undefined/null on every other progress route and before a review build reaches
-   * its terminal. The review status row captures these at the terminal so the "N windows[, continuity pass]"
-   * detail + the "N windows failed" partial warning survive the post-build status refresh (which zeroes them).
+   * Whole-book REVIEW build shape, populated ONLY on a BookReview build's TERMINAL progress poll; absent or
+   * null on every other progress route and before the terminal. The persisted status probe reports these as
+   * 0/false, so the review status row captures them at the terminal to keep the "N windows[, continuity
+   * pass]" detail and the "N windows failed" warning across the post-build status refresh.
    */
   bookReviewWindowCount?: number | null;
   bookReviewRanContinuityReduce?: boolean | null;

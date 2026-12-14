@@ -1,42 +1,33 @@
 <!--
-  Product assistant: the ASSISTANT TAB BODY of the app dock (chatbot phase A, c2; merged in A.1, w1).
+  Product assistant: the ASSISTANT TAB BODY of the app dock. The dock owns the launcher, backdrop,
+  drawer shell, tab strip and close and widen controls; this is the conversation itself, rendered only
+  while the assistant tab is showing, which keeps it out of the activity tab.
 
-  There is no launcher, no backdrop and no drawer shell here any more. The dock owns all three, plus
-  the tab strip that carries this surface's title and the close and widen controls. What is left is the
-  conversation itself, rendered only while the assistant tab is the one showing, which is what keeps it
-  out of the activity tab.
-
-  SHOW C1 gave this surface history: the bar below carries the affordance that opens the list of
-  previous conversations, and opening one REPLACES this transcript with the stored one. What is still
-  absent, and must stay absent, is the quota vocabulary (tokens, credits, usage), which needs a metering
-  backend that does not exist.
-
-  The bar's other control now reads "new conversation" rather than "clear": under C1 the conversation it
-  steps away from stays listed and reopenable, so copy promising a destruction would be false.
+  No quota vocabulary (tokens, credits, usage): it needs a metering backend that does not exist.
 -->
 
 @if (isTabShowing$ | async) {
   <div class="pc-pane">
 
-    <!-- ── BOOK CONTEXT LINE (phase B) ───────────────────────────────────────────────────────────
-         A compact statement of WHICH book the assistant is looking at, directly under the dock's tab
-         strip. Rendered only inside a book; outside one there is nothing to state and the line is
-         absent rather than saying "no book", which would turn a normal condition into a warning.
+    <!-- BOOK CONTEXT LINE: a compact statement of WHICH book the assistant is looking at, directly
+         under the dock's tab strip. Rendered only inside a book; outside one there is nothing to state
+         and the line is absent rather than saying "no book", which would turn a normal condition into
+         a warning.
 
          THE VISUAL LANGUAGE IS A FACT, NOT A SETTING: no chevron, no control, nothing clickable. The
          way to change which book Show sees is to be in a different book, and an affordance here would
          promise a book picker this drawer does not have.
 
-         `dir="auto"` on the TITLE only: the book's name is in the book's language, which need not be
-         the chrome's, and its direction is the one thing about this line that follows the book. The
-         label beside it is chrome and stays in the chrome direction. -->
+         `dir="auto"` on the TITLE (and the chapter below), never the label: the book's name is in the
+         book's language, which need not be the chrome's. The label beside it is chrome and stays in the
+         chrome direction. -->
     @if (book) {
       <div class="pc-book-context" [attr.aria-label]="bookContextAriaLabel">
         <span class="pc-book-context-icon" aria-hidden="true">▪</span>
         <span class="pc-book-context-label">{{ label('bookContextLabel') }}</span>
         <span class="pc-book-context-title" dir="auto">{{ bookTitleLabel }}</span>
 
-        <!-- THE OPEN CHAPTER (a2). Absent when none is open, exactly as the whole line is absent
+        <!-- THE OPEN CHAPTER. Absent when none is open, exactly as the whole line is absent
              outside a book: no chapter is a normal state (an empty book, the book-review dashboard, the
              import or export page) and rendering "no chapter" would turn it into a warning.
 
@@ -56,28 +47,20 @@
       </div>
     }
 
-    <!-- ── The conversation bar (A.1, w2; history added by C1) ───────────────────────────────────
-         TWO CONTROLS WITH DIFFERENT AVAILABILITY RULES, which is why the bar itself is now always
+    <!-- THE CONVERSATION BAR: two controls with different availability rules, so the bar is always
          rendered and only its second half is gated.
 
-         HISTORY is always offered, INCLUDING in the empty state, and that is the case that matters
-         most: a fresh session with nothing on screen is exactly when an author reaches for the
-         conversation they held yesterday. Gating it on "there is something to clear" would hide the
-         feature precisely where it is needed.
+         HISTORY is always offered, INCLUDING in the empty state: a fresh session is exactly when an
+         author reaches for yesterday's conversation.
 
-         NEW CONVERSATION is still rendered only once there is a conversation to step away from, so the
-         empty state has nothing to mis-click, and it is still gated behind a second,
-         differently-labelled click. What changed is what it promises: the conversation it leaves stays
-         listed, so the copy says "new", never "clear". -->
+         NEW CONVERSATION renders only once there is a conversation to step away from, behind a second,
+         differently-labelled click. The conversation it leaves stays listed, so the copy says "new",
+         never "clear". -->
     <div class="pc-conversation-bar">
-      <!-- NO `aria-label` HERE, and its absence is the point (sweep01, the second site of f01's class).
-           An `aria-label` REPLACES the name computed from a button's contents rather than adding to it,
-           so `historyTriggerAria` ("פתיחת רשימת השיחות הקודמות") was discarding the visible
-           `historyTrigger` ("שיחות קודמות") the author is looking at. In Hebrew the two are not even
-           substrings of one another - the aria copy prefixes the definite article - so the announced
-           name and the visible name disagreed and voice control could not address the button by what it
-           reads. The visible label names the control and `aria-expanded` carries the state; nothing was
-           left for a label to add. -->
+      <!-- NO `aria-label` HERE, on purpose. An `aria-label` REPLACES the name computed from a button's
+           contents, so one that does not contain the visible `historyTrigger` text leaves voice control
+           unable to address the button by what it reads. The visible label names the control and
+           `aria-expanded` carries the state. -->
       <button
         class="pc-history-toggle"
         type="button"
@@ -113,10 +96,9 @@
       }
     </div>
 
-    <!-- ── HISTORY (C1) ──────────────────────────────────────────────────────────────────────────
-         REPLACES the transcript rather than sitting beside it. The drawer is narrow by default and
-         full-height, so a list alongside a conversation would leave neither readable; the transcript
-         is not destroyed by being covered, and the bar above goes back to it.
+    <!-- HISTORY REPLACES the transcript rather than sitting beside it. The drawer is narrow by
+         default and full-height, so a list alongside a conversation would leave neither readable; the
+         transcript is not destroyed by being covered, and the bar above goes back to it.
 
          The composer and the grounding note go with it: there is nothing to send a question INTO
          while the author is choosing which conversation to send it to. -->
@@ -130,12 +112,11 @@
         (deleted)="onConversationDeleted($event)" />
     } @else {
 
-      <!-- ── Transcript ────────────────────────────────────────────────────────────────────────── -->
       <div class="pc-body" #scroller aria-live="polite">
 
         @if (entries.length === 0 && !pending) {
           @if (showBookEmptyState) {
-            <!-- THE TUTORING EMPTY STATE (phase B): inside a book that has no briefs yet.
+            <!-- THE TUTORING EMPTY STATE: inside a book that has no briefs yet.
                  Not an apology and not a refusal. It states the condition, says what becomes possible
                  once it is met, carries the REAL build action, and previews the questions that will then
                  be answerable, so the author leaves knowing both what to do and what it buys them. The
@@ -166,16 +147,15 @@
                  because the refusal behaviour is the property that makes it trustworthy and the author
                  should meet it up front rather than the first time it fires. -->
             <div class="pc-empty">
-              <!-- Show's own avatar, not a generic glyph (f03): this is the one screen whose entire job is
+              <!-- Show's own avatar, not a generic glyph: this is the one screen whose entire job is
                    to introduce the assistant by name, so the face beside that name has to be its own.
                    Decorative: the heading right below already says "Show", so a screen reader must not
                    hear the name twice. -->
               <img class="pc-empty-icon" src="/assistant/show-header.png" alt="" aria-hidden="true" />
               <p class="pc-empty-title">{{ label('emptyTitle') }}</p>
-              <!-- f01 (review finding #5): "I answer only from the guides" is only true outside a book.
-                   Inside one with briefs built, this branch is what greets the author (the tutoring branch
-                   above only fires while briefs are NOT built), so it needs the same book/no-book split the
-                   grounding note already has. -->
+              <!-- "I answer only from the guides" is true only outside a book. Inside one with briefs
+                   built this branch greets the author (the tutoring branch above fires only while briefs
+                   are NOT built), so it has the same book/no-book split as the grounding note. -->
               <p class="pc-empty-body">{{ label(book ? 'emptyBodyBook' : 'emptyBody') }}</p>
               <p class="pc-empty-examples-title">{{ label('emptyExamplesTitle') }}</p>
               <div class="pc-examples">
@@ -195,7 +175,7 @@
             <div class="pc-turn pc-turn--user">
               <span class="pc-role">{{ label('roleUser') }}</span>
               <div class="pc-bubble pc-bubble--user" dir="auto">{{ user.text }}</div>
-              <!-- a2: this turn was re-asked from a clarify chip, so it was scoped to a chapter the
+              <!-- This turn was re-asked from a clarify chip, so it was scoped to a chapter the
                    author picked rather than to whatever is open. Shown only in that case: a chip re-asks
                    the SAME sentence, so without this the transcript would carry the identical question
                    twice with nothing to say why the answers differ. On an ordinary turn the context line
@@ -213,49 +193,35 @@
                  The ANSWER's `dir` comes from the SERVER's answer language, not from re-detecting the
                  script here, so a Hebrew answer reads RTL even inside English chrome. It is scoped to
                  `.pc-answer` rather than put on the whole bubble on purpose: the citation below is
-                 CHROME, in the app language, and inheriting the answer's direction laid an English
+                 CHROME, in the app language, and inheriting the answer's direction would lay an English
                  citation out right-to-left under a Hebrew answer. -->
             <div class="pc-turn pc-turn--assistant">
-              <!-- SPEAKER ATTRIBUTION (f2, 8c). The face rides the role label on every assistant turn,
-                   which deliberately overrides the "his face never renders twice on one screen" rule
-                   recorded in core/i18n/chat-strings.ts - see that comment block for why the exception
-                   is worth it here and was not worth it for the in-pane header f02 removed. `alt=""` +
-                   `aria-hidden="true"` because the span beside it already says his name, and an
-                   accessible name here would announce him twice per turn. -->
+              <!-- SPEAKER ATTRIBUTION. The face rides the role label on every assistant turn, a
+                   deliberate exception to the once-per-chrome-surface rule in core/i18n/chat-strings.ts
+                   (see that comment block for why). `alt=""` + `aria-hidden="true"` because the span
+                   beside it already says his name; an accessible name would announce him twice. -->
               <span class="pc-role"
                 ><img class="pc-role-icon" src="/assistant/show-header.png" alt="" aria-hidden="true" />{{ label('roleAssistant') }}</span
               >
               <div class="pc-bubble pc-bubble--assistant">
-                <!-- MIXED DIRECTION (phase B). The answer runs in the server's answer language, and
-                     `blockDirBase` tells the renderer what that is so any BLOCK inside it written mostly
-                     in the other script gets its own `dir`. That is the case this todo is about: a
-                     Hebrew drawer quoting an English chapter brief, and an English drawer quoting a
-                     Hebrew one. A block that agrees with the answer carries no attribute at all, so the
-                     markup only marks real switches. See core/i18n/text-direction.ts for why this is
-                     script-majority rather than dir="auto" (a Hebrew paragraph opening with "PageDraft"
-                     would flip whole under auto). -->
+                <!-- MIXED DIRECTION. `blockDirBase` gives the renderer the answer's language, so any BLOCK
+                     written mostly in the other script (a Hebrew answer quoting an English chapter brief,
+                     or the reverse) gets its own `dir`; a block that agrees carries none. See
+                     core/i18n/text-direction.ts for why this is script-majority rather than dir="auto"
+                     (a Hebrew paragraph opening with "PageDraft" would flip whole under auto). -->
                 <div class="pc-answer" [attr.dir]="dirFor(answer.language)">
                   <app-markdown-text [text]="answer.text" [blockDirBase]="dirFor(answer.language)" />
                 </div>
 
-                <!-- THE CLARIFYING QUESTION's chips (a2, d2 section (5)).
-                     The server asked which chapter, so answering it costs a TAP rather than a retyped
-                     sentence: each chip re-asks the same question with that chapter supplied as the
-                     ambient key, which resolves it by identity instead of by a number the 0-based wire
-                     and the 1-based label could disagree about.
+                <!-- THE CLARIFYING QUESTION's chips. Each re-asks the same question with that chapter as
+                     the ambient key, resolving it by identity instead of by a number the 0-based wire
+                     and the 1-based label could disagree about. Present only when the server asked and
+                     the book has more than one chapter (see `clarifyFor`). Buttons, not links: they send
+                     a request, they do not navigate.
 
-                     Rendered only when the server's flag is true AND this book has more than one chapter
-                     (see `clarifyFor`). The server computes the flag from its own selection and is false
-                     by construction whenever a chapter resolved, so these chips cannot appear on a
-                     question the open chapter already answered. Buttons, not links: they send a request,
-                     they do not navigate. -->
-                <!-- WITHDRAWN once the book moves on. The chips hang on an answer that survives a book
-                     switch, so they outlive the book they were offered for, and re-asking sends whatever
-                     book is open now. Offering a chapter of the previous book would put its id on a
-                     request about this one, where the server cannot resolve it and falls back to the
-                     ORDER, grounding the answer in whichever chapter happens to hold that number.
-                     `chooseChapter` refuses as well; a rule enforced on one side only is one wire change
-                     from being no rule at all. -->
+                     WITHDRAWN once the book moves on: re-asking sends the book open now, and a previous
+                     book's chapter id would make the server fall back to the ORDER and ground the answer
+                     in the wrong chapter. `chooseChapter` refuses as well. -->
                 @if (answer.clarify; as clarify) {
                   @if (clarifyIsCurrent(clarify)) {
                     <div class="pc-clarify" data-testid="pc-clarify">
@@ -282,11 +248,10 @@
                   <p class="pc-book-thin" data-testid="pc-book-thin">{{ bookThinNote }}</p>
                 }
 
-                <!-- BOOK-ARTIFACT CITATIONS (phase B). Its own row above the guide citation, and its own
-                     label, because the two say different things about where an answer came from: one is
-                     the product's documentation, the other is the author's own manuscript. A chip with a
-                     destination is a link; one without is a plain span, which is the todo's rule - an
-                     artifact with no surface renders UNLINKED rather than dead. -->
+                <!-- BOOK-ARTIFACT CITATIONS. Their own row above the guide citation, with their own
+                     label: one is the product's documentation, the other the author's own manuscript.
+                     A chip with a destination is a link; one without is a plain span, so an artifact
+                     with no surface renders UNLINKED rather than dead. -->
                 @if (answer.artifactRefs.length) {
                   <div class="pc-citation pc-citation--book" data-testid="pc-book-citation">
                     <span class="pc-citation-label">{{ label('citationBook') }}</span>
@@ -312,13 +277,8 @@
                 @if (answer.guideIds.length) {
                   <!-- CITATION. A feature, not a footnote: it is how the author discovers that the
                        guides exist and which one to open next, so it is inside the answer card, on its
-                       own line, named rather than numbered.
-
-                       A.2/c1: each chip is now a LINK to that guide's reader page. Until this shipped the
-                       chip named a document at an author who had no way to open it, which is the whole
-                       reason the reader was built. Clicking one CLOSES the dock (see `openCitation`) - the
-                       drawer would otherwise sit over the page it just sent you to, and the transcript
-                       survives a close, so nothing is lost by getting out of the way. -->
+                       own line, named rather than numbered. Each chip links to that guide's reader page,
+                       and clicking one CLOSES the dock (see `openCitation`). -->
                   <div class="pc-citation">
                     <span class="pc-citation-label">{{ citationLabel(answer.guideIds) }}</span>
                     <span class="pc-citation-list">
@@ -333,21 +293,16 @@
                   </div>
                 }
 
-                <!-- ── FEEDBACK (Show C2, mount #1) ────────────────────────────────────────────────
-                     ONE LINE, and that is the todo's acceptance criterion rather than a boast: three
-                     inputs and the widget does the rest through `FeedbackService` - the voter identity,
-                     the route, the open book and chapter, the locale. Mounting it on a proofread
-                     suggestion card later is this same line with a different `area` and `targetId`.
+                <!-- FEEDBACK. The widget reaches `FeedbackService` for everything else (voter, route,
+                     open book and chapter, locale), so another mount is this line with its own `area`.
 
-                     `answer.messageId` is C1's PERSISTED id, not the transcript's local counter. It is
-                     null when the answer's persistence write faulted, and the widget renders NOTHING for
-                     a null rather than a button whose vote could never be stored. It is deliberately NOT
-                     guarded here: the widget owns that rule so no host can forget it.
+                     `answer.messageId` is the PERSISTED id, not the transcript's local counter, and null
+                     when the answer's write faulted. Not guarded here: the widget renders nothing for a
+                     null, and owns that rule so no host can forget it.
 
-                     Placed in the bubble's FOOTER, outside `.pc-answer`, on purpose: the answer carries
-                     the SERVER's answer language on its `dir`, and the widget is chrome. It sets its own
-                     `dir` from `lang`, so its note popover is placed against the chrome direction even
-                     when it sits beside an English answer in a Hebrew drawer. -->
+                     In the bubble's FOOTER, outside `.pc-answer`, on purpose: the answer carries the
+                     server's answer language on its `dir`, and the widget is chrome that sets its own
+                     `dir` from `lang`. -->
                 <app-feedback-widget
                   [targetId]="answer.messageId"
                   [lang]="lang" />
@@ -372,14 +327,12 @@
                   {{ label('retry') }}
                 </button>
 
-                <!-- A FAILED ANSWER THAT PERSISTED TAKES FEEDBACK, and that is half the point of C2
-                     rather than an edge case: a thumbs-down on a refusal tells us the refusal was wrong,
-                     which is more actionable than a thumbs-down on a thin answer. C1 persists a failed
-                     exchange flagged rather than dropping it, precisely so this is possible.
+                <!-- A FAILED ANSWER THAT PERSISTED TAKES FEEDBACK: a thumbs-down on a refusal says the
+                     refusal was wrong. A failed exchange is persisted flagged so this is possible.
 
-                     Null on a `network` fault (no response came back, so no row was written) and on a
-                     restored failure whose answer row hydration could not identify - and the widget
-                     renders nothing for a null, so those cases show no control at all. -->
+                     `messageId` is null on a `network` fault (no response, so no row), on a server
+                     fail-safe whose assistant write faulted, and on a restored failure whose answer row
+                     hydration could not identify; the widget renders nothing for a null. -->
                 <app-feedback-widget
                   [targetId]="fault.messageId"
                   [lang]="lang" />
@@ -388,7 +341,7 @@
           }
 
           @if (asMarker(entry); as marker) {
-            <!-- THE CONTEXT-CHANGE MARKER (phase B). A rule across the transcript saying where one
+            <!-- THE CONTEXT-CHANGE MARKER. A rule across the transcript saying where one
                  book's answers stop and the next book's begin. Not a turn: no bubble, no side, no role
                  label, because nobody said it. It is the visible half of the book-switch decision; the
                  other half is that the turns above it stop going up to the server (see
@@ -402,12 +355,12 @@
         @if (pending) {
           <!-- In-flight. Says what it is doing ("looking through the guides") rather than a bare
                spinner, because the wait is retrieval plus a local model and can run several seconds.
-               f01 (review finding #5): a book-scoped question also sends book artifacts, so the row must
-               say so - same book/no-book split as the grounding note and the empty-state greeting. -->
+               A book-scoped question also reads book artifacts, so the row says so: the same
+               book/no-book split as the grounding note and the empty-state greeting. -->
           <div class="pc-turn pc-turn--assistant pc-pending">
-            <!-- Same avatar as a finished assistant turn (f2, 8c): the pending row IS an assistant turn
-                 in the transcript, so leaving the face off it would make his name jump sideways the
-                 moment the answer lands. -->
+            <!-- Same avatar as a finished assistant turn: the pending row IS an assistant turn in the
+                 transcript, so leaving the face off would make his name jump sideways when the answer
+                 lands. -->
             <span class="pc-role"
               ><img class="pc-role-icon" src="/assistant/show-header.png" alt="" aria-hidden="true" />{{ label('roleAssistant') }}</span
             >
@@ -419,7 +372,6 @@
         }
       </div>
 
-      <!-- ── Composer ──────────────────────────────────────────────────────────────────────────── -->
       <form class="pc-composer" (ngSubmit)="submit()">
         <label class="pc-visually-hidden" for="pc-input">{{ label('inputLabel') }}</label>
         <textarea
@@ -437,11 +389,8 @@
       </form>
 
       <!-- The grounding promise, kept on screen rather than shown once: it is the reason to trust an
-           answer and the reason a refusal is not a malfunction.
-
-           PHASE B RESTATES IT INSIDE A BOOK. Phase A's sentence promises the product guides ONLY, and
-           that stopped being true the moment a bookId could ride on a request. The one line whose whole
-           job is to say where answers come from must not be the line that is wrong about it. -->
+           answer and the reason a refusal is not a malfunction. Inside a book it has its own sentence,
+           because the guides-only one is false once a bookId rides on the request. -->
       <p class="pc-grounding-note">{{ label(book ? 'groundingNoteBook' : 'groundingNote') }}</p>
     }
   </div>

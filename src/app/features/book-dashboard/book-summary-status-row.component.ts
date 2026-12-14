@@ -16,40 +16,18 @@ import { formatRelativeTime } from '../../core/utils/relative-time';
 import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-spine/stage-spine.model';
 
 /**
- * wb3-c01: book-summary (briefs) status row + build orchestration, relocated out of the per-chapter
- * analysis panel into the book-scoped dashboard. Self-contained: it reads its own status, drives the
- * BUILDING/READY/STALE/NOT-BUILT state machine, owns the consent gate, and runs the Subject-driven
- * progress poll. The book summary is keyed by (bookId, language); a change to either tears the build
- * down and re-reads status (reset-on-book/language-switch).
+ * Book-summary (briefs) status row and build orchestration on the book dashboard. It reads its own
+ * status, drives the BUILDING/READY/STALE/NOT-BUILT state machine, owns the consent gate and runs the
+ * progress poll. Keyed by (bookId, language): a change to either tears the build down and re-reads status.
+ * Emits `summaryTerminal` on a terminal/error state or a no-op that confirms fresh briefs, so the host can
+ * refresh the review row (briefs clear its "build summary first" gate and can mark a review stale).
  *
- * Emits `summaryTerminal` whenever a build reaches a terminal/error state OR a no-op build confirms an
- * already-fresh summary, so the host can refresh the book-review row (a finished summary clears the
- * review's "build summary first" gate and can mark an existing review stale).
- *
- * ── Wave 3 / w5, Q4-A: THE BARE ARROW IS FOLDED INTO THIS ROW ────────────────────────────────────────
- *
- * The dashboard used to carry a bare circular-arrow icon three lines above this row. It triggered an
- * expensive whole-book model run with NO status, NO consent, NO cost estimate and NO activity entry, and
- * it wrote over the same chapter-summary rows this row's build depends on. Q4-A folds it in here: one
- * action, one status, one consent, one estimate, one activity entry.
- *
- * WHAT THE ARROW UNIQUELY DID, and why the fold has to be a TWO-PHASE build rather than a deletion. The
- * arrow called `refreshProfile`, which is `SummarizeChaptersAsync` followed by `BuildBookProfileAsync`.
- * This row's build is `BuildBookSummaryAsync`, which fills the STRUCTURED chapter briefs and rolls them
- * into the book-level brief. Those are different artifacts on the server: `BookProfile` (genre, sub-genre,
- * audience, literature level, register, synopsis, characters, plot structure - i.e. every card below this
- * row on the dashboard) has exactly ONE writer in the API, and it is the profile build the arrow ran.
- * Deleting the arrow without carrying its work would have left the dashboard's own profile cards with no
- * way to be built at all. So the folded action runs the briefs build FIRST (it reports real progress, and
- * it produces the freshest input for the profile) and then the profile refresh, under one building latch,
- * so the row's status stays true for the whole run rather than claiming ready halfway.
- *
- * c04: THIS ROW IS NOT THE OWNER OF PHASE 2. It was, and that was the defect - the continuation ran only
- * when a live row happened to be watching the briefs terminal, so every path without one (panel closed,
- * focus mode, Edit help, a reload mid-build, the dashboard unmounted, and the import handoff card, which
- * never chained it at all) left the profile unbuilt with nothing recording that it was owed. Phase 2 now
- * belongs to {@link BookProfileContinuationService}, which every arrival path reaches and which holds the
- * one gate. This row arrives at it like any other caller and watches its state for the current book.
+ * ONE ACTION, TWO PHASES. `BuildBookSummaryAsync` fills the structured chapter briefs and the book brief;
+ * `BookProfile` (every card below this row) is a different artifact whose ONE writer in the API is the
+ * profile build. So the action runs the briefs build first (real progress, freshest input), then the
+ * profile refresh, under one building latch so the row never claims ready halfway. Phase 2 is owned by
+ * {@link BookProfileContinuationService}, which every arrival path reaches, so the profile is still built
+ * when no row watches the briefs terminal; this row arrives like any other caller and watches its state.
  */
 @Component({
   selector: 'app-book-summary-status-row',
@@ -63,65 +41,47 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   /** Book language (e.g. 'he', 'en'). Defaults to 'he'. Drives localization, [dir], and the status key. */
   @Input() bookLanguage: string | null = null;
   /**
-   * How many chapters the book has, from the host's already-loaded chapter list. THE SAME NUMBER THE
-   * STAGE SPINE DERIVES FROM, deliberately: the spine renders stage 2 `blocked` by Import on a book with
-   * zero chapters, and this row sits roughly 200px below it. When the row's build button stayed enabled
-   * there, one surface said "you cannot do this yet" while the surface beside it offered to do it, and
-   * pressing it opened a consent prompt offering to analyse the chapters of a book with no chapters.
-   *
-   * `null` means NOT KNOWN YET, never empty - the same contract the spine signals carry. Only an explicit
-   * `0` disables anything; an unarrived chapter list leaves the row exactly as it was.
+   * How many chapters the book has, from the host's already-loaded chapter list: THE SAME NUMBER THE
+   * STAGE SPINE DERIVES FROM, so this row cannot offer a build the spine above it shows as blocked by
+   * Import. `null` means NOT KNOWN YET, never empty, the same contract the spine signals carry. Only an
+   * explicit `0` disables anything.
    */
   @Input() chapterCount: number | null = null;
   /**
-   * How many of those chapters carry any text, from the same host getter. THE SECOND HALF OF THE SAME
-   * PRECONDITION: `chapterCount` alone answered the empty book and left the book with three chapters
-   * created empty - where the spine says "there are 3 chapters but nothing has been written in them" and
-   * this row, 200px below, offered to spend a real model run on them (final-r02). Both counts go through
-   * {@link buildInputsFor}, the one predicate the spine's own stages read.
-   *
-   * `null` means NOT KNOWN YET, never zero, exactly as above.
+   * How many of those chapters carry any text, from the same host getter: the second half of the same
+   * precondition (chapters created empty). Both counts go through {@link buildInputsFor}, the one
+   * predicate the spine's own stages read. `null` means NOT KNOWN YET, never zero.
    */
   @Input() chaptersWithText: number | null = null;
 
   /** Fired when a summary build reaches a terminal/error state (or a no-op confirms a fresh summary). */
   @Output() summaryTerminal = new EventEmitter<void>();
   /**
-   * Emits whether a summary build is currently in flight. Fired whenever `bookSummaryBuilding` changes
-   * (build start, reattach to an in-progress job, terminal/error), so the dashboard host can aggregate a
-   * "review running" affordance that stays visible even after the dashboard is unmounted (close panel /
-   * focus mode). The host holds the last-emitted value; the row itself is destroyed on unmount.
+   * Emits whether a summary build is in flight, whenever `bookSummaryBuilding` changes (start, reattach,
+   * terminal/error). The dashboard reads it as stage 2's `summaryRunning`. It is not what keeps a build
+   * visible after the dashboard unmounts: that comes from the job registry.
    *
-   * Asymmetry note: the review row does NOT have an equivalent `buildingChange` output — the dashboard
-   * derives "review building" from the `reviewStateChange` value ('building' state). The summary row
-   * uses a dedicated boolean output because the dashboard fan-out on summary completion
-   * (`onSummaryBuildingChange` → `summaryDerivedRefresh`) needs a clean boolean edge, independent of
-   * the richer summary-status enum the row does not expose directly.
+   * The review row has no such output (the host reads 'building' off `reviewStateChange`). This one
+   * exists because the host's summary-completion fan-out (`onSummaryBuildingChange` ->
+   * `summaryDerivedRefresh`) needs a clean boolean edge.
    */
   @Output() buildingChange = new EventEmitter<boolean>();
   /**
-   * Wave 3 / w2. The raw status DTO, every time it changes (including to null on a context reset).
-   *
-   * The stage spine derives stage 2 from the WHOLE payload - `behind` with its magnitude (`staleCount`)
-   * and its reason (`summaryCoversBuiltChapters` / `builtWithDifferentModel`) - so it cannot be fed from
-   * the coarse `bookSummaryState` enum or from `buildingChange`, both of which throw that away. This row
-   * is already the single fetcher of the payload, so the spine reads it here rather than issuing a
-   * second poll of the same endpoint.
+   * The raw status DTO, every time it changes (including to null on a context reset). The stage spine
+   * derives stage 2 from the WHOLE payload (`behind` with its magnitude `staleCount` and its reason
+   * `summaryCoversBuiltChapters` / `builtWithDifferentModel`), which `bookSummaryState` and
+   * `buildingChange` throw away. This row is the single fetcher, so the spine reads it here rather than
+   * polling the same endpoint again.
    */
   @Output() statusChange = new EventEmitter<BookSummaryStatusDto | null>();
   /**
-   * Wave 3 / w6 fixes c01. Whether this row's status READ has FAILED, as distinct from not having
-   * answered yet.
-   *
-   * {@link statusChange} cannot carry this. A failed read leaves the status at `null`, and a `null` on
-   * that output already means "no answer", which is the state a read still in flight is in - so the host
-   * cannot tell a fetch that is over and failed from one that is still running. That gap is not academic:
-   * the dashboard's first-run orientation decision waits for BOTH book statuses before it decides
-   * anything, so a failed read used to leave it undecided for the life of the mount, on a book that
-   * renders identically to a decided-closed one.
+   * Whether this row's status READ has FAILED, as distinct from not having answered yet. {@link statusChange}
+   * cannot carry this: a failed read leaves it `null`, which is also what a read still in flight looks like.
+   * The dashboard's first-run orientation decision waits for BOTH book statuses, so without this a failed
+   * read would leave it undecided for the life of the mount.
    *
    * `true` when a read errors, `false` on the way into every read (including the retry) and on every
-   * (book, language) reset. It says nothing about what the status IS - only that this row cannot say.
+   * (book, language) reset. It says nothing about what the status IS, only that this row cannot say.
    */
   @Output() statusUnreadable = new EventEmitter<boolean>();
 
@@ -160,9 +120,10 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   showBookSummaryConsent = false;
 
   /**
-   * Q4-A phase 2. True while the folded profile refresh (what the removed bare arrow used to do on its
-   * own) is in flight. The building latch stays raised across it, so the row never reads ready while the
-   * profile cards below it are still being rebuilt; this flag only changes the progress WORDING.
+   * True while phase 2, the folded profile refresh, is in flight. The building latch stays raised across
+   * it, so the row never reads ready while the profile cards below it are still being rebuilt. This flag
+   * guards that: while it is set a status read does not lower the latch, and the continuation's settle
+   * lowers it only when it is set. The template also reads it for the progress wording.
    */
   profilePhase = false;
   /**
@@ -172,17 +133,11 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   profilePhaseFailed = false;
 
   /**
-   * c04 / finding 23. The status GET failed, so this row knows nothing about the briefs.
-   *
-   * It used to be swallowed - the handler left the status null and the row's `*ngIf` (which keys on the
-   * derived state being anything but 'unknown') then rendered NOTHING. Since Q4-A folded the bare arrow
-   * into this row, this row is the only path to the whole build ceremony, briefs AND book profile: a row
-   * that silently does not exist is a book that cannot be built at all until the page is reloaded. So the
-   * failure now renders in place of the status, with a retry that re-issues the same read.
-   *
-   * w6 fixes c01: this latch is ALSO the host's signal, through {@link statusUnreadable}. It is backed by
-   * a setter for that reason rather than carrying a second copy beside it - one latch, so the sentence
-   * this row renders and the fact the host decides on cannot disagree.
+   * The status GET failed, so this row knows nothing about the briefs. Rendered in place of the status
+   * with a retry: this row is the dashboard's only path to the whole build, briefs AND book profile, so a
+   * row that silently renders nothing is a book that cannot be built here until a reload. The same latch
+   * is the host's signal through {@link statusUnreadable} (hence the setter), so the sentence this row
+   * renders and the fact the host decides on cannot disagree.
    */
   get bookSummaryStatusError(): boolean {
     return this._bookSummaryStatusError;
@@ -222,9 +177,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   ngOnChanges(changes: SimpleChanges): void {
-    // c03: everything inside this hook runs INSIDE the host's change-detection pass (see the publishing
-    // block below). The reset is synchronous - this row must be honestly empty the instant its context
-    // changes - but every @Output it moves is published only once the pass is over.
+    // This hook runs INSIDE the host's change-detection pass (see the publishing block below). The reset
+    // is synchronous, so the row is empty the instant its context changes, but every @Output it moves is
+    // published only once the pass is over.
     this.inHostChangeDetection = true;
     try {
       // The summary is keyed by (book, language); a change to EITHER invalidates the current build/poll.
@@ -254,28 +209,14 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     this.bookSummaryHandledTerminalJobId = null;
   }
 
-  // ── c03: publishing to the host without writing its bindings mid-pass ────────────────────────────────
-  //
-  // `ngOnChanges` is called INSIDE the host's change-detection pass, so anything this row emits from there
-  // lands on host state while that pass is half finished. The dashboard binds the status and building
-  // outputs into `spineSignals` (and the read-failed one into its first-run decision, which the same pass
-  // can reach), and `<app-stage-spine [signals]>` is declared ABOVE this row in its template - already
-  // checked against the previous object by the time our hook runs. So a synchronous emit from the context
-  // reset is a write to an already-checked binding: it leaves the spine rendering an object the host has
-  // already superseded (corrected for only on some LATER pass), and it is the shape Angular raises
-  // NG0100 for. It does not raise it here today only because the one binding involved is an OBJECT, and
-  // the dev-mode verification pass (`devModeEqual`) treats any two objects as equal; the first primitive
-  // the host derives from a row status - a count, a state chip, a badge above the rows - makes it throw.
-  //
-  // The fix is not to suppress the emission but to move it out of the pass: a deferred publish drains on
-  // the microtask queue, which runs after the pass completes and before the browser paints, and the write
-  // it then makes is picked up by a fresh pass rather than mid-way through the current one. It therefore
-  // cannot merely relocate the error - there is no checked binding to invalidate outside a pass.
-  //
-  // A deferred publish is COALESCED and re-reads the CURRENT field rather than replaying the value it was
-  // scheduled with, so a status that answers before it drains supersedes it instead of being clobbered by
-  // a stale null. The `published*` fields are what was last EMITTED (not merely assigned), which is what
-  // makes that de-duplication exact.
+  // Publishing to the host without writing its bindings mid-pass. `ngOnChanges` runs INSIDE the host's
+  // change-detection pass, and the dashboard feeds the status and building outputs into `spineSignals`,
+  // bound by `<app-stage-spine>` ABOVE this row and so already checked. A synchronous emit from the reset
+  // is a write to an already-checked binding: the shape Angular raises NG0100 for (silent today only
+  // because that binding is an object, which dev mode treats as equal; the first derived primitive throws).
+  // So an emit from inside the hook is deferred to a microtask, which a fresh pass picks up. A deferred
+  // publish is COALESCED and re-reads the CURRENT field, so a status that answers first supersedes it
+  // instead of being clobbered by a stale null; `published*` hold what was last EMITTED, not assigned.
 
   /** True only while {@link ngOnChanges} is running, i.e. while we are inside the host's CD pass. */
   private inHostChangeDetection = false;
@@ -347,8 +288,6 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     this.statusUnreadable.emit(this._bookSummaryStatusError);
   }
 
-  // ── Status load + reset ─────────────────────────────────────────────────────
-
   /**
    * Fetch the current book-summary status for this book/language and update the row.
    *
@@ -369,9 +308,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
         // Drop a stale response after the user switched books OR languages (summary is per (book, language)).
         if (this.bookId !== bookId || this.summaryLanguage !== lang) return;
         this.bookSummaryStatus = status;
-        // `!profilePhase` is load-bearing since Q4-A: a status read that lands while the folded profile
-        // refresh is still running must NOT lower the latch, or the row would claim ready while the
-        // profile cards below it are mid-rebuild - exactly the half-truth the fold exists to remove.
+        // `!profilePhase` is load-bearing: a status read that lands while the folded profile refresh is
+        // still running must NOT lower the latch, or the row would claim ready while the profile cards
+        // below it are mid-rebuild.
         if (status.ready && this.bookSummaryBuilding && !this.profilePhase && this.bookSummaryProgressPercent === 100) {
           this.bookSummaryBuilding = false;
         }
@@ -392,10 +331,10 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
       error: () => {
         // Drop a stale failure after the user switched books OR languages, exactly as the next handler does.
         if (this.bookId !== bookId || this.summaryLanguage !== lang) return;
-        // Say so instead of vanishing. The status stays null (this row must not describe briefs it could
-        // not read), but the error + retry render in its place - see bookSummaryStatusError. Setting the
-        // latch also publishes `statusUnreadable`, which is how the host learns the read is over and
-        // failed rather than still running.
+        // A first read that fails leaves the status null (this row must not describe briefs it could not
+        // read) and the error and retry render in its place; a failed refresh keeps the last status read,
+        // and the retry shows only while the row's state reads `unknown`. Setting the latch also publishes `statusUnreadable`, which is how the host
+        // learns the read is over and failed rather than still running.
         this.bookSummaryStatusError = true;
         this.cdr.detectChanges();
       },
@@ -427,16 +366,10 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     this.bookSummaryHandledTerminalJobId = null;
   }
 
-  // ── c04: the shared profile continuation ────────────────────────────────────
-  //
-  // Phase 2 of the folded build is owned by BookProfileContinuationService, not by this row. This row is
-  // ONE of eight arrival paths (the service's docstring enumerates them), and the decision of whether a
-  // refresh is owed lives there, once. Two wires connect the row to it:
-  //
-  //   - it ARRIVES (`startProfilePhase`), reporting what happened rather than deciding what to do;
-  //   - it WATCHES (`watchProfileContinuation`), so a refresh started by any OTHER arrival - the import
-  //     handoff card, a reattached build, another surface entirely - still keeps this row from reading
-  //     READY while the profile cards below it are being rewritten.
+  // Phase 2 of the folded build is owned by BookProfileContinuationService; this row is one of its arrival
+  // paths. It ARRIVES (`startProfilePhase`), reporting what happened rather than deciding what to do, and
+  // it WATCHES (`watchProfileContinuation`), so a refresh any other arrival started still keeps this row
+  // from reading READY while the profile cards below it are being rewritten.
 
   /** Follow the shared continuation for the CURRENT book; supersedes any previous book's watch. */
   private watchProfileContinuation(): void {
@@ -472,8 +405,6 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     this.cdr.detectChanges();
   }
 
-  // ── Build orchestration ─────────────────────────────────────────────────────
-
   /** Consent confirmed: start (or no-op) the book summary build, then the folded profile refresh. */
   onBuildBookSummary(): void {
     if (!this.bookId) return;
@@ -499,12 +430,10 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
           // An already-fresh summary (no-op) still means briefs are present: tell the host so the
           // book-review row clears its "build summary first" gate (and shows STALE if a review exists).
           this.summaryTerminal.emit();
-          // Q4-A: a no-op says the BRIEFS are fresh; it says nothing about the profile, which is a
-          // separate artifact with its own writer. The author asked for a build, so phase 2 still runs -
-          // this is the case that used to require pressing the bare arrow separately. `user-requested`
-          // rather than `briefs-already-fresh`: they pressed the action and confirmed a consent prompt
-          // that names the profile cards, and this is the only way to rebuild a profile whose inputs did
-          // not change.
+          // A no-op says the BRIEFS are fresh, nothing about the profile (a separate artifact with its own
+          // writer). The author asked for a build, so phase 2 still runs, as `user-requested` rather than
+          // `briefs-already-fresh`: they confirmed a consent prompt that names the profile cards, and this
+          // is the only way to rebuild a profile whose inputs did not change.
           this.startProfilePhase(bookId, language, 'user-requested', null);
           return;
         }
@@ -521,21 +450,14 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Q4-A phase 2: the work the removed bare arrow used to do - rebuilding the `BookProfile` that every
-   * card below this row renders from.
-   *
-   * c04: this row no longer OWNS that work; it reports an arrival to the shared continuation and settles
-   * its own UI on the answer. It does not decide whether the refresh is owed - the gate lives in one
-   * place, because seven other arrivals reach the same continuation and a gate copied per call site is
-   * the same defect wearing a hat. `skipped` is a legitimate answer here (the same completion already
-   * ran the refresh), and it settles the row exactly like a success: the profile is current either way.
-   *
-   * Called ONLY after the briefs half reached a usable state (succeeded, or a no-op that confirmed fresh
-   * briefs). A failed or canceled briefs build does not fall through into a second expensive run.
-   *
-   * The building latch is released HERE, at the end of the whole folded action, which is what makes the
-   * host's completion fan-out (`buildingChange` false edge -> reload the profile card + the
-   * summary-derived surfaces) fire once, after both halves, instead of halfway through.
+   * Phase 2: rebuild the `BookProfile` every card below this row renders from. This row does not OWN
+   * that work: it reports an arrival to the shared continuation, which alone decides whether the refresh
+   * is owed, and settles its own UI on the answer. `skipped` (the same completion already ran it) settles
+   * like a success. Called ONLY after the briefs half reached a usable state (succeeded, or a no-op);
+   * a failed or canceled briefs build never falls through into a second expensive run. The building latch
+   * is lowered only when the whole folded action ends (by this method's subscriber on every outcome, or by
+   * {@link applyProfileContinuationState} when the shared state leaves `running` first), so the host's
+   * `buildingChange` false-edge fan-out fires once.
    */
   private startProfilePhase(
     bookId: string,
@@ -561,11 +483,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
 
   /** Poll the book-summary build job and refresh status when it reaches a terminal state. */
   private pollBookSummaryBuild(bookId: string, jobId: string, lang: string): void {
-    // rf-c02: publish this build to the job registry so the editor's "review running" affordance (and the
-    // Activity Center) can read one truth (jobRegistry.anyRunningForBook$). This row keeps its OWN detailed
-    // NOT-BUILT/BUILDING/READY/STALE state + poll below; track() is an ADD, not a replacement. track() is
-    // idempotent per jobId (it runs one reused poll and single-finalizes), so routing BOTH the fresh-build
-    // and reattach paths through this single choke-point cannot double-track.
+    // Publish to the job registry, the one truth the editor (`activeJobs$`) and the Activity Center (`jobs$`)
+    // read; this row still keeps its own state and poll below.
+    // track() is idempotent per jobId, so the fresh-build and reattach paths both route through here.
     this.jobRegistry.track('summary', bookId, jobId);
     this.stopBookSummaryProgress();
     const stop$ = new Subject<void>();
@@ -590,10 +510,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
           // gate) and any existing review staleVsBriefs: tell the host so the review row reflects both.
           this.summaryTerminal.emit();
           if (status === 'succeeded') {
-            // Q4-A phase 2 keeps the latch raised; it lowers it when the profile refresh settles. The
-            // jobId goes with the arrival so this report and the registry's own observation of the SAME
-            // terminal (which reaches the continuation independently, and is what covers every path where
-            // this row is not mounted to see it) collapse to one refresh rather than two.
+            // Phase 2 keeps the latch raised and lowers it when the profile refresh settles. The jobId goes
+            // with the arrival so this report and the registry's own observation of the SAME terminal (which
+            // covers every path where this row is not mounted) collapse to one refresh.
             this.startProfilePhase(bookId, lang, 'briefs-succeeded', jobId);
           } else {
             this.bookSummaryBuilding = false;
@@ -617,8 +536,6 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     });
   }
 
-  // ── Derived view state ──────────────────────────────────────────────────────
-
   /** 'en' when the book language is English, 'he' otherwise (default). The single language decision
    *  that both the rendering direction and the recap-language pick read from, so neither can drift
    *  from `summaryLanguage` on its own. */
@@ -632,13 +549,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Wave 3 / w6 (Q9-C): the briefs-side half of the renamed pass's relationship statement, in the book's
-   * language.
-   *
-   * It is NOT in this component's own label map, deliberately. The other half of the same sentence pair
-   * renders on the chapter analysis Run tab, and the whole point of Q9-C is that the product says one
-   * consistent thing about the two artifacts; a second copy here is how the two ends eventually disagree
-   * about which pass feeds which build.
+   * The briefs-side half of the chapter-recap relationship statement, in the book's language. NOT in this
+   * component's label map: the other half renders on the chapter analysis Run tab, and a second copy here
+   * is how the two ends come to disagree about which pass feeds which build.
    */
   get chapterRecapNote(): string {
     return CHAPTER_RECAP_RELATIONSHIP.briefs[this.summaryLangKey];
@@ -667,15 +580,12 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * This build has nothing to read - the book has no chapters, or it has chapters and not one of them
-   * carries a word - so every action on this row is refused with its reason stated beside it. DISABLED
-   * WITH THE REASON, NOT HIDDEN: a build that vanishes teaches the author nothing, and the wave's idiom
-   * (see the review row's briefs gate and the tier toggle's server-reason disable) is to leave the control
-   * where it is and say why it cannot run.
-   *
-   * The name is kept because Import is still the prerequisite both refusals name and offer; only the set
-   * of books it covers grew. Neither case can be triggered by an unarrived count: {@link buildInputsFor}
-   * answers `unknown` for a null on either side and {@link buildIsRefused} is false for it.
+   * This build has nothing to read (no chapters, or no chapter carries a word), so every action on this
+   * row is refused with its reason stated beside it. DISABLED WITH THE REASON, NOT HIDDEN: a build that
+   * vanishes teaches the author nothing. Named for Import because Import is the prerequisite both refusals
+   * name and offer. An unarrived count never refuses: {@link buildInputsFor} answers `unknown` for a null
+   * `chapterCount`, and for a null `chaptersWithText` unless `chapterCount` is an arrived 0, and
+   * {@link buildIsRefused} is false for `unknown`.
    */
   get blockedByImport(): boolean {
     return buildIsRefused(this.buildInputs);
@@ -692,12 +602,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Render the status-read failure IN PLACE OF the status, and only there.
-   *
-   * Found live: with the read failed AND a profile continuation running (one started by another arrival
-   * path), the row showed "we could not read the status" and "Building the book profile..." side by side.
-   * Both were true, but the failure line is the stand-in for a status this row does not have, so it
-   * belongs only in the state where there is nothing else to say. Every other state has its own line.
+   * Render the status-read failure IN PLACE OF the status, and only there: it stands in for a status this
+   * row does not have, so it belongs only where there is nothing else to say. Every other state (a profile
+   * continuation running, say) has its own line, and showing both side by side reads as a contradiction.
    */
   get showStatusReadError(): boolean {
     return this.bookSummaryStatusError && this.bookSummaryState === 'unknown';
@@ -729,9 +636,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     const he: Record<string, string> = {
       title: 'תקצירי ספר',
       notBuilt: 'טרם נבנה',
-      // w8 native sweep (docs/HEBREW_NATIVE_REVIEW.md #11): GERUND, not imperative, matching the
-      // style-baseline row's בנייה / בנייה מחדש / רענון and the spine's own בניית… / בנייה מחדש של… forms.
-      // The app's ellipsis character replaces three ASCII dots in the "building" copy.
+      // GERUND, not imperative (the button-voice rule in `src/docs/HEBREW_NATIVE_REVIEW.md`), matching
+      // the style-baseline row's בנייה / בנייה מחדש / רענון and the spine's own בניית… / בנייה מחדש של… forms.
+      // The "building" copy uses the app's ellipsis character, not three ASCII dots.
       buildNow: 'בנייה',
       building: 'בונה תקצירים…',
       refresh: 'רענון',
@@ -743,10 +650,10 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
       consentBody: 'פעולה זו תנתח את פרקי הספר כדי לבנות תקציר לכל פרק, תקציר ברמת הספר, ואת כרטיסי הפרופיל שבהמשך הדף (סקירה, תקציר, דמויות ומבנה עלילה).',
       confirm: 'אישור',
       cancel: 'ביטול',
-      // w8 native sweep: no model, provider or version identity may reach a client surface, so this says
-      // that the configuration differs and not what differs. Worded to match the spine's own
-      // `configuration-changed` sentence and its two sibling rows; pinned across all three by
-      // book-dashboard-status-row-label-consistency.spec.ts.
+      // No model, provider or version identity may reach a client surface, so this says that the
+      // configuration differs and not what differs, as the spine's `configuration-changed` sentence does.
+      // book-dashboard-status-row-label-consistency.spec.ts pins, on all three rows, that it names no model
+      // and says the configuration differs.
       crossModelWarning: 'התקצירים נבנו בהגדרה שונה מזו הפעילה כעת. רעננו אותם לקבלת תוצאות מדויקות.',
       // Q4-A: the folded whole-book build. DRAFT Hebrew - w8 native sweep.
       builds: 'הבנייה הזו מייצרת תקציר לכל פרק, תקציר ברמת הספר, ואת כרטיסי הפרופיל שבהמשך הדף.',
@@ -791,28 +698,11 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   /**
    * Build estimate sentence for the consent prompt, e.g. "~3 chapters, ~2 min".
    *
-   * NIT 70. Both counts get a singular form (`chapter`/`פרק`, `minute`/`דקה`), the same idiom
-   * `behindSentence` / `behindMagnitudeLabel` / `importDetail` already use in `stage-spine.copy.ts`.
-   *
-   * The minutes floor (`Math.max(1, ...)`) only applies when there is real work to estimate. Found live
-   * on an explicit REBUILD of an already-fresh book: `chaptersToBuild` is genuinely `0` there (confirmed
-   * server-side - `BookSummaryService.BuildBookSummaryAsync` answers that exact state with `NoOp: true`
-   * and issues no model call), so a floor that still claimed "~1 minute" contradicted the "~0 chapters"
-   * beside it. Zero chapters to build means zero minutes; the floor exists only to keep a REAL small build
-   * from rounding down to "~0 min".
-   *
-   * final-r02: THE CHAPTER FIGURE IS CAPPED BY THE CHAPTERS THAT ACTUALLY HAVE TEXT. The server's
-   * `chaptersToBuild` counts chapters with no fresh, usable brief; an EMPTY chapter can never acquire one
-   * (`ChapterBriefService.LoadOrBuildChapterBriefAsync` short-circuits on blank text before any model call
-   * and returns null), so it is counted as needing a build forever while no build will ever touch it.
-   * Measured against the live API on a three-empty-chapter book: `chaptersToBuild: 3, estimatedSeconds: 90`
-   * for a run that issues zero model calls. Both counts are upper bounds on the same quantity, so the
-   * smaller of the two is the tighter honest bound - it can only ever REMOVE a claim, never invent one, and
-   * a null `chaptersWithText` (not known) leaves the server's figure untouched.
-   *
-   * The SECONDS are left as the server computed them. Over-stating a duration on a partly-empty book is a
-   * conservative estimate under a `~`; re-deriving it here would mean re-implementing the server's own
-   * formula in a second place, which is what the count divergence above already cost once.
+   * The chapter figure is the smaller of the server's `chaptersToBuild` and `chaptersWithText`: the server
+   * counts an EMPTY chapter as needing a brief forever, though `ChapterBriefService.LoadOrBuildChapterBriefAsync`
+   * never builds one from blank text. A null `chaptersWithText` (not known) leaves the server's figure.
+   * Zero chapters means zero minutes; otherwise minutes floor at one so a small build never reads "~0 min".
+   * The seconds stay as the server computed them: re-deriving them here would copy the server's formula.
    */
   get bookSummaryConsentEstimate(): string {
     const s = this.bookSummaryStatus;
@@ -842,13 +732,10 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
     return usd < 1 ? usd.toFixed(2) : usd.toFixed(2).replace(/\.00$/, '');
   }
 
-  // ── Consent gate ────────────────────────────────────────────────────────────
-
   openBookSummaryConsent(): void {
-    // The disabled attribute is the user-facing guard; this is the same refusal stated once more where the
-    // build actually starts, so a keyboard/programmatic path cannot open a consent prompt that offers to
-    // analyse the chapters of a book that has none - or, since final-r02, a book whose chapters are all
-    // empty, where the prompt offered "~3 chapters, ~2 min" for a run the server answers as a no-op.
+    // The disabled attribute is the user-facing guard; this repeats the refusal where the build starts, so
+    // a keyboard or programmatic path cannot open a consent prompt for a book with no chapters, or whose
+    // chapters are all empty.
     if (this.blockedByImport) return;
     this.showBookSummaryConsent = true;
   }
