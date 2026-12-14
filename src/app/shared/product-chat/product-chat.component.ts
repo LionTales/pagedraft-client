@@ -51,8 +51,8 @@ import {
   faultMessage,
   guideTitle,
 } from '../../core/i18n/chat-strings';
-// The transcript's entry types. Re-exported below so this component stays the one import site for
-// anything that renders a transcript, which is what it was before the file-size split moved them.
+// The transcript's entry types. The re-export below has no importer: new code imports them from
+// `./product-chat-entries`, as `conversation-hydration.ts` does.
 import {
   AssistantEntry,
   BookMarkerEntry,
@@ -70,153 +70,26 @@ export type {
 } from './product-chat-entries';
 
 /**
- * The product assistant: the ASSISTANT TAB of the app dock, answering questions about PageDraft from
- * the shipped guides with a citation on every answer (chatbot phase A, c2; merged in A.1, w1).
+ * The product assistant, Show: the assistant tab body of the app dock. Answers questions about PageDraft
+ * from the shipped guides, and inside a book from that book's artifacts, with a citation on every
+ * answer. {@link AppDockComponent} owns the launcher, the drawer, the tab strip (Show's name, from
+ * `drawerTitle`, and face) and the close and widen controls, so this renders no header of its own;
+ * `roleAssistant` and the empty-state greeting come from the same string map, so names cannot disagree.
  *
- * ── WHAT THE MERGE MOVED OUT OF HERE ───────────────────────────────────────────────────────────────
- * c2 shipped this as a standalone drawer on the inline-END edge with its own launcher in the bottom
- * inline-end corner, deliberately opposite the Activity Center so the two could not collide. The owner
- * then asked for ONE drawer with tabs and ONE launcher, so the shell is gone: {@link AppDockComponent}
- * owns the launcher, the backdrop, the drawer, the edge it is pinned to (inline-START, which is the
- * physical right in Hebrew, the side the owner asked for), the tab strip that carries this surface's
- * title, and the close and widen controls. The whole non-occlusion argument that used to live here
- * went with them: there is one panel now, so there is no pair to keep apart.
+ * Stays MOUNTED whether or not its tab shows ({@link AppOverlayService.isTabShowing$} gates only the
+ * DOM): the transcript lives in this instance, and unmounting would discard the author's conversation.
+ * Chrome is Hebrew-default (`appLang`, as in `ActivityCenterComponent`); each answer's direction comes
+ * from the server's `language` field and is never re-detected here.
  *
- * What remains is the conversation, gated on {@link AppOverlayService.isTabShowing$} for the assistant
- * tab. The component stays MOUNTED whether or not that tab is showing, which is load-bearing: the
- * transcript lives in this instance for the life of the session, so unmounting it on a tab switch or a
- * close would silently discard the author's conversation.
+ * The client SENDS the history window ({@link historyForServer}); {@link conversationId} only threads
+ * the server's write. A resume rebuilds the same entry types, so it sends the window an unbroken session
+ * would. The book id comes from the route ({@link BookContextService}) and the open chapter from
+ * {@link AmbientChapterService}; a chapter tapped on a clarify chip outranks the open one. A book switch
+ * keeps the transcript, draws a {@link BookMarkerEntry}, and stops sending the other book's turns.
  *
- * ── Language ───────────────────────────────────────────────────────────────────────────────────────
- * App-level chrome, so Hebrew-default, following the Activity Center's convention and its documented
- * reasoning: this surface is reachable from every route, including ones where no book is open, so
- * there is no book language to follow. `appLang` is hardcoded until a global i18n service exists,
- * exactly as `ActivityCenterComponent.appLang` is. The ANSWER's direction is separate and comes from
- * the server's `language` field per message, so a Hebrew answer reads RTL inside English chrome
- * without the client re-detecting anything.
- *
- * ── PERSISTED CONVERSATIONS (Show C1, c2) ─────────────────────────────────────────────────────────
- * The transcript is no longer only in memory. Every exchange is written server-side as it happens, the
- * drawer threads a {@link conversationId} through its requests, and {@link ConversationHistoryComponent}
- * lists what is stored so a conversation can be reopened days later. A browser refresh, a tab close and
- * a new conversation all stop destroying the only copy.
- *
- * WHAT DID NOT CHANGE, AND IS THE WHOLE POINT: the composed prompt. This client is still the SENDER of
- * the history window - {@link historyForServer} selects it, `ProductChatService` caps it, the server
- * reads what arrives - and the conversation id is a threading key for the server's WRITE, never an
- * instruction to read. Resuming a conversation therefore does not compose anything: it rebuilds
- * `entries` (see `conversation-hydration.ts`) into the same four entry types a live session holds, and
- * the unchanged selection above then produces the same window an unbroken session would have sent. C1
- * re-ran no gate, and that identity is what makes that safe rather than assumed.
- *
- * The quota vocabulary is still absent and still must be: tokens, credits and usage need a metering
- * backend that does not exist, and a string would imply a feature that is not there.
- *
- * FILE SIZE, WAIVED AGAIN AND STATED. This file was already past the repo's ~700-line soft ceiling with
- * two prior waivers. C1 took everything separable out rather than adding it here: the list, its paging,
- * its filter, its rename and its two-step delete are {@link ConversationHistoryComponent}, the row/entry
- * conversion is the pure `conversation-hydration.ts`, and the strings are `history-strings.ts`. What
- * stayed is what cannot leave - the conversation id is threaded through {@link ask} and cleared by
- * {@link startNewConversation}, and resuming REPLACES `entries` - because `entries`, `pending` and the
- * `reset$` unsubscribe are one invariant, and splitting them would put "a discarded conversation's
- * answer can never be appended" in two files.
- *
- * SHOW C2 ADDED ABOUT TWENTY-FIVE LINES TO THAT ALREADY-WAIVED FILE, and they are the smallest addition
- * the feedback mount could be: one import, one element in each of the two answer branches, and the
- * pass-through of `assistantMessageId` onto the two entry kinds that can carry it. Everything the widget
- * DOES lives in `shared/feedback-widget/`, which is the point of it being infrastructure: this component
- * hands it three strings and learns nothing about feedback in return.
- *
- * ── STARTING OVER, WHICH IS NOW STARTING NEW (A.1, w2; re-read under C1) ──────────────────────────
- * The session-long transcript was a liability, and the owner hit it: with two refusals still inside the
- * history window the assistant drifted to answering about a different editing pass than the one asked
- * about, and kept re-litigating the refusals. {@link startNewConversation} is the escape hatch. It
- * empties the transcript on screen and stops threading the old conversation, so the very next request
- * goes up with an empty `history` array and a new conversation is minted for it - which is the property
- * that actually stops one bad turn poisoning the rest of the session.
- *
- * UNDER C1 IT DESTROYS NOTHING: the conversation it steps away from stays listed, with everything it
- * held, and can be reopened from the history panel. There is ONE way to start fresh and it now reads as
- * "new" rather than "clear" in both languages, because the old copy promised a destruction that no
- * longer happens (see `chat-strings.ts`).
- *
- * THE CONTROL LIVES IN THIS TAB BODY, not in the dock header, on two grounds. The state it acts on
- * ({@link entries}, {@link pending}, the in-flight subscription) lives only here, so a header button
- * would have needed a new cross-component channel purely to know when to be enabled; and the dock
- * header is chrome SHARED by both tabs, where an assistant-only control would have to hide itself on
- * the activity tab, which is the exact leak w1's tab gating exists to prevent.
- *
- * ── Identity (A.2, f1; header dropped f02) ────────────────────────────────────────────────────────
- * The assistant is named Show / שואו. The name is a single string, `drawerTitle`, which the DOCK reads
- * for the assistant tab's label; this component names Show through `roleAssistant` and the empty
- * state's greeting, which are drawn from the same map, so the tab and the per-turn role label can
- * never say two different names. This component renders NO in-pane header: f02 found one rendered
- * directly beneath the dock's own assistant tab, which already carries Show's face and the same name
- * and is the one of the two that survives a scroll, so the pair read as the same identity shown twice
- * rather than as two different things. The tab is what stays. Inside the pane the face now appears in
- * exactly one place, the empty state (f03), which greets the author by name before the first turn and
- * is replaced by the transcript the moment there is one; `roleAssistant` names Show again on every
- * turn after that. So identity is established without a persistent avatar+name block eating vertical
- * space from a narrow drawer.
- *
- * No streaming: the citation is only known once the answer completes, and a streamed reply would put
- * prose the author can act on on screen before anything said where it came from.
- *
- * ── BOOK CONTEXT (phase B, c2) ─────────────────────────────────────────────────────────────────────
- * The drawer is still app chrome. What changed is that it now KNOWS when it is open inside a book: the
- * bookId rides on every request from there, a compact line under the dock's tab states which book that
- * is, and answers can cite the manuscript's own artifacts as chips beside the guide chips. Outside a
- * book nothing about phase A moves - no bookId on the wire, no context line, no artifact chips, and the
- * server's book-question refusal stands exactly as it shipped.
- *
- * THE BOOK ID COMES FROM THE ROUTE, through {@link BookContextService}, not from a component input.
- * This surface has no host to give it one: it is mounted once by the dock for the life of the app,
- * across every route.
- *
- * ── THE OPEN CHAPTER (phase B, a2) ─────────────────────────────────────────────────────────────────
- * The bookId alone was not enough, and a live owner session is what proved it: asked "זה פרק שעבר
- * עריכה..." about the chapter on screen, Show had the book and answered from a product guide, because
- * nothing on the wire said which chapter "זה" was. So the drawer now also knows the open chapter,
- * through {@link AmbientChapterService} - pushed by the editor page rather than derived from the route,
- * because there is no chapter route segment to derive it from.
- *
- * TWO RULES GOVERN IT, and they outrank every other consideration on this surface:
- *
- *  1. AUTOMATIC FIRST. If the chapter is open on screen, the answer is about it and Show does not ask.
- *     The clarifying question is what happens when nothing resolves, never what happens instead of
- *     resolving, so this component's job is to make sure the key is actually on the wire; a client that
- *     fails to send it turns the whole feature into a prompt.
- *  2. EXPLICIT BEATS AMBIENT. The server enforces this for a chapter NAMED in the question; the client
- *     enforces it for a chapter the author TAPPED on a clarify chip (see {@link chooseChapter}).
- *
- * The context line grew a second value for the same reason it exists at all: once Show can answer about
- * one chapter rather than the whole book, an author who cannot see WHICH chapter cannot tell those two
- * answers apart. It stays a fact and not a setting - the way to change the chapter Show sees is to open
- * a different one.
- *
- * ── DECISION: a book switch KEEPS the transcript, and scopes the HISTORY ───────────────────────────
- * The alternative on the table was a hard reset. It was rejected because it throws away product Q&A
- * that is still perfectly valid - "how do I export?" does not stop being answered because the author
- * opened a different manuscript - and because a conversation that silently empties itself when you
- * navigate is a surface the author stops trusting with anything long.
- *
- * But keeping the transcript raises the exact risk the todo names: the previous book's answers must not
- * SILENTLY carry over. So the switch is handled on two levels, and both are needed:
- *
- *  1. VISIBLY, for the author: a {@link BookMarkerEntry} is inserted at the switch point, saying which
- *     book is in force from here on. Everything above it stays readable and is plainly marked as
- *     belonging to before.
- *  2. ON THE WIRE, for the model: {@link historyForServer} sends only turns whose captured `bookId`
- *     matches the current one, plus every turn taken OUTSIDE a book (those are product Q&A by
- *     definition and are what the "keep it" argument is about). So book A's answers are visible to the
- *     author and invisible to the model once the author is in book B. A marker alone would have left
- *     the model reading book A's chapter summaries while answering about book B, which is fabrication
- *     with a receipt.
- *
- * The one deliberate over-drop: a PRODUCT question asked while book A happened to be open is tagged
- * with book A and is dropped from the wire after a switch. It is the conservative direction, and
- * separating "product question asked inside a book" from "book question" would mean re-deriving on the
- * client the classification the server's prompt owns.
+ * Past the ~700-line ceiling, waived: `entries`, `pending` and the `reset$` unsubscribe are one invariant
+ * and stay in one file. No streaming (the citation exists only once the answer completes) and no quota
+ * vocabulary (no metering backend exists).
  */
 @Component({
   selector: 'app-product-chat',
@@ -228,9 +101,8 @@ export type {
     RouterLink,
     MarkdownTextComponent,
     ConversationHistoryComponent,
-    // Show C2, mount #1. Imported here, but this component tells it NOTHING about chat: the widget takes
-    // three strings and reaches `FeedbackService` for everything else, which is what makes the next mount
-    // one line rather than a refactor.
+    // This component tells the feedback widget NOTHING about chat: it takes its inputs and reaches
+    // `FeedbackService` for everything else, so another mount is one line rather than a refactor.
     FeedbackWidgetComponent,
   ],
   templateUrl: './product-chat.component.html',
@@ -262,25 +134,18 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   /** Scroll container for the transcript, so a new turn is not left below the fold. */
   @ViewChild('scroller') scroller?: ElementRef<HTMLElement>;
 
-  /** The composer's textarea, so a repeated "open Show" can move focus into it (finding C13). */
+  /** The composer's textarea, so a repeated "open Show" can move focus into it. */
   @ViewChild('composerInput') composerInput?: ElementRef<HTMLTextAreaElement>;
 
   /**
-   * A resumed conversation is waiting to be put at its newest turn.
+   * A resumed conversation is waiting to be put at its newest turn. One-shot, consumed and lowered by
+   * the first {@link ngAfterViewChecked} that finds the container, so no later check re-scrolls.
    *
-   * ONE-SHOT, CONSUMED BY THE FIRST VIEW CHECK THAT FINDS THE CONTAINER (see
-   * {@link ngAfterViewChecked}). {@link scrollToLatest}'s deferred write cannot serve a resume, and the
-   * reason was measured in the running app rather than reasoned about: `.pc-body` lives in the `@else`
-   * arm of the history branch, so the change-detection pass that follows `historyOpen = false` is the
-   * one that creates it for the first time, and with `eventCoalescing: true`
-   * (`app.config.ts`) that pass runs LATER than a `setTimeout(0)` scheduled from the same
-   * turn. Inside that timer the ViewChild was unresolved AND `document.querySelector('.pc-body')` was
-   * null, so the write did not land short - it did not happen at all, and a resumed 16-message
-   * conversation opened 3,347px above its newest turn.
-   *
-   * A FLAG RATHER THAN A LONGER TIMER because the moment it needs has a name: the check that runs once
-   * the container is in the DOM, whenever that is. It is lowered as it is consumed, so no later check
-   * re-scrolls.
+   * {@link scrollToLatest}'s `setTimeout(0)` cannot serve a resume: `.pc-body` is in the `@else` arm of
+   * the history branch, so the pass after `historyOpen = false` first creates it, and with
+   * `eventCoalescing: true` (`app.config.ts`) that pass runs AFTER the timer, which then finds no
+   * container and does not scroll at all. A flag rather than a longer timer: the moment it needs is
+   * that check, whenever it runs.
    */
   private pendingScrollToLatest = false;
 
@@ -301,27 +166,21 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   readonly isTabShowing$ = this.overlays.isTabShowing$('assistant');
 
   /**
-   * The transcript on screen.
-   *
-   * No longer session-scoped (Show C1): every exchange in it is also written server-side, and this
-   * array can be REBUILT from those rows when a conversation is resumed. It is still the only thing
-   * {@link historyForServer} reads, which is what keeps the resend window one rule rather than two.
+   * The transcript on screen. Its exchanges are also written server-side, best-effort (a `network`
+   * fault or a faulted write leaves one unstored), and a resume REBUILDS this array from the stored
+   * rows. {@link historyForServer} reads its turns from this array alone (scoped by {@link bookId}),
+   * which keeps the resend window one rule rather than two.
    */
   entries: ChatEntry[] = [];
 
   /**
-   * The persisted conversation these turns belong to, or null when nothing has been threaded yet
-   * (Show C1).
+   * The persisted conversation these turns belong to, or null when nothing is threaded.
    *
-   * NULL IS A NORMAL, FREQUENT STATE and not an error: a fresh drawer has no conversation until the
-   * first answer comes back with the id the server minted for it. It also goes null when the author
-   * starts a new conversation, and when the conversation being threaded is deleted from history.
-   *
-   * ADOPTION RULE: whatever id the server returns is taken, including one that differs from the id
-   * sent. A stale id does not fail a request server-side - a new conversation is started and its id
-   * returned - so a client that kept sending the dead id would write every subsequent turn into a new
-   * conversation of its own and list one exchange per row. Its ONE exception is an id the author
-   * deleted while the answer was in flight; see {@link deletedConversationIds}.
+   * Null is a normal state, not an error: a fresh drawer until the first answer brings the id the server
+   * minted, after the author starts a new conversation, and after the threaded one is deleted. Whatever
+   * id the server returns is adopted, even one that differs from the id sent, except an id the author
+   * deleted while the answer was in flight; see {@link adoptConversation} and
+   * {@link deletedConversationIds}.
    */
   conversationId: string | null = null;
 
@@ -329,12 +188,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
    * Conversations deleted from the history list during this session, so their ids can never be adopted
    * back onto the thread (see {@link onConversationDeleted} for why this rather than `reset$`).
    *
-   * NEVER CLEARED, including by {@link startNewConversation}. A conversation id is a server-minted
-   * GUID and a deleted one is never handed out again, so a recorded id can never name a live
-   * conversation later and refusing it forever refuses nothing the author wants. Clearing it on a new
-   * conversation would be SAFE - that gesture fires `reset$`, so no request that could return the id is
-   * still alive by then - but it would buy nothing, and the set grows by one entry per delete the
-   * author performs by hand, one two-step confirmation at a time.
+   * Never cleared, including by {@link startNewConversation}: a deleted server-minted GUID is never
+   * handed out again, so refusing it forever refuses nothing, and the set grows by one entry per delete
+   * the author confirms by hand.
    */
   private readonly deletedConversationIds = new Set<string>();
 
@@ -354,7 +210,7 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   pending = false;
 
   /**
-   * The reset is ARMED: the author asked to start over and the destructive step is one deliberate,
+   * The reset is ARMED: the author asked to start new and the step that does it is one deliberate,
    * differently-labelled click away. See {@link requestReset} for why a second click exists at all.
    */
   confirmingReset = false;
@@ -366,19 +222,17 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   private nextId = 1;
 
   /**
-   * The book the drawer is currently looking at, or null outside one (phase B). Mirrored from
+   * The book the drawer is currently looking at, or null outside one. Mirrored from
    * {@link BookContextService} so the OnPush template reads a plain field.
    */
   book: CurrentBook | null = null;
 
   /**
-   * The chapter surface's latest snapshot, or null when no book surface is publishing one (phase B,
-   * a2). Mirrored from {@link AmbientChapterService} so the OnPush template reads a plain field.
-   *
-   * NOT read directly by anything that matters: every consumer goes through {@link ambient}, which
-   * additionally checks the snapshot belongs to the book the drawer currently names. The two services
-   * move on different ticks during a book switch, and for one frame this can hold the PREVIOUS book's
-   * chapter while {@link book} already holds the next one.
+   * The chapter surface's latest snapshot, or null when no book surface is publishing one. Written by
+   * the `ambient$` subscription and read by nothing: {@link ambient} asks {@link AmbientChapterService}
+   * directly, scoped to the book the drawer names, because during a book switch this can hold the
+   * PREVIOUS book's chapter. That subscription's job is its `markForCheck()`, which re-renders the
+   * context line when the editor publishes: removing this field must not remove it.
    */
   private ambientState: AmbientChapterState | null = null;
 
@@ -387,7 +241,7 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
    *
    * NULL IS NOT "NO". The tutoring empty state is shown only on a definite false, so a book whose
    * status read has not landed (or failed) gets the ordinary greeting rather than being told its briefs
-   * are missing on no evidence. Same rule the dashboard's own first-run panel follows.
+   * are missing on no evidence.
    */
   briefsBuilt: boolean | null = null;
 
@@ -406,7 +260,7 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     // precisely the accident the confirmation exists to prevent.
     this.isTabShowing$.pipe(takeUntil(this.destroy$)).subscribe(showing => {
       if (showing) return;
-      // Also RETURN TO THE CONVERSATION on the way out (C1). The history list is a detour, not a
+      // Also RETURN TO THE CONVERSATION on the way out. The history list is a detour, not a
       // place: reopening the drawer onto a list the author left open minutes ago would hide the
       // conversation they came back for, and the list is one press away either way.
       const armed = this.confirmingReset || this.historyOpen;
@@ -415,12 +269,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
       if (armed) this.cdr.markForCheck();
     });
 
-    // C13: "Open Show" clicked while the assistant tab is already showing is a no-op on
-    // `activeTab$`/`isTabShowing$` (the state does not change), so without this the pointer's button
-    // did nothing perceptible in that case. `tabOpenRequested$` fires on every call regardless, so this
-    // covers BOTH the already-open case and the freshly-opened one (the composer is torn out of the DOM
-    // by `@if (isTabShowing$ | async)` while closed, so it needs the same deferred-focus handling
-    // either way; see {@link focusComposer}).
+    // "Open Show" while the assistant tab already shows changes no state, so `activeTab$` and
+    // `isTabShowing$` do not emit. `tabOpenRequested$` fires on every call, so this covers that case
+    // and a fresh open alike (see {@link focusComposer}).
     this.overlays.tabOpenRequested$.pipe(takeUntil(this.destroy$)).subscribe(tab => {
       if (tab === 'assistant') this.focusComposer();
     });
@@ -429,7 +280,7 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
       .pipe(takeUntil(this.destroy$))
       .subscribe(book => this.onBookContextChanged(book));
 
-    // a2: the open chapter, pushed by the editor page. Its own subscription rather than a combineLatest
+    // The open chapter, pushed by the editor page. Its own subscription rather than a combineLatest
     // with the book above, because the two are genuinely independent facts arriving on their own ticks
     // and the reconciliation between them is a READ-time check (see {@link ambient}), not a join.
     this.ambientChapters.ambient$.pipe(takeUntil(this.destroy$)).subscribe(state => {
@@ -437,8 +288,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
       this.cdr.markForCheck();
     });
   }
-
-  // ── Book context (phase B) ──────────────────────────────────────────────────────────────────────
 
   /**
    * The book changed, or its title landed.
@@ -465,11 +314,10 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
       }
       this.loadBriefsState(book);
     } else if (book && this.briefsLanguage !== (book.language?.trim() || null)) {
-      // SAME book, and its LANGUAGE has now landed. BookContextService publishes the id first with a
-      // null title and language and re-emits when the read completes, so the first call above always
-      // asked for the 'he' slot regardless of the book. Briefs are stored per language, so an English
-      // book was being judged against a Hebrew status and could be shown the never-built tutoring state
-      // on evidence about a slot it has no rows in. The id is unchanged, so nothing else re-fetches.
+      // SAME book, and its language has now landed. `BookContextService` publishes the id first with a
+      // null language, so the first read was keyed 'he'; briefs are stored per language, so an English
+      // book must re-read or be judged against a slot it has no rows in. The id is unchanged, so nothing
+      // else re-fetches.
       this.loadBriefsState(book);
     }
 
@@ -544,20 +392,14 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     return this.overlays.isTabShowing('assistant');
   }
 
-  // ── Chrome ──────────────────────────────────────────────────────────────────────────────────────
-
   /** Resolve a localized chrome string. */
   label(key: ChatStringKey): string {
     return chatString(this.appLang, key);
   }
 
   /**
-   * Resolve a localized HISTORY string (Show C1).
-   *
-   * A second resolver rather than more keys in `chat-strings.ts`, on the rule that moved the dock's own
-   * strings out: strings travel with the control they name, and the history strings belong to
-   * {@link ConversationHistoryComponent}. This component reads only the two that label the affordance
-   * on its own bar.
+   * Resolve a localized HISTORY string. A second resolver rather than more keys in `chat-strings.ts`:
+   * strings travel with the control they name, and these belong to {@link ConversationHistoryComponent}.
    */
   historyLabel(key: HistoryStringKey): string {
     return historyString(this.appLang, key);
@@ -567,8 +409,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   citationTitle(id: string): string {
     return guideTitle(this.appLang, id);
   }
-
-  // ── The context line, the marker and the book-artifact chips (phase B) ──────────────────────────
 
   /** The id to send with the next question, or null outside a book. */
   get bookId(): string | null {
@@ -584,8 +424,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   get bookTitleLabel(): string {
     return this.book?.title?.trim() || this.label('bookContextUnnamed');
   }
-
-  // ── The ambient open chapter (phase B, a2) ──────────────────────────────────────────────────────
 
   /**
    * The chapter snapshot, ONLY when it belongs to the book this drawer currently names.
@@ -620,13 +458,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The context line's accessible name.
-   *
-   * Composed rather than a fixed string once a chapter is in play, because the line renders two values
-   * separated by nothing but a dot: sighted readers get the separation from the layout, and a screen
-   * reader would otherwise hear a book title and a chapter title run together with no indication which
-   * is which. With NO chapter it is byte-identical to what phase B's c2 shipped, so the book-only line
-   * is unchanged.
+   * The context line's accessible name. With a chapter it names both values, because the line separates
+   * them by nothing but a dot and a screen reader would otherwise run the book and chapter titles
+   * together. With no chapter it is the plain `bookContextAria` label.
    */
   get bookContextAriaLabel(): string {
     const base = this.label('bookContextAria');
@@ -676,8 +510,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     return this.label('bookThinNote');
   }
 
-  // ── The tutoring empty state (phase B) ──────────────────────────────────────────────────────────
-
   /**
    * Whether the empty state should be the BOOK one: inside a book, definitely nothing built.
    *
@@ -689,15 +521,10 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The build affordance's destination: the BOOK BRIEFS STATUS ROW.
-   *
-   * DECISION, since "the build affordance" could have meant a button here that starts the build. It
-   * does not, and that is deliberate. The briefs row owns the consent prompt, the wall-clock estimate,
-   * the cost estimate, the live progress and the job-registry tracking. A second build trigger in the
-   * drawer would either bypass all of that (starting an unestimated, unconsented build from a chat
-   * panel) or duplicate it, and a duplicated consent flow is one that will drift from the real one.
-   * Taking the author TO the control is actionable: it is one click, it lands on the thing that builds,
-   * and it is the same place every other "build your briefs" affordance in the app points at.
+   * The build affordance's destination: the book briefs status row, NOT a build button here. The row
+   * owns the consent prompt, the estimates, the live progress and the job-registry tracking; a second
+   * trigger in the drawer would bypass all of that or duplicate it, and a duplicated consent flow drifts
+   * from the real one.
    */
   get buildBriefsLink(): unknown[] | null {
     return this.bookId ? ['/books', this.bookId] : null;
@@ -713,20 +540,13 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * A citation chip was clicked (A.2, c1). The chip's own `routerLink` does the navigating; this
-   * CLOSES the dock.
+   * A citation chip was clicked. The chip's own `routerLink` navigates; this CLOSES the dock.
    *
-   * DECISION, stated because the plan asked for one: the drawer closes rather than staying open. It is
-   * a full-height panel on the inline-start edge with no modal semantics, so leaving it open would put
-   * it directly over the guide it just sent the author to, and at a narrow viewport it covers nearly
-   * all of it. Closing costs nothing that matters: this component stays MOUNTED across a close, so the
-   * transcript, the composer's contents and the scroll position are all still there when the launcher
-   * is used again. The alternative (stay open) would trade a real occlusion for a saving that the
-   * mounting already provides.
-   *
-   * `close()` on the service rather than `closeTab('assistant')`: the author is looking at the
-   * assistant tab by definition (this chip is in its transcript), and the dock as a whole is what has
-   * to get out of the way.
+   * The drawer is a full-height panel with no modal semantics, so left open it would sit over the page
+   * it just sent the author to (nearly all of it at a narrow viewport). This component stays mounted, so
+   * the transcript and the composer's contents survive; the scroll container is rebuilt on reopen, so
+   * the scroll position does not.
+   * `close()` rather than `closeTab('assistant')`, because the whole dock has to get out of the way.
    */
   openCitation(): void {
     this.overlays.close();
@@ -742,8 +562,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     return language === 'he' ? 'rtl' : 'ltr';
   }
 
-  // ── Entry narrowing for the template ────────────────────────────────────────────────────────────
-  //
   // Angular's template type checker does not narrow a discriminated union from an `@if` condition, so
   // each branch asks for its own already-narrowed value via `@if (asX(entry); as x)`. Returning null
   // rather than a boolean is what makes the narrowing survive into the block.
@@ -764,8 +582,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     return entry.kind === 'book-marker' ? entry : null;
   }
 
-  // ── Showing / hiding ────────────────────────────────────────────────────────────────────────────
-  //
   // The dock owns the launcher, the close button, the widen control and Escape. All this surface can
   // do is bring its own tab forward, which is what a deep link or a keyboard shortcut into the
   // assistant would use.
@@ -780,14 +596,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     this.overlays.closeTab('assistant');
   }
 
-  // ── Starting over ───────────────────────────────────────────────────────────────────────────────
-
   /**
-   * Whether there is anything a reset would throw away.
-   *
-   * The control is not rendered at all when this is false, which is the cheapest of the three guards:
-   * in the empty state there is no button to mis-click, and the affordance appears exactly when it has
-   * become useful.
+   * Whether there is anything a reset would throw away. The control is not rendered when this is false,
+   * so the empty state has no button to mis-click.
    */
   get hasConversation(): boolean {
     // A request in flight always has its own user turn in the transcript already, so this covers the
@@ -796,15 +607,10 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * ARM the "start new". The first click changes nothing.
-   *
-   * THE SECOND STEP SURVIVED C1, and it is worth saying why, because the reason it was introduced did
-   * not. A1 argued a mis-click was the conversation, gone; under C1 nothing is gone, the old
-   * conversation stays listed and reopenable. What the gesture still buys is that starting new EMPTIES
-   * THE WINDOW - the next question is answered with no memory of what came before - and an author who
-   * did not mean to do that gets a confusingly amnesiac answer rather than a visible loss. One
-   * deliberate click is cheap; the confirmation now asks about a change of thread rather than about a
-   * destruction, and the copy says so.
+   * ARM "start new"; the first click changes nothing. The second step exists because starting new
+   * EMPTIES THE WINDOW: the next question is answered with no memory of what came before, and an author
+   * who did not mean that gets a confusingly amnesiac answer. Nothing is lost (the old conversation
+   * stays listed), so the confirmation asks about a change of thread, not a destruction.
    *
    * Refused while a request is in flight, so the armed state cannot be waiting when the answer lands.
    */
@@ -825,24 +631,15 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Start a NEW conversation: empty the transcript on screen and stop threading the old one.
+   * Start a new conversation: empty the transcript on screen and stop threading the old one. This is
+   * the ONE way to start fresh. Dropping {@link conversationId} makes the next question mint a new
+   * conversation server-side, so the old one stays listed and nothing is destroyed.
    *
-   * THE ONE WAY TO START FRESH (C1's own instruction). The A.1 reset and "new conversation" are not
-   * two features that happen to look alike; they are one, and this method is it. Dropping
-   * {@link conversationId} is what makes the next question mint a new conversation server-side, so the
-   * old one stays listed with everything it held and this method destroys nothing.
+   * Public and safe on its own terms, though the UI reaches it only through the two-step confirmation:
+   * `reset$` cancels anything in flight before the transcript is replaced, so the previous
+   * conversation's answer cannot be appended and its id cannot be adopted. See {@link reset$}.
    *
-   * Public because it is the mechanism rather than the gesture: the UI reaches it only through the
-   * two-step confirmation above, and it is written to be SAFE on its own terms so that any other
-   * caller (a keyboard shortcut, a spec, a future deep link) cannot corrupt the fresh transcript.
-   * `reset$` unsubscribes anything in flight before the transcript is replaced, so the previous
-   * conversation's answer can no longer be delivered anywhere - and, since that request is cancelled
-   * before its response is read, its conversation id is never adopted onto the fresh thread either.
-   * See {@link reset$}.
-   *
-   * The COMPOSER's text is deliberately left alone: it is what the author is about to say, not part of
-   * what they just stepped away from, and silently blanking it would make this do more than it offered
-   * to.
+   * The composer's text is left alone: it is what the author is about to say.
    */
   startNewConversation(): void {
     this.reset$.next();
@@ -853,8 +650,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     this.historyOpen = false;
     this.cdr.markForCheck();
   }
-
-  // ── History (Show C1) ───────────────────────────────────────────────────────────────────────────
 
   /** Show the history list, or go back to the conversation. One control, two labels. */
   toggleHistory(): void {
@@ -871,18 +666,13 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The author picked a conversation out of history, and the panel has already loaded its whole
-   * transcript.
+   * Open a conversation picked from history; the panel has already loaded its whole transcript.
    *
-   * THIS IS WHERE C1's ACCEPTANCE CRITERION IS MET OR MISSED. The rows are rebuilt into the same entry
-   * types a live session holds, with the same per-entry ask-time book, with failed exchanges as faults
-   * rather than as turns, and with the context-change markers re-derived - because the UNCHANGED
-   * {@link historyForServer} runs over the result, and it is the identity of ITS output that the
-   * byte-identity pin is about. Nothing here composes, caps or selects.
-   *
-   * `reset$` first, for the same reason {@link startNewConversation} fires it: a request belonging to
-   * the conversation being left must not be able to append its answer to the one being opened, and it
-   * must not be able to have its conversation id adopted onto it either.
+   * The rows are rebuilt into the entry types a live session holds (ask-time book per entry, failed
+   * exchanges as faults, markers re-derived), because {@link historyForServer} runs over the result and
+   * its output is what the byte-identity pin is about. Nothing here composes, caps or selects. `reset$`
+   * fires first, as in {@link startNewConversation}, so a request from the conversation being left can
+   * neither append its answer here nor have its id adopted.
    */
   resumeConversation(resumed: ConversationResume): void {
     if (!resumed?.id) return;
@@ -910,29 +700,14 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * A conversation was deleted from the list.
+   * A conversation was deleted from the list. When it was the current thread, the transcript stays on
+   * screen and only the threading stops, so the next question starts a new conversation.
    *
-   * The TRANSCRIPT IS LEFT ON SCREEN when the deleted one was the current thread, and only the
-   * threading stops. Emptying the pane would be a second, unasked destruction of what the author is
-   * reading; leaving it threaded to a row that no longer exists would write the next exchange into a
-   * conversation the server has to re-create anyway. So the next question starts a new one, which is
-   * the same state a fresh drawer is in.
-   *
-   * ── WHY THIS DOES NOT FIRE `reset$`, and records the id instead ───────────────────────────────────
-   * Nulling {@link conversationId} on its own is not enough: a request sent BEFORE the delete is still
-   * in flight, still carries the deleted id, and {@link adoptConversation} takes whatever id comes back
-   * - so the dead id is written straight back onto the fresh thread, the next question threads a
-   * conversation that no longer exists, the server mints a replacement for it, and the author's list
-   * grows a stray one-exchange row they never started.
-   *
-   * `reset$` would close that, and it is the WRONG remedy here: it unsubscribes the request, which
-   * throws away an answer the author is sitting waiting for. Deleting a conversation from a list is not
-   * a statement about the question currently being answered. So the answer is allowed to land, and the
-   * deleted id is recorded in {@link deletedConversationIds} for `adoptConversation` to refuse.
-   *
-   * RECORDED WHETHER OR NOT IT IS THE THREAD ON SCREEN, because the refusal costs nothing on an id no
-   * request will ever return, and a guard that only records the current one is a guard that depends on
-   * the threading argument above staying true.
+   * Does NOT fire `reset$`, which would throw away an answer the author is waiting for. A request sent
+   * before the delete still carries the deleted id, and {@link adoptConversation} would write it back
+   * onto the thread (and the server would mint a stray one-exchange conversation), so the id goes into
+   * {@link deletedConversationIds} for it to refuse. Recorded whether or not it is the thread on screen:
+   * refusing an id no request returns costs nothing.
    */
   onConversationDeleted(id: string): void {
     if (!id) return;
@@ -941,8 +716,6 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     this.conversationId = null;
     this.cdr.markForCheck();
   }
-
-  // ── Asking ──────────────────────────────────────────────────────────────────────────────────────
 
   /** Whether the composer's current contents can be sent. */
   get canSend(): boolean {
@@ -963,21 +736,13 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Retry a failed exchange.
+   * Retry a failed exchange: cut the fault and the user turn it answered, then re-ask through
+   * {@link ask}, so a retry travels the same code as a fresh question and the turn is not duplicated.
    *
-   * Drops the fault AND the user turn it answered, then re-asks through the ordinary
-   * {@link ask} path, so a retried question travels exactly the same code as a fresh one. The
-   * alternative - keeping the user turn and re-sending - would either duplicate that turn (once in
-   * the history, once as the question) or need a second, differently-shaped send path.
-   *
-   * THE TURN ABOVE IS CUT ONLY IF IT IS THIS FAULT'S OWN QUESTION, and that check is not belt and
-   * braces. Live it is always true and this method has not moved: `ask()` writes the same string into
-   * the `user` entry's `text` and into the fault's `question`, and `fileForRequest` files a late fault
-   * directly above whatever marker was drawn since, never above another turn. A RESTORED transcript
-   * can hold a shape a live one never does, though: hydration withholds the question of a failure it
-   * reads as retried and emits the fault alone (see `conversation-hydration.ts`), so the entry above
-   * that fault belongs to a DIFFERENT exchange - and without this comparison, retrying it would delete
-   * that unrelated question out of the author's transcript and off the next request's window.
+   * The turn above is cut ONLY if it is this fault's own question. Live it always is (`ask()` writes the
+   * same string into both, and `fileForRequest` files a late fault directly above a newer marker), but
+   * hydration emits a retried failure's fault alone (see `conversation-hydration.ts`), so the entry
+   * above it can belong to a different exchange, and cutting it would delete an unrelated question.
    */
   retry(entry: FaultEntry): void {
     if (this.pending) return;
@@ -1002,23 +767,16 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The author answered a clarifying question by tapping a chapter (phase B, a2).
+   * The author answered a clarifying question by tapping a chapter.
    *
-   * IT RE-ASKS THE SAME SENTENCE WITH THE CHOSEN CHAPTER AS THE AMBIENT KEY, rather than rewriting the
-   * question to name a chapter number, and that is the substantive decision here. Appending "(chapter
-   * 3)" would push the answer through the server's EXPLICIT number path, where a 1-based label against
-   * a 0-based order is genuinely ambiguous and can resolve to two chapters. Supplying the id and order
-   * instead resolves exactly one chapter by identity, which is the whole reason the ambient key carries
-   * an id at all. The question the author typed is left untouched.
+   * Re-asks the SAME sentence, untouched, with the chosen chapter as the ambient key. Appending
+   * "(chapter 3)" instead would go through the server's explicit-number path, where a 1-based label
+   * against the 0-based order is ambiguous and can resolve to two chapters; the id resolves exactly one.
    *
-   * REFUSED ONCE THE BOOK HAS MOVED ON. The chips hang on an answer that stays in the transcript across
-   * a book switch, so they outlive the book they were offered for, and `ask` sends whatever book is open
-   * NOW. Tapping a stale chip would put a chapter id from book A on a request about book B, where the
-   * server would fail to resolve it and fall back to the ORDER, grounding the answer in whichever
-   * chapter of B happens to hold that number. That is the wrong-chapter fabrication this feature exists
-   * to prevent, reached through the books rather than through the chapters. The template hides the chips
-   * in that state and this refuses anyway, because a rule enforced on one side only is one wire change
-   * from being no rule at all.
+   * Refused once the book has moved on: the chips outlive their book and `ask` sends the book open now,
+   * so a stale chip would put book A's chapter id on a request about book B, where the server falls back
+   * to the ORDER and grounds the answer in the wrong chapter. The template hides the chips too; both
+   * sides enforce it so one wire change cannot undo it.
    */
   chooseChapter(
     clarify: { question: string; bookId: string | null },
@@ -1073,7 +831,7 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
       : null;
 
     this.chat
-      // The conversation id rides along as a THREADING KEY (C1): it says where the server writes this
+      // The conversation id rides along as a THREADING KEY: it says where the server writes this
       // exchange, and nothing about what the server reads. Null on the first question of a fresh
       // conversation, which is how the server knows to mint one and hand the id back.
       .ask(question, history, this.appLang, bookId, ambient, this.conversationId)
@@ -1087,16 +845,12 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Put an arriving entry where the question it answers was ASKED, not where the transcript has got to.
+   * Put an arriving entry where its question was ASKED, not at the end of the transcript.
    *
-   * A book switch keeps the transcript and draws a marker across it. A request already in flight when
-   * that happens still lands afterwards, and appending it would file an answer about book A underneath
-   * a rule that says "from here on I am looking at B" - so the transcript would assert the one thing the
-   * marker exists to deny. The answer is instead inserted ABOVE any marker written since the question
-   * was asked, where its own turn already sits.
-   *
-   * Ids are monotonic across the session and are never reused (see {@link nextId}), so "written since"
-   * is a comparison rather than an index that other insertions could shift underneath.
+   * A request in flight across a book switch lands after the switch's marker, and appending it would
+   * file an answer about book A under a rule that says "from here on, book B". It is inserted ABOVE any
+   * marker written since the question was asked. Ids are monotonic and never reused (see
+   * {@link nextId}), so "written since" is an id comparison, not an index other insertions could shift.
    */
   private fileForRequest(entry: ChatEntry, askedAt: number): void {
     const at = this.entries.findIndex(e => e.kind === 'book-marker' && e.id > askedAt);
@@ -1126,8 +880,8 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
     // asked after a refusal.
     this.adoptConversation(res);
     if (!res?.isGrounded) {
-      // The FAIL-SAFE carries a stored id too (C1 persists a failed exchange flagged rather than
-      // dropping it), and C2 mounts the widget on it deliberately: a thumbs-down on a refusal is signal.
+      // The fail-safe carries a stored id too (a failed exchange is persisted flagged), and the feedback
+      // widget mounts on it: a thumbs-down on a refusal is signal.
       this.acceptFault(
         res?.faultReason ?? 'unknown',
         question,
@@ -1145,9 +899,8 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
         guideIds: res.guideIds ?? [],
         language: res.language === 'en' ? 'en' : 'he',
         bookId,
-        // Show C2: the PERSISTED id this answer was written to, or null when the write faulted. It is
-        // what the feedback widget anchors to, and a null renders no widget at all rather than a button
-        // whose vote could never be stored.
+        // The PERSISTED id this answer was written to, or null when the write faulted. The feedback
+        // widget anchors to it, and a null renders no widget rather than a vote that cannot be stored.
         messageId: res.assistantMessageId ?? null,
         // Parsed here rather than at render time so the template does not re-parse on every change
         // detection pass, and so an unknown ref is resolved once into the "renders unlinked" shape.
@@ -1163,20 +916,13 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The clarify chips this answer should carry, or null (phase B, a2, d2 section (5)).
+   * The clarify chips this answer should carry, or null. Three guards:
    *
-   * THREE GUARDS, and each one closes a different way this could put an absurd question in front of the
-   * author:
-   *
-   *  1. The SERVER has to have asked. The flag is computed from the selection, never from the answer's
-   *     prose, so it is false by construction whenever a chapter resolved - which is what makes "Show
-   *     never asks while the chapter is open on screen" a property rather than a hope.
-   *  2. The chapter list has to belong to THIS answer's book, checked against the id captured when the
-   *     question was sent rather than against whatever book is open now.
-   *  3. THERE HAS TO BE MORE THAN ONE CHAPTER TO CHOOSE BETWEEN. The server enforces this too; it is
-   *     repeated here because the owner's real book is a single chapter, "a clarifying question there
-   *     would be absurd and must be impossible", and a rule that is impossible on one half only is a
-   *     rule that one wire change can undo.
+   *  1. The server asked. Its flag is computed from the selection, never from the prose, so it is false
+   *     whenever a chapter resolved: Show never asks while the chapter is open on screen.
+   *  2. The chapter list belongs to THIS answer's book, the id captured when the question was sent.
+   *  3. There is more than one chapter. The server enforces this too; it is repeated here so one wire
+   *     change cannot put a clarifying question on a single-chapter book.
    */
   private clarifyFor(
     res: ProductChatResponseDto,
@@ -1192,21 +938,13 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Take the conversation id the server used for this exchange (C1).
+   * Take the conversation id the server used for this exchange.
    *
-   * WHATEVER COMES BACK WINS, including an id that differs from the one sent. A stale id is not an
-   * error server-side - a new conversation is started and its id returned - so a client that kept its
-   * own dead id would write every later turn into yet another new conversation and fill the list with
-   * one-exchange rows.
-   *
-   * A NULL is left alone rather than clearing the thread. Null means the persistence write itself
-   * faulted while the answer stood, which is a state the author must not be punished for: dropping the
-   * id would detach the next question from a conversation that does exist.
-   *
-   * A DELETED id is the one exception to "whatever comes back wins", and it is the same rule read the
-   * other way round: the reason to take a returned id is that it names a conversation the next turn can
-   * be written into, and a conversation the author deleted while this answer was in flight is exactly
-   * an id for which that is false. See {@link onConversationDeleted}.
+   * A returned id wins even when it differs from the one sent: a stale id starts a new conversation
+   * server-side, so keeping the dead id would write each later turn into yet another one-exchange row.
+   * A null is left alone: the persistence write faulted while the answer stood, and dropping the id
+   * would detach the next question from a conversation that exists. The one exception is an id the
+   * author deleted while this answer was in flight; see {@link onConversationDeleted}.
    */
   private adoptConversation(res: ProductChatResponseDto | null | undefined): void {
     const id = res?.conversationId;
@@ -1216,10 +954,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * @param messageId Show C2: the PERSISTED assistant row this refusal was written to, or null. Null on
-   * the `network` path, where no response came back and therefore no row was written; non-null on a
-   * server fail-safe, which IS persisted (flagged) and which the feedback widget is deliberately mounted
-   * on.
+   * @param messageId The persisted assistant row this refusal was written to, or null. Null on the
+   * `network` path, where no response came back and so no row was written, and on a server fail-safe
+   * whose assistant write faulted. A fail-safe that was stored is persisted flagged and takes feedback.
    */
   private acceptFault(
     reason: string,
@@ -1242,29 +979,24 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The transcript as the server should see it.
+   * The transcript as the server should see it: real turns only.
    *
-   * FAULT ENTRIES ARE EXCLUDED. A fail-safe is the assistant declining to speak, so replaying it as
-   * an `assistant` turn would condition the next answer on words the assistant never said and would
-   * teach it that refusing is the register of this conversation. Only real turns are sent; the
-   * service then applies its own upper bound on how many of them go on the wire, and the server
-   * applies the window it actually reads.
+   * Faults are excluded: a fail-safe is the assistant declining to speak, and replaying it as an
+   * `assistant` turn would condition the next answer on words it never said. The service then caps how
+   * many turns go on the wire, and the server applies the window it actually reads.
    *
-   * SHOW C1 DID NOT TOUCH ONE LINE OF THIS, and that is the feature's central guarantee rather than an
-   * oversight. A resumed conversation reaches this method as ordinary `entries` (see
-   * `conversation-hydration.ts`), so the window it produces after a resume is the window it would have
-   * produced had the drawer never closed - which is exactly what the byte-identity pin asserts. Any
-   * change here is a change to a gated prompt path, for hydrated and live sessions at once.
+   * A resumed conversation reaches this as ordinary `entries` (see `conversation-hydration.ts`), so it
+   * produces the window an unbroken session would have sent, which the byte-identity pin asserts. Any
+   * change here changes the prompt for hydrated and live sessions at once.
    */
   private historyForServer(): ProductChatTurnDto[] {
     const current = this.bookId;
     const turns: ProductChatTurnDto[] = [];
     for (const e of this.entries) {
-      // PHASE B: a turn taken in a DIFFERENT book does not go up. It stays in the transcript, under its
-      // context-change marker, where the author can still read it; what it must not do is condition an
-      // answer about the book that is open now. A turn taken outside any book (`bookId: null`) always
-      // goes up: those are product Q&A, and keeping them is the entire reason a switch does not clear
-      // the thread. See the class doc's decision.
+      // A turn taken in a DIFFERENT book stays on screen under its marker but does not go up. A turn
+      // taken outside any book (`bookId: null`) is product Q&A and always goes up. A product question
+      // asked inside book A is tagged A and dropped after a switch: the conservative direction, since
+      // telling it from a book question would re-derive the server's classification here.
       if (e.kind === 'user' || e.kind === 'assistant') {
         if (e.bookId !== null && e.bookId !== current) continue;
       }
@@ -1277,10 +1009,12 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Keep the newest turn in view. Deferred a frame so the new node exists before we measure.
+   * Keep the newest turn in view. Deferred by a `setTimeout(0)`, not a frame: under `eventCoalescing`
+   * the render pass can run after the timer (see {@link pendingScrollToLatest}), so the new node is not
+   * guaranteed to exist when this measures.
    *
-   * THE LIVE-APPEND PATH ONLY. A resume cannot use this: see {@link pendingScrollToLatest} for the
-   * measurement that says why, and for the cycle it waits for instead.
+   * The live-append path only. A resume cannot use this; see {@link pendingScrollToLatest} for why and
+   * for the cycle it waits for instead.
    */
   private scrollToLatest(): void {
     setTimeout(() => {
@@ -1290,10 +1024,8 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The view has been checked. If a resume is waiting for its container, this is the cycle it wanted.
-   *
-   * Costs one boolean read on every check and does nothing else, which is the price of not adding a
-   * second timer whose delay nobody can justify.
+   * Serves a resume's {@link pendingScrollToLatest} on the first check that finds the container; every
+   * other check costs one boolean read.
    */
   ngAfterViewChecked(): void {
     if (!this.pendingScrollToLatest) return;
@@ -1308,13 +1040,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Move focus into the composer (finding C13).
-   *
-   * Deferred a frame for the same reason {@link scrollToLatest} is: the composer does not exist in the
-   * DOM at all while the assistant tab is closed (`@if (isTabShowing$ | async)`), so a freshly-opened
-   * dock needs a tick for Angular to render it before `nativeElement` resolves to anything. The
-   * already-open case does not strictly need the defer, but there is no reason for it to take a
-   * different path than the one that does.
+   * Move focus into the composer after a `setTimeout(0)`: the composer is not in the DOM while the tab is
+   * closed (`@if (isTabShowing$ | async)`), so a freshly opened dock needs a render before
+   * `nativeElement` resolves, and under `eventCoalescing` the timer can fire before that render.
    */
   private focusComposer(): void {
     setTimeout(() => this.composerInput?.nativeElement?.focus());

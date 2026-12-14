@@ -31,7 +31,7 @@ import { MarkdownTextComponent } from '../analysis-panel/markdown-text.component
 type PatchVerb = 'acknowledge' | 'dismiss' | 'done' | 'open';
 
 /**
- * rf-f05: Truncate a finding rationale to a display one-liner for the revise-context chip.
+ * Truncate a finding rationale to a display one-liner for the revise-context chip.
  * Takes the first sentence (up to the first ". " / "." at end) or 120 chars, whichever is shorter.
  * Exported so it can be unit-tested and reused by ChapterFindingsChecklistComponent.
  */
@@ -50,25 +50,20 @@ export function truncateOneLiner(rationale: string, maxLen = 120): string {
 interface LedgerFinding extends BookFinding {
   /** True while a status PATCH for this finding is in flight (drives the disabled control + spinner). */
   patching?: boolean;
-  /** True for one render cycle after a PATCH error so the row can surface a retry hint. */
+  /** True after a PATCH error so the row can surface a retry hint. */
   patchError?: boolean;
 }
 
 /**
- * wb3-c02: the Dimension Scorecard (B) + keep/improve/cut Findings Ledger (A) for the whole-book
- * developmental review. Fed by BookReviewService.getReviewFindings. ADVISORY only - there is NO
- * Accept/apply; the only mutation is the per-finding lifecycle status (open/acknowledged/dismissed/done)
- * run optimistically via patchFindingStatus and reconciled to the server-returned finding (reverting to
- * the prior status on error), mirroring the per-chapter suggestion-outcome idiom in
- * analysis-panel.component (onLineEditAccept/onConsistencyDismiss: mutate local state, PATCH, restore on error).
+ * The Dimension Scorecard and the keep/improve/cut Findings Ledger for the whole-book developmental
+ * review, fed by BookReviewService.getReviewFindings. Advisory only: there is NO accept/apply. The only
+ * mutation is the per-finding lifecycle status (open/acknowledged/dismissed/done), set optimistically
+ * via patchFindingStatus, reconciled to the server-returned finding, and reverted on error.
  *
- * Rendering is GATED by the host: it mounts this only when the wb3-c01 review status row is READY/STALE,
- * so the not-built / briefs-missing / building states are owned by that row, not re-derived here. This
- * component still renders its own empty (review ready but zero findings) + error (findings fetch failed)
- * states.
- *
- * Chapter anchors are rendered as chips with a clean navigation seam (@Output() openChapter) for wb3-f01
- * to wire; no navigation path is invented here.
+ * The host mounts this only when the review status row is READY/STALE, so the not-built,
+ * briefs-missing and building states belong to that row and are not re-derived here. This component
+ * renders its own empty (zero findings) and error (fetch failed) states. Chapter-anchor chips emit
+ * openChapter; navigation is the host's.
  */
 @Component({
   selector: 'app-book-review-findings',
@@ -89,13 +84,10 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   @Input() refreshToken = 0;
 
   /**
-   * Navigation seam for wb3-f01: emitted when the user clicks a chapter-anchor chip. The host (later)
-   * wires this to focus the chapter in the editor. No navigation path is invented in this component.
-   *
-   * d1 widened the payload from a bare ChapterAnchor to a FindingNavigationTarget, which is the same
-   * anchor plus two optional hints (the finding's evidence excerpt for that chapter, and the finding
-   * id). The chapter fields are unchanged, so a host that reads only chapterId/order/title is
-   * unaffected; the hints let the editor land near the passage instead of at the chapter top.
+   * Emitted when the reader clicks a chapter-anchor chip; the host focuses the chapter in the editor,
+   * and this component does no navigation of its own. The payload is the anchor plus two optional hints
+   * (the evidence excerpt for that chapter and the finding id): a host that reads only
+   * chapterId/order/title still works, and the hints let the editor land near the passage.
    */
   @Output() openChapter = new EventEmitter<FindingNavigationTarget>();
 
@@ -115,9 +107,9 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   /** Ids of findings whose evidence/suggested-action detail is expanded. */
   expandedIds = new Set<string>();
   /**
-   * P3-67: true for one render after {@link openFinding} cleared an active filter to reach the
-   * requested finding. Told to the reader (rather than the filter silently vanishing) via a line
-   * beside the filter chips; cleared on the next manual filter interaction or context reset.
+   * True after {@link openFinding} cleared an active filter to reach the requested finding, so a line
+   * beside the filter chips tells the reader instead of the filter silently vanishing. Cleared on the
+   * next manual filter action or context reset.
    */
   filtersClearedNotice = false;
 
@@ -125,11 +117,10 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   readonly dimensions: Dimension[] = ['plot', 'character', 'pacing', 'tone', 'theme', 'continuity'];
 
   /**
-   * Memoized scorecard rows + derived overall score/verdict. Rebuilt only when `this.scores` changes
-   * (the rows + score read ONLY `this.scores` and the static `this.dimensions` order — NOT language).
-   * The scorecardRows getter is read several times per change-detection pass (template + overallScore +
-   * overallVerdict), each of which previously rebuilt the Map; caching collapses that to one rebuild
-   * per scores change. Invalidated by setting _scorecardCacheKey to a non-matching ref.
+   * Memoized scorecard rows and overall score/verdict, rebuilt only when `this.scores` changes: they
+   * read ONLY `this.scores` and the static `this.dimensions` order, not language. scorecardRows is read
+   * several times per change-detection pass (template, overallScore, overallVerdict). Invalidated by
+   * reassigning `this.scores`, which never mutates in place.
    */
   private _scorecardCacheKey: DimensionScore[] | null = null;
   private _scorecardRows: DimensionScore[] = [];
@@ -144,20 +135,11 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   private patchSubs = new Map<string, Subscription>();
 
   /**
-   * d1: a finding the host asked to open (see {@link openFinding}) whose row did not exist yet -
-   * typically because the request arrived while the first findings fetch was still in flight.
-   *
-   * c04 - THE HOLD LASTS EXACTLY AS LONG AS A FETCH THAT COULD STILL PRODUCE THE ROW. It is settled by
-   * {@link settlePendingOpenFinding}, which every terminal of {@link loadFindings} calls (success AND
-   * error), and which drops the id the moment `loading` is false and the row is still absent - whether
-   * the ledger came back full, empty, or not at all. It is also dropped outright by {@link resetView}
-   * on a book/language change.
-   *
-   * The old rule held the id whenever the ledger was empty or the fetch had failed, so it survived until
-   * the NEXT fetch - and a `refreshToken` bump re-runs {@link loadFindings} WITHOUT {@link resetView},
-   * which meant a review build finishing minutes later expanded and smooth-scrolled to a finding the
-   * reader had clicked and moved on from. A request the reader can no longer connect to a click of
-   * theirs is not a request; it is an ambush.
+   * A finding the host asked to open (see {@link openFinding}) whose row does not exist yet, typically
+   * because the first findings fetch is still in flight. Held exactly as long as a fetch that could
+   * still produce the row: {@link settlePendingOpenFinding}, called from both terminals of
+   * {@link loadFindings}, drops it once `loading` is false and the row is absent, and
+   * {@link resetView} drops it on a book/language change.
    */
   private pendingOpenFindingId: string | null = null;
 
@@ -180,11 +162,9 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
       this.resetView();
       this.loadFindings();
     } else if (changes['refreshToken'] && !changes['refreshToken'].firstChange) {
-      // c04: deliberately NOT a reset. A bump is the same context re-read, so filters and expansion are
-      // the reader's and survive it - and a held open-finding request cannot be resurrected here anyway,
-      // because {@link settlePendingOpenFinding} has already settled it against the fetch that was in
-      // flight when it arrived. If one IS still held, a fetch is genuinely still running and this bump
-      // supersedes it, which is exactly the fetch that should land it.
+      // Not a reset: a bump re-reads the same context, so the reader's filters and expansion survive it.
+      // A request still held here means a fetch is still running; this re-read supersedes it and is the
+      // fetch that lands it.
       this.loadFindings();
     }
   }
@@ -194,8 +174,6 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
     for (const sub of this.patchSubs.values()) sub.unsubscribe();
     this.patchSubs.clear();
   }
-
-  // ── Load ─────────────────────────────────────────────────────────────────────
 
   /** Fetch findings + scores for the current (book, language). Drops a response after a context switch. */
   loadFindings(): void {
@@ -217,7 +195,7 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
         this.loading = false;
         this.loadError = false;
         this.cdr.detectChanges();
-        // d1: the rows now exist, so a request held while this fetch was in flight can land.
+        // The rows now exist, so a request held while this fetch was in flight can land.
         this.settlePendingOpenFinding();
       },
       error: () => {
@@ -225,9 +203,8 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
         this.loading = false;
         this.loadError = true;
         this.cdr.detectChanges();
-        // c04: the SAME settle the success path runs, for the same reason - this fetch is over, so the
-        // row it was going to produce is never coming. Without this the id outlived its own fetch and
-        // the next refreshToken bump fired it at a ledger the reader never asked about.
+        // The same settle the success path runs: this fetch is over, so the row it could have produced
+        // is never coming.
         this.settlePendingOpenFinding();
       },
     });
@@ -238,7 +215,7 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
     this.verdictFilter = null;
     this.expandedIds.clear();
     this.filtersClearedNotice = false;
-    // d1: a held open-finding request is about ONE book's ledger; a book/language switch discards it
+    // A held open-finding request is about ONE book's ledger; a book/language switch discards it
     // rather than letting it re-aim at whatever the next ledger happens to contain.
     this.pendingOpenFindingId = null;
     this.findings = [];
@@ -249,15 +226,10 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
     this.patchSubs.clear();
   }
 
-  // ── Scorecard (B) ────────────────────────────────────────────────────────────
-  //
-  // DESIGN DECISION (recorded): the keep/improve/cut counts on each DimensionScore row are
-  // server-computed build-time rollups captured in `this.scores` at load time. They intentionally
-  // do NOT decrement (or otherwise change) when the user dismisses or marks a finding as done in
-  // the ledger. The optimistic status mutations in onStatusAction() only write to `finding.status`;
-  // they never touch `this.scores`. A future reader: if these counts appear "stale" after dismissal,
-  // that is correct behavior by design — the counts represent the holistic editorial rollup from the
-  // review build, not a live ledger-filter tally.
+  // The keep/improve/cut counts on each DimensionScore row are the review build's rollup, captured in
+  // `this.scores` at load. They do NOT change when the reader dismisses or completes a finding:
+  // onStatusAction writes only the finding itself, never `this.scores`. Counts that look stale after a
+  // dismissal are correct; they are not a live ledger tally.
 
   /** The scorecard rows in the canonical dimension order, skipping dimensions with no score row.
    *  Reads from `this.scores` (server build-time rollup) — NOT from `this.findings`.
@@ -292,7 +264,7 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
 
   /** Toggle the dimension filter from a scorecard row click (clears on re-click of the active row). */
   onDimensionClick(dimension: Dimension): void {
-    // P3-67: a manual filter action is the reader's own choice, not the notice's business.
+    // A manual filter action is the reader's own choice, not the notice's business.
     this.filtersClearedNotice = false;
     this.dimensionFilter = this.dimensionFilter === dimension ? null : dimension;
   }
@@ -309,8 +281,6 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
     this.dimensionFilter = null;
     this.verdictFilter = null;
   }
-
-  // ── Ledger (A) ───────────────────────────────────────────────────────────────
 
   /** A finding is "active" (top ledger) when open or acknowledged; dismissed/done collapse to the muted group. */
   private isActiveStatus(status: FindingStatus): boolean {
@@ -361,16 +331,14 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Emit the navigation seam for wb3-f01 (no navigation invented here).
-   * rf-f05: also sets the revise context so the Edit-mode panel can show a "Addressing: <one-liner>"
-   * chip for the current chapter. The rationale (truncated) is the one-liner; the findingId links
-   * the checklist row. Clear occurs in the chip's "back to findings" action.
+   * Emit {@link openChapter} and set the revise context, so the Edit-mode panel shows an
+   * "Addressing: <one-liner>" chip for the chapter. The one-liner is the truncated rationale; findingId
+   * links the checklist row. The chip's "back to findings" action clears it.
    */
   onAnchorClick(anchor: ChapterAnchor, finding: BookFinding): void {
-    // Truncate the rationale to a one-liner (first sentence or 120 chars, whichever is shorter).
     const oneLiner = truncateOneLiner(finding.rationale);
     this.reviseContext.set({ findingId: finding.id, oneLiner, chapterId: anchor.chapterId });
-    // d1: carry the evidence excerpt for THIS chapter so the host can try to land on the passage.
+    // The evidence excerpt for THIS chapter lets the host try to land on the passage.
     const excerpt = this.excerptForAnchor(anchor, finding);
     this.openChapter.emit({
       ...anchor,
@@ -380,13 +348,10 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * d1: the finding's evidence excerpt for the clicked chapter, or '' when it has none.
-   *
-   * SCOPED TO THE CLICKED CHAPTER ON PURPOSE. A finding can be anchored in several chapters and carry
-   * evidence from several more, so handing the host "the first excerpt" would routinely search chapter
-   * A's text for a sentence that lives in chapter B - a miss that costs nothing but also helps nobody,
-   * and that reads in a log like a broken search rather than like an absent hint. Evidence rows whose
-   * chapterId is null (the BE contract allows it) fall back to matching on chapterOrder.
+   * The finding's evidence excerpt for the clicked chapter, or '' when it has none. Scoped to that
+   * chapter on purpose: a finding can carry evidence from several chapters, and the first excerpt would
+   * send the host searching chapter A's text for a sentence in chapter B. Evidence whose chapterId is
+   * null (the API contract allows it) matches on chapterOrder.
    */
   private excerptForAnchor(anchor: ChapterAnchor, finding: BookFinding): string {
     const evidence = finding.evidence ?? [];
@@ -397,19 +362,11 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * d1: open one specific finding from OUTSIDE the ledger - the per-chapter checklist's "הצג" button,
-   * routed through the editor host and the dashboard. Expands the finding's detail and scrolls its row
-   * into view.
-   *
-   * Everything here is best-effort, matching the rest of this navigation path: filters are cleared
-   * first (a finding hidden behind an active filter would otherwise be "opened" onto nothing), the
-   * request is HELD only while a fetch that could still produce the row is in flight, and a finding id
-   * that this ledger does not carry is dropped the moment that fetch ends - full, empty or errored. See
-   * {@link settlePendingOpenFinding} for the whole rule; this method is one of its three triggers.
-   *
-   * P3-67: clearing an active filter here is silent to the reader unless one actually was set, in which
-   * case {@link filtersClearedNotice} is raised so a reader who had narrowed the ledger is told why it
-   * changed under them, rather than just finding it changed.
+   * Open one finding from outside the ledger (the per-chapter checklist's "הצג" button, routed through
+   * the editor host and the dashboard): expand its detail and scroll its row into view, best-effort.
+   * Both filters are cleared first, since a finding hidden behind one would open onto nothing; when a
+   * filter was set, {@link filtersClearedNotice} tells the reader why the ledger changed. The hold rule
+   * for a row that does not exist yet is {@link settlePendingOpenFinding}'s.
    */
   openFinding(findingId: string): void {
     if (!findingId) return;
@@ -422,24 +379,13 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * c04: THE ONE PLACE A HELD OPEN-FINDING REQUEST ENDS. Scroll the held finding's row into view if it
-   * is rendered; otherwise decide, right here, whether the request can still be honoured later. It is
-   * called from all three of its triggers - {@link openFinding} (the request arrives), and BOTH
-   * terminals of {@link loadFindings} (the fetch that could produce the row is over, either way).
-   *
-   * THE HOLD CONDITION IS `loading`, AND ONLY `loading`. A held id is waiting for a fetch, so the fetch
-   * ending is what settles it - not what the fetch happened to return. The old condition
-   * (`!loading && findings.length > 0`) added the ledger's CONTENT to a question that is only about the
-   * fetch's LIFETIME, which quietly turned two ordinary outcomes into an indefinite hold: a ledger that
-   * came back empty, and a ledger that failed to come back at all. Those ids then sat until the next
-   * {@link loadFindings}, which a `refreshToken` bump runs WITHOUT {@link resetView} - so a review build
-   * finishing minutes later expanded and smooth-scrolled to a finding the reader had long moved past.
-   * An empty ledger and an errored ledger are both complete answers to "is this row here": no.
-   *
-   * P3-61: {@link expandedIds} is populated ONLY here, once the row is confirmed to exist in the
-   * rendered ledger - not up front in {@link openFinding}. Adding it eagerly there left a phantom entry
-   * for any id that never matched a row (a stale id, or one from a book/language the reader has since
-   * left), which lingered in the set until the next {@link resetView} rather than never existing at all.
+   * The one place a held open-finding request ends, called from its three triggers: {@link openFinding}
+   * and both terminals of {@link loadFindings}. Scrolls the held row into view when it is rendered;
+   * otherwise holds the id only while `loading` is true, whatever the ledger holds. An empty or errored
+   * ledger is a complete "the row is not here": a `refreshToken` bump re-runs {@link loadFindings}
+   * WITHOUT {@link resetView}, so a surviving id would expand and scroll to a finding the reader has
+   * long moved past. {@link expandedIds} gains the id only here, once the row exists, so an id that
+   * never matches a row leaves no phantom entry.
    */
   private settlePendingOpenFinding(): void {
     const id = this.pendingOpenFindingId;
@@ -464,22 +410,17 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * c07: the anchor chip used to render the raw zero-based `ChapterAnchor.order` directly ("2. הסופה"),
-   * while the export picker and the spine numbered the SAME chapter "3. הסופה" (`order + 1`). One shared
-   * helper now decides the number every surface shows.
+   * The number a reader sees for a zero-based `ChapterAnchor.order`. Always through the shared helper,
+   * so the chip numbers a chapter the same as the export picker and the spine.
    */
   chapterNumber(order: number): number {
     return chapterDisplayNumber(order);
   }
 
-  // ── Status lifecycle (optimistic + reconcile; mirrors the suggestion-outcome idiom) ─────────────
-
   /**
-   * Run the finding lifecycle: optimistically set the local status, PATCH it, reconcile to the
-   * server-returned finding on success, and REVERT to the prior status on error. Mirrors
-   * analysis-panel.component's onLineEditAccept/onConsistencyDismiss (apply local outcome -> PATCH ->
-   * leave local state on success, but here we also restore the exact prior status on failure since the
-   * status is multi-valued, not a one-way accept/dismiss).
+   * Run the finding lifecycle: set the status locally, PATCH it, reconcile to the server-returned
+   * finding on success, and restore the exact prior status on error (the status is multi-valued, not a
+   * one-way accept/dismiss).
    */
   onStatusAction(finding: LedgerFinding, verb: PatchVerb): void {
     if (!this.bookId || finding.patching) return;
@@ -537,8 +478,6 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
         return 'open';
     }
   }
-
-  // ── Localization ─────────────────────────────────────────────────────────────
 
   /** 'rtl' for Hebrew (default), 'ltr' for English. Drives [dir] on the panel. */
   get findingsDir(): 'rtl' | 'ltr' {
@@ -668,7 +607,7 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
       patchError: 'עדכון הסטטוס נכשל. נסו שוב.',
       more: 'עוד',
       less: 'פחות',
-      // P3-67: told rather than silently changed - see openFinding.
+      // Told rather than silently changed: see openFinding.
       filtersClearedNotice: 'הסינון אופס כדי להציג את הממצא המבוקש.', // DRAFT he - needs native review
     };
     const en: Record<string, string> = {
@@ -697,8 +636,6 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
     const map = this.langKey === 'he' ? he : en;
     return map[key] ?? key;
   }
-
-  // ── DimensionScorecard helpers (ds-f02) ───────────────────────────────────────
 
   /**
    * Map a DimensionScoreLabel to the verdict band name used for coloring.
@@ -730,16 +667,10 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
     return (s.keepCount ?? 0) + (s.improveCount ?? 0) + (s.cutCount ?? 0);
   }
 
-  /**
-   * Localized "N findings" / "N ממצאים" label for a scorecard cell.
-   */
   findingsCountLabel(n: number): string {
     return this.langKey === 'he' ? `${n} ממצאים` : `${n} findings`;
   }
 
-  /**
-   * Localized "N dimensions assessed" / "N ממדים נבדקו" sub-header label.
-   */
   dimensionsAssessedLabel(n: number): string {
     return this.langKey === 'he' ? `${n} ממדים נבדקו` : `${n} dimensions assessed`;
   }
@@ -755,8 +686,8 @@ export class BookReviewFindingsComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * f02 NaN guard preserved verbatim: a Number.isFinite coercion on each per-row fill (unknown score
-   * label -> 25) plus a final Number.isFinite(avg) ? avg : 0 fallback so the rendered figure is never "NaN".
+   * Never returns NaN: a non-finite per-row fill counts as 25 (the weakest band), and a non-finite
+   * average falls back to 0.
    */
   private computeOverallScore(rows: DimensionScore[]): number {
     if (rows.length === 0) return 0;

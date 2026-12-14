@@ -43,12 +43,12 @@ import {
 } from './stage-spine.model';
 
 /**
- * How much of the spine is drawn. ONE component, two densities, one derivation - a second component would
- * be a second place for the state vocabulary to drift, which is the defect this wave removes.
+ * How much of the spine is drawn. ONE component, two densities, one derivation: a second component would
+ * be a second place for the state vocabulary to drift.
  *
  *  - `full`     the five self-explaining rows. Book surfaces, inside the 300-380px panel.
- *  - `compact`  a five-pip rail plus one line of readable text. App-level surfaces that hold no book
- *               payload beyond a list row, and the editor route whenever the full spine is off screen.
+ *  - `compact`  a five-pip rail plus one line of readable text. The books list, the import and export
+ *               screens, and the editor route whenever the full spine is off screen.
  */
 export type SpineDensity = 'full' | 'compact';
 
@@ -59,124 +59,40 @@ export interface StageActionEvent {
 }
 
 /**
- * Wave 3 / w2 - THE STAGE SPINE. Replaces FunnelStepperComponent outright.
+ * THE STAGE SPINE: five stages in canonical order (Import, Book briefs, Developmental review, Chapter
+ * editing passes, Export), ONE state vocabulary, every state derived from a payload field in
+ * `stage-spine.model.ts`, so nothing is presented as done unless the app computed it. Each row explains
+ * itself, names its prerequisite when blocked, and offers the next action.
  *
- * ── What it is ────────────────────────────────────────────────────────────────────────────────────
- * Five stages in canonical order (Import, Book briefs, Developmental review, Chapter editing passes,
- * Export), ONE state vocabulary, every state computed from a real payload field. It is the same surface
- * as the guided experience: each row explains itself, names its prerequisite when it is blocked, and
- * offers the next action (Q10-D's permanent half). There is no second "guide me" component.
+ * Fully presentational: no services, no HTTP, no polling. The host assembles {@link StageSpineSignals} from
+ * payloads it already holds, so mounting a spine costs no request and adds no constructor dependency to a
+ * host's TestBed.
  *
- * ── Fully presentational ──────────────────────────────────────────────────────────────────────────
- * No services, no HTTP, no polling. The host assembles {@link StageSpineSignals} from payloads it
- * already holds and binds them in. That keeps the derivation unit-testable seeded-signal by
- * seeded-signal, and it means mounting this component anywhere (w3 mounts it in app chrome too) costs
- * no new requests and adds no constructor dependency to anybody's TestBed.
+ * A VERTICAL LIST, because the panel is 300 to 380px wide and three of the five names are two or more words
+ * in both languages. Names wrap: no truncation, no `text-overflow`, no `title` tooltip anywhere.
+ * `stage-spine.component.spec.ts` pins that at a 300px host width, in Hebrew and again in English.
  *
- * ── THE FORM, and why it is a vertical list ───────────────────────────────────────────────────────
- * The panel this lives in is 300 to 380 pixels wide. The four-label horizontal strip that shipped here
- * ALREADY clipped its own names at the 380 default, in both languages (`Structure` rendered "Struc...",
- * `ליטוש` rendered "לי..."). The reconciled model has FIVE stages and three of the five names are two or
- * more words long in both languages, so a five-column strip in that panel is not a viable form, and the
- * brief forbids solving it with truncation or a tooltip: a stage name the user cannot read orients
- * nobody, which is the whole point of the spine.
+ * RTL, both densities: everything MIRRORS with the root `dir`, which follows the BOOK language; nothing here
+ * is draggable, anchored or animated toward a corner. The compact pip rail is a plain inline flex row, so
+ * canonical order is READING order. PHYSICALLY FIXED: digits (LTR glyphs), the running spinner (a rotation
+ * has no direction) and the compact blocked strike (a corner-to-corner stripe is symmetric under
+ * mirroring). A count in its own element gets `unicode-bidi: isolate` in the styles; a count inside an
+ * `[innerHTML]` sentence (stage 1's import detail, stage 3's findings progress, stage 4's chapter
+ * toggle) is wrapped by `isolateDigits` in `stage-spine.copy.ts`. Two counts rendered as
+ * plain `{{ }}` text, where a `<span>` would show as text, are NOT isolated: stage 5's
+ * `exportNothingWrittenDetail` and stage 2's `chapters-changed` `behindSentence`, whose count the isolated
+ * `behind-magnitude` badge also carries.
  *
- * So the spine is a VERTICAL STACKED LIST. Each row gets the full panel width for its name, names wrap
- * instead of being clipped (`white-space: normal`, no `text-overflow`), and nothing in this component
- * carries a `title` attribute. `stage-spine.component.spec.ts` pins that as a layout CONTRACT at a
- * 300px host width, in Hebrew with all five names and again in English.
+ * THE FILL IS THE CLAIM. A state is drawn filled in a brand tint only when the app computed something that
+ * happened (`ready`, `behind`, `running`, `not-started`); `blocked`, `unavailable`, `per-chapter` and "not
+ * known" come from the neutral ramp, unfilled wherever they can be, so a books-list row for a book with
+ * nothing done never shows more filled pips than one with work. A compact pip has no visible label, so a
+ * blocked pip is also struck through: colour alone is not an accessible signal, and the stripe keeps it
+ * apart from the dashed no-signal pips. The spec holds the pip digit, the chip and the prerequisite
+ * sentence to 4.5:1 and the pip edge to 3:1.
  *
- * ── RTL: what mirrors, and what is physically fixed ───────────────────────────────────────────────
- * Everything in this component mirrors, and that is a deliberate finding rather than a default: the
- * spine has no draggable edge, no anchored overlay and no motion toward a corner, which are the three
- * element classes in this codebase that must stay physically pinned. Per element:
- *   - root `dir`            MIRRORS, following the BOOK language (book-scoped chrome).
- *   - stage marker circle   MIRRORS. Inline-start of the row, so physically right in Hebrew.
- *   - connector rail        MIRRORS. Positioned with `inset-inline-start` so it stays under the markers
- *                           rather than jumping to the other side of the row in Hebrew.
- *   - expand chevron        MIRRORS. Inline-end of the row. Its glyph is vertical, so it needs no
- *                           direction-aware swap the way a left/right arrow would.
- *   - state chip            MIRRORS. It follows the name in reading order.
- *   - the `behind` accent   MIRRORS. `border-inline-start`, so it hugs the reading edge.
- *   - action button         MIRRORS (full row width). The LABEL is `text-align: center` (`.stage-action`),
- *                           not `start` - deliberate, matching every other full-width primary button in
- *                           this app - and center alignment is symmetric under mirroring, so there is
- *                           nothing to physically fix or preserve reading order for here.
- *   - numerals              PHYSICALLY FIXED, and deliberately: digits are LTR glyphs. The marker number,
- *                           the chapter order and the behind-magnitude badge are separate elements with
- *                           `unicode-bidi: isolate` in the styles below. A count EMBEDDED inside a
- *                           sentence has no element of its own to put that CSS on - stage 1's import
- *                           detail, stage 3's findings progress and stage 4's chapter-toggle count get the
- *                           same isolation at the string level instead (`isolateDigits`,
- *                           `stage-spine.copy.ts`), wrapping each digit run in `<span class="iso">`
- *                           and rendered via `[innerHTML]` (Angular's default sanitizer; no
- *                           `bypassSecurityTrust*`). TWO sentence-embedded counts are NOT isolated this
- *                           way, both deliberately, both rendered via plain `{{ }}` text interpolation
- *                           where a literal `<span>` would show up as text: stage 5's "nothing written"
- *                           sentence (`exportNothingWrittenDetail`) and stage 2's `chapters-changed`
- *                           `behindSentence`, whose count is ALSO already carried by the isolated
- *                           `behind-magnitude` badge above it. Named here on purpose rather than
- *                           silently, since a per-element list that misstates its own members is the
- *                           defect this comment exists to stop repeating.
- *   - the running spinner   PHYSICALLY FIXED. A rotation has no reading direction.
- *
- * ── RTL in the COMPACT density (w3), same discipline, per element ──────────────────────────────────
- *   - root `dir`            MIRRORS, following the BOOK this spine describes (see {@link bookLanguage}).
- *                           The rail therefore starts at the reading edge: stage 1 is physically
- *                           rightmost in Hebrew and leftmost in English.
- *   - the pip rail          MIRRORS. A plain inline flex row, so it reverses with `dir` and the canonical
- *                           order survives as READING order rather than as a fixed left-to-right one.
- *   - the pip numbers       PHYSICALLY FIXED (`unicode-bidi: isolate`): digits are LTR glyphs and must not
- *                           reorder inside a Hebrew run.
- *   - the blocked strike    PHYSICALLY FIXED, and it costs nothing: the stripe is drawn corner to corner
- *                           across the pip, which is symmetric under mirroring, so the same physical
- *                           angle reads the same in both directions. It is a background stripe on the
- *                           pip itself (see `.compact-pip[data-state='blocked']` in the styles), NOT a
- *                           pseudo-element, so the pip keeps a transparent background-COLOR and the fill
- *                           test below stays a test of the fill.
- *   - the summary line      MIRRORS. `text-align: start`.
- * Nothing in this density is draggable, anchored or animated toward a corner, so nothing needs pinning.
- *
- * ── THE STATE PALETTE, and the one rule it obeys ──────────────────────────────────────────────────
- * A state may be drawn in a SATURATED BRAND TINT, and filled, only when the app computed something that
- * actually happened: `ready` (it is done), `behind` (it was done and the book moved), `running` (it is
- * happening now), `not-started` (nothing yet, and this is the stage asking for the next move). Every
- * state that carries NO progress comes out of the neutral ramp, unfilled wherever it can be: `blocked`,
- * `unavailable`, `per-chapter` and the honest "not known". THE FILL IS THE CLAIM, so the filled pips on
- * a books-list row are countable at a glance and the count is true.
- *
- * `blocked` used to sit in the secondary teal ramp - filled, saturated, solid-edged, which is exactly the
- * class `ready` occupies. On the books list, where every pip's label is visually hidden, that made an
- * EMPTY book (one stage asking for an import, four blocked behind it) show five filled pips while a book
- * with real chapters showed two: the book with nothing done read as FURTHER ALONG. The words and the
- * accessible names were honest the whole time; only the drawing lied, at the one glance level the strip
- * this component replaces also lied at. So blocked is neutral now, and unfilled: inert, waiting,
- * unmistakably not progress.
- *
- * THE COMPACT PIP ALSO GETS A NON-COLOUR MARK, which the full rows do not need. A full row states
- * "blocked" in words and names its prerequisite underneath; a pip has no visible label at all, so colour
- * would be its only channel - and colour alone is not an accessible signal. A blocked pip is therefore
- * struck through with a diagonal stripe (its rule in the styles below): it survives greyscale, every form of
- * colour blindness and a 16px glance, it reads as "not available" in every UI convention, it is the one
- * mark no progress state carries, and it keeps blocked distinct from the dashed no-signal pips beside it,
- * which matter because "you cannot do this yet" and "this surface never asked" are different facts.
- *
- * Contrast, measured on the rendered page at :4201 and pinned by spec: the pip's digit and its stripe
- * (both `currentColor`) 7.12:1 against the list surface, its edge 4.26:1, the full-density chip 6.63:1,
- * the prerequisite sentence 13.89:1.
- *
- * ── The two hard rules ────────────────────────────────────────────────────────────────────────────
- * 1. Nothing is presented as done unless the app computed it. Stage 1 is derived from the chapters (the
- *    old `Structure` was the literal string 'done'), stage 4 makes no book-level claim at all, and every
- *    stage that offers a whole-book BUILD - 2, 3 and 5 - reads the SAME two counts stage 1 does, through
- *    the one shared predicate: `blocked` both when there are no chapters and when none of them carries
- *    text. For stage 5 those are the server's own two 409 answers (`noChapters`, `nothingWritten`) said
- *    before the click; for 2 and 3 they are a build the server answers as a total no-op, and the
- *    dashboard's build rows read the same predicate so a row can never offer what a stage here denies.
- *    The rule binds the PIXELS as well as the words - see THE STATE PALETTE above. A reader who never
- *    reads a label must not be able to count a book with nothing done as further along than one with work.
- * 2. Tokens only (`--pd-*`), no em-dash or en-dash in any user-facing string, no model or provider
- *    identity anywhere including in the `behind` reasons, and Syncfusion is not touched.
+ * Tokens only (`--pd-*`), no em-dash or en-dash in a user-facing string, no model or provider identity
+ * (the `behind` reasons included), and Syncfusion is not touched.
  */
 @Component({
   selector: 'app-stage-spine',
@@ -784,20 +700,11 @@ export interface StageActionEvent {
 })
 export class StageSpineComponent implements OnInit, OnChanges {
   /**
-   * The book language. BOOK-SCOPED IN BOTH DENSITIES, which is the w3 language decision stated in one
-   * place: the spine always speaks the language of the BOOK IT DESCRIBES, never the language of the
-   * surface it is mounted on.
-   *
-   * The brief warns about a rule switch here - app-level chrome is Hebrew-default while the full spine is
-   * book-scoped - and this is how that switch is resolved so a user never sees the spine flip languages
-   * while navigating: the app-level Hebrew default governs the surface AROUND the compact spine (the books
-   * list header, its buttons, its empty state, all unchanged), and the compact spine itself, which never
-   * renders without a book, keeps following that book. A row for an English book therefore reads English
-   * on the list and English again inside the book. The books list already does exactly this for the two
-   * other per-book strings it renders - the title and the relative timestamp, which is passed `b.language`
-   * today - so the compact spine is joining an established rule rather than inventing one.
-   *
-   * Null falls back to Hebrew, the primary language.
+   * The book language. BOOK-SCOPED IN BOTH DENSITIES: the spine speaks the language of the BOOK IT
+   * DESCRIBES, never that of the surface it is mounted on, so it never flips language between the books
+   * list and the book. The app-level Hebrew default governs only the surface AROUND a compact spine; the
+   * books list treats its other per-book strings the same way (the relative timestamp is passed
+   * `b.language`). Null falls back to Hebrew, the primary language.
    */
   @Input() bookLanguage: string | null = null;
 
@@ -808,8 +715,7 @@ export class StageSpineComponent implements OnInit, OnChanges {
    * Everything the spine renders from. Replaced wholesale by the host on every change.
    *
    * The default is the SHARED empty-signals factory rather than a literal: a local literal is how a copy of
-   * this object eventually drifts from the real one (it already lacked `chapterCount`, and it pinned the
-   * export build flag to a stale `false`).
+   * this object drifts from the real one.
    */
   @Input() signals: StageSpineSignals = emptyStageSpineSignals();
 
@@ -820,12 +726,11 @@ export class StageSpineComponent implements OnInit, OnChanges {
   @Output() openChapter = new EventEmitter<ChapterPassSignal>();
 
   /**
-   * Wave 3 / w6 (Q13-A): a stage row asked for the guide that answers it. The host routes to the reader
-   * A.2 built (`/help/:guideId`); this component names the destination and nothing more.
+   * A stage row asked for the guide that answers it. The host routes to the guide reader
+   * (`/help/:guideId`); this component names the destination and nothing more.
    *
-   * The WHOLE link travels, not just the id, so the host does not have to look the mapping up a second
-   * time (a second lookup is a second place for the join to drift) and so a host can honour
-   * `broaderThanStage` if it ever needs to.
+   * The WHOLE link travels, not just the id, so the host does not look the mapping up a second time (a
+   * second place for the join to drift) and can honour `broaderThanStage` if it needs to.
    */
   @Output() openGuide = new EventEmitter<StageGuideLink>();
 
@@ -843,15 +748,12 @@ export class StageSpineComponent implements OnInit, OnChanges {
   private userExpanded: SpineStageId | 'none' | null = null;
 
   /**
-   * The identity `chaptersOpen` / `userExpanded` were last computed for. A host reuses this SAME component
-   * instance across a same-route book switch (Angular does not destroy the component just because a route
-   * PARAM changed), and `[signals]` is replaced wholesale on every rebuild - including rebuilds that are
-   * NOT a book switch (a job-registry tick, a poll landing). Comparing `signals` object identity alone
-   * would reset both fields on every such tick even though the book has not changed, so this prefers the
-   * server id the payload already carries (`summary.bookId` / `review.bookId` - both DTOs are book-scoped)
-   * and only falls back to the `signals` object reference itself when neither is on the wire, which is true
-   * of every compact-density host today (they never fetch `summary` / `review` for a widget) and is also
-   * where this state does not render, so a spurious reset there is harmless.
+   * The identity `chaptersOpen` / `userExpanded` were last computed for. Angular keeps this instance across
+   * a same-route book switch (only a route PARAM changes), and `[signals]` is replaced wholesale on every
+   * rebuild, book switch or not (a job-registry tick, a poll landing), so object identity alone would reset
+   * both fields on every tick. This prefers the book id the payload carries (`summary.bookId` /
+   * `review.bookId`) and falls back to the `signals` reference only when neither is present, which is every
+   * compact-density host: that density does not render this state, so a spurious reset there is harmless.
    */
   private lastSpineIdentity: string | StageSpineSignals | null = null;
 
@@ -946,11 +848,7 @@ export class StageSpineComponent implements OnInit, OnChanges {
    * The prerequisite sentence under a `blocked` row. TWO SOURCES, one slot: a row waiting on an earlier
    * STAGE names that stage, and a row waiting on something no stage produces names the thing itself
    * ({@link BlockedNeed}). The model sets exactly one of the two, so this cannot render both and cannot
-   * render neither on a blocked row.
-   *
-   * `blockedNeed` is checked FIRST and that is not arbitrary: it is the more specific fact, and reading
-   * `blockedBy` first is precisely how stage 5's content case ended up borrowing Import's name and telling
-   * an author with eight imported chapters to import one (final-r03).
+   * render neither on a blocked row. `blockedNeed` is checked first because it is the more specific fact.
    */
   blockedText(stage: StageStatus): string {
     if (stage.blockedNeed) return BLOCKED_NEED_SENTENCE[stage.blockedNeed][this.lang];
@@ -969,8 +867,8 @@ export class StageSpineComponent implements OnInit, OnChanges {
 
   /**
    * Stage 1's detail line. `chaptersWithText` is passed THROUGH, null and all: a null is "not known yet"
-   * and the copy layer answers it with no sentence. It used to be coalesced to 0 here, which rendered
-   * "12 chapters exist, but none of them has any text yet" from a payload that had not said so.
+   * and the copy layer answers it with no sentence. Coalescing it to 0 would render "none of them has any
+   * text yet" from a payload that has not said so.
    */
   importDetailText(stage: StageStatus): string | null {
     if (stage.id !== 'import' || stage.chapterCount === null) return null;
@@ -980,8 +878,8 @@ export class StageSpineComponent implements OnInit, OnChanges {
   /**
    * Stage 5's detail line: chapters exist, but a file made from them right now would be empty.
    *
-   * Reads `chaptersExportable`, the EXPORTER's own count, not stage 1's `chaptersWithText` (w8 / F2) - the
-   * sentence and the export endpoint have to answer alike, and off the word count they did not.
+   * Reads `chaptersExportable`, the EXPORTER's own count, not stage 1's `chaptersWithText`: the sentence
+   * and the export endpoint have to answer alike.
    */
   exportDetailText(stage: StageStatus): string | null {
     if (stage.id !== 'export') return null;
@@ -996,7 +894,7 @@ export class StageSpineComponent implements OnInit, OnChanges {
     return chapterListToggleLabel(stage.chapters?.length ?? 0, this.lang);
   }
 
-  /** c07: the shared chapter-numbering convention. See {@link chapterDisplayNumber}. */
+  /** The shared chapter-numbering convention. See {@link chapterDisplayNumber}. */
   chapterNumber(order: number): number {
     return chapterDisplayNumber(order);
   }
@@ -1030,12 +928,10 @@ export class StageSpineComponent implements OnInit, OnChanges {
     return stageGuideLink(id).broaderThanStage;
   }
 
-  /** w6: name the guide this stage's row points at. The host performs the navigation. */
+  /** Name the guide this stage's row points at. The host performs the navigation. */
   onGuideClick(id: SpineStageId): void {
     this.openGuide.emit(stageGuideLink(id));
   }
-
-  // ── COMPACT density ──────────────────────────────────────────────────────────────────────────────
 
   /**
    * The state word a pip announces. The `data-state` hook is shared with the full spine ({@link dataState}),

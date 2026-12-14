@@ -59,25 +59,19 @@ interface ChapterSummaryRow {
 }
 
 /**
- * wb3-c04: the "Chapter summaries" surface for the book dashboard. Lists every chapter with its flat,
+ * The "Chapter summaries" surface of the book dashboard. Lists every chapter with its flat,
  * USER-AUTHORITATIVE summary (the user's own understanding of the chapter, distinct from the AI structured
  * brief the whole-book review reads). Each row is inline-editable; saving sets the clobber-guard flag so a
  * later automatic re-summary will not overwrite the edit.
  *
- * After a save, the row OFFERS (asks - never silent) the explicit "re-derive analysis" action that rebuilds
- * the structured brief SEEDED with the edited summary, so the whole-book review reflects the change. The
- * re-derive is synchronous (one chapter, one model call); its running + terminal state is reflected per row.
+ * After a save the row OFFERS (never runs silently) "re-derive analysis", which rebuilds the structured
+ * brief seeded with the edited summary so the whole-book review reflects it. The re-derive is synchronous
+ * (one chapter, one model call); its running and terminal state show per row.
  *
- * Fetches each chapter's summary itself (ChapterSummaryService) - that per-row read has no other source.
- * The CHAPTER LIST is different: wave3-spine-fixes f05 found this surface re-fetching the same book detail
- * (BookService.getById) the host already holds and passes down as far as `book-dashboard`'s own `chapters`
- * @Input, one of the "GET /api/books/{id} fires twice" duplicates measured live. `chapters` below is that
- * same host-supplied list, forwarded one level further; when it is present at FIRST mount this component
- * builds its rows from it instead of re-fetching. A LATER context switch (a book swap while this dashboard
- * instance stays open) keeps the original self-contained fetch: the host clears `chapters` to null while
- * its own reload for the new book is in flight, so there is nothing fresh to adopt at that moment, and folding
- * that path in too was judged out of scope for the trigger this fix targets. A caller that never binds
- * `chapters` at all (every existing spec) sees `this.chapters` stay `null` and the original fetch, unchanged.
+ * Each chapter's summary is fetched here (ChapterSummaryService); nothing else carries it. The chapter
+ * LIST comes from the host's `chapters` at first mount when bound, so the book detail is not fetched
+ * twice. A later bookId or bookLanguage change on a live instance, or a caller that does not bind
+ * `chapters`, fetches it via BookService.getById.
  */
 @Component({
   selector: 'app-book-chapter-summaries',
@@ -438,14 +432,13 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
   /**
    * Bumped by the host (dashboard) when the book-summary build COMPLETES, so this surface re-fetches the
    * newly built briefs. Without it the list fetches once at mount and shows a stale "no summary yet" for
-   * chapters whose briefs finished after mount (see plan rf-f04 / build-complete fan-out).
+   * chapters whose briefs finished after mount.
    */
   @Input() refreshSignal = 0;
   /**
-   * wave3-spine-fixes f05. The host's already-loaded chapter list (book-dashboard's own `chapters` @Input,
-   * bound straight through). Optional and display-scoped only: used to skip this component's OWN
-   * `BookService.getById` on first mount when present (see the class docstring). Left `null` by every
-   * caller that does not bind it, which preserves the original self-contained fetch for them exactly.
+   * The host's already-loaded chapter list (book-dashboard's own `chapters` @Input, bound through). When
+   * present at first mount it replaces this component's own `BookService.getById`; a caller that does
+   * not bind it keeps the self-contained fetch.
    */
   @Input() chapters: ChapterSummaryDto[] | null = null;
 
@@ -478,11 +471,9 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
   ngOnChanges(changes: SimpleChanges): void {
     if (changes['bookId'] || changes['bookLanguage']) {
       const bookIdChange = changes['bookId'];
-      // f05: first mount with the host's chapter list already in hand (see the class docstring) - build
-      // straight from it instead of re-fetching the same book detail the host already holds. Angular sets
-      // every bound @Input before calling ngOnChanges once with all of them, so `this.chapters` already
-      // holds the host's array here if it was bound at all. `isFirstChange()` keeps this to the mount only;
-      // a later book switch (this dashboard instance stays open) falls through to the unchanged fetch below.
+      // First mount with the host's chapter list in hand: build from it rather than re-fetch the book
+      // detail the host already holds. Angular sets every bound @Input before the first ngOnChanges, so
+      // `this.chapters` is the host's array if bound at all. A later book switch takes the fetch below.
       if (bookIdChange?.isFirstChange() && this.bookId && this.chapters) {
         this.buildRowsFromChapters(this.chapters);
         return;
@@ -494,10 +485,8 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     // only if the list never loaded; otherwise refresh each row without clearing or flashing the list.
     const refresh = changes['refreshSignal'];
     if (refresh && !refresh.firstChange) {
-      // A chapter-list load already in flight will populate the rows and fetch their (now-built) summaries
-      // itself, so bail rather than start a duplicate getById. (rows is empty for the whole in-flight window,
-      // so the rows.length === 0 branch would otherwise re-enter loadChapterList mid-load — the same reason
-      // refreshSummaries guards on loadingList.)
+      // A chapter-list load in flight builds the rows and fetches their summaries itself. rows is empty for
+      // that whole window, so without this the rows.length === 0 branch would start a duplicate getById.
       if (this.loadingList) return;
       if (this.rows.length === 0) {
         this.loadChapterList();
@@ -513,8 +502,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     // down too so no in-flight summary GET survives destruction.
     this.rows.forEach((r) => r.loadSub?.unsubscribe());
   }
-
-  // ── Load ─────────────────────────────────────────────────────────────────────
 
   /** Fetch the chapter list, then load each chapter's summary. Drops responses after a context switch. */
   loadChapterList(): void {
@@ -544,10 +531,9 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * f05: build `rows` directly from an already-known chapter list (either the host-supplied `chapters`
-   * @Input at first mount, or `detail.chapters` from this component's own `loadChapterList` fetch) and
-   * kick off each row's own summary load - the one part no chapter list, host-supplied or fetched, carries.
-   * Extracted so both sources share exactly one row-shape and one "then load every summary" step.
+   * Build `rows` from a known chapter list (the host's `chapters` at first mount, or `detail.chapters`
+   * from {@link loadChapterList}) and start each row's summary load, which no chapter list carries. Both
+   * sources share this one row shape.
    */
   private buildRowsFromChapters(chapters: ChapterSummaryDto[]): void {
     this.rows = chapters
@@ -592,10 +578,8 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     if (!this.bookId) return;
     const bookId = this.bookId;
     const lang = this.language;
-    // Supersession: cancel any prior in-flight load for THIS row before issuing a new one. A refresh that
-    // races an older load for the same chapter would otherwise let whichever HTTP response lands LAST win —
-    // both pass the bookId/language stale-guard, so an older response could overwrite a newer one. Cancelling
-    // the prior subscription guarantees it can never emit into this row again.
+    // Cancel any prior in-flight load for THIS row first: both responses pass the bookId/language
+    // stale-guard, so an older one landing last would overwrite a newer one.
     row.loadSub?.unsubscribe();
     // On a silent refresh keep the current content visible (no loading flash) until the new view arrives.
     if (!silent) row.loading = true;
@@ -619,8 +603,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
       },
     });
   }
-
-  // ── Edit / save ──────────────────────────────────────────────────────────────
 
   onEdit(row: ChapterSummaryRow): void {
     row.editing = true;
@@ -686,8 +668,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     );
   }
 
-  // ── Re-derive ────────────────────────────────────────────────────────────────
-
   onRederive(row: ChapterSummaryRow): void {
     if (!this.bookId || row.rederiving) return;
     const bookId = this.bookId;
@@ -701,16 +681,11 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
           row.rederiving = false;
           row.offerRederive = false;
           row.rederiveResult = resp.rederived ? 'done' : 'partial';
-          // Reflect the freshly built structured surface so the stale badge updates. We adopt the structured
-          // STAMPS (hasStructuredBrief/structuredBuiltAt) that isStructuredStale() reads, but
-          // deliberately do NOT re-fetch/adopt the parsed `structuredBrief` digest here (P3-14). The digest's
-          // only render surface is showStructuredFallback(), which requires an EMPTY flat summary
-          // (!view.hasSummary). A re-derive is only ever offered AFTER a successful save of a NON-blank flat
-          // summary (offerRederive is set solely in onSave's next handler), and the BE 409s a re-derive when
-          // the flat summary is blank - so a just-re-derived row always has hasSummary === true and the
-          // fallback digest cannot render for it. Adopting structuredBrief would refresh a field with no
-          // reachable surface in this state, so a re-GET would be wasted work. (See plan ## Investigation
-          // findings - c03.)
+          // Adopt only the structured STAMPS isStructuredStale() reads, so the stale badge updates; the
+          // `structuredBrief` digest is not re-fetched. It renders only via showStructuredFallback(), which
+          // needs an EMPTY flat summary, and a re-derive is offered only after onSave stores a non-blank one
+          // (the re-derive endpoint answers 409 when the stored summary is blank), so a re-derived row always
+          // has hasSummary === true.
           if (row.view) {
             row.view = {
               ...row.view,
@@ -734,8 +709,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     row.offerRederive = false;
   }
 
-  // ── Stale / badge logic ────────────────────────────────────────────────────────
-
   /**
    * The structured brief is STALE relative to the user's edit when the user edited the flat summary AFTER the
    * structured brief was last built (or the brief was never built). This is exactly the condition the
@@ -748,8 +721,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     if (!v.summaryUserEditedAt) return false;
     return new Date(v.summaryUserEditedAt).getTime() > new Date(v.structuredBuiltAt).getTime();
   }
-
-  // ── Structured-brief fallback (empty flat + AI brief present) ───────────────────────────────────
 
   /**
    * Show the AI structured-brief digest as a READ-ONLY fallback when the user has NO flat summary of their own
@@ -811,8 +782,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     return row.view?.hasSummary ? this.label('edit') : this.label('add');
   }
 
-  // ── Collapse ─────────────────────────────────────────────────────────────────
-
   /**
    * True when a row has a live re-derive offer waiting for the user's response, or a terminal
    * re-derive result that has not yet been dismissed. These are surfaced inside the row body, so
@@ -864,8 +833,6 @@ export class BookChapterSummariesComponent implements OnChanges, OnDestroy {
     });
     this.cdr.detectChanges();
   }
-
-  // ── Localization ─────────────────────────────────────────────────────────────
 
   /** Localized re-derive terminal-result label. DRAFT Hebrew - flag for native-speaker review before sign-off. */
   rederiveResultLabel(result: 'done' | 'partial' | 'error'): string {

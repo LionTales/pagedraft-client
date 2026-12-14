@@ -47,36 +47,20 @@ import {
 } from './unreliable-export';
 
 /**
- * Wave 3 / w4 - THE EXPORT SCREEN. Stage 5 of the spine stops being an honest grey box and gets a
- * destination.
+ * The export screen: the destination of the spine's Export stage (stage 5).
  *
- * ── Why a ROUTE and not a dialog ──────────────────────────────────────────────────────────────────
- * `/books/:bookId/export`, a sibling of `/books/:bookId/import`, for three reasons:
- *   1. the spine's Export stage needs a real destination it can send the user to, and "open a dialog on
- *      whatever screen you happen to be on" is not one - the spine is mounted on five surfaces now;
- *   2. the guides are user-visible runtime content and w6 links stages to guide sections, so export has to
- *      be a URL that a guide can name; a dialog has no address;
- *   3. import, the stage at the other end of the same workflow, is already a route. One shape for the two
- *      book-level file operations beats two.
- * The cost is one navigation away from the book, which is why the screen carries an explicit way back and
- * stays deliberately short.
+ * A ROUTE (`/books/:bookId/export`, a sibling of `/books/:bookId/import`), not a dialog: the spine needs
+ * a real destination it can send the user to from any surface it is mounted on, a guide can name a URL
+ * and a dialog has no address, and import, the other book-level file operation, is already a route. The
+ * cost is one navigation away from the book, so the screen carries an explicit way back and stays short.
  *
- * ── What this screen is NOT ───────────────────────────────────────────────────────────────────────
- * Not a formatting studio. There are no options, no page setup, no font choices and no scope pickers
- * beyond "which chapter", because the endpoints take no parameters: they are two plain GETs. Inventing
- * controls the server cannot honour would be the same class of lie the wave exists to remove. (c8: the
- * annotated kinds' one parameter, `?unreliable=`, is a question asked only when it matters, not a control.)
+ * Not a formatting studio: no page setup, font choices or scope pickers beyond "which chapter", because
+ * the endpoints take no such parameters. Do not add a control the server cannot honour. The annotated
+ * kinds' one parameter, `?unreliable=`, is a question asked only when it matters, not a control.
  *
- * ── RTL, per element (mirror or fixed) ────────────────────────────────────────────────────────────
- *   - root `dir`          MIRRORS, following the BOOK language (book-scoped surface).
- *   - header + back link  MIRROR. The link sits at the inline end of the header.
- *   - kind rows           MIRROR. `text-align: start`, the format badge at the inline start.
- *   - the chapter select  MIRRORS with its label; the native control follows the inherited `dir`.
- *   - status/error lines  MIRROR, with a `border-inline-start` accent hugging the reading edge.
- *   - numerals (chapter   PHYSICALLY FIXED with `unicode-bidi: isolate`: digits are LTR glyphs and must
- *     order, sizes)       not reorder inside a Hebrew run.
- *   - the busy spinner    PHYSICALLY FIXED. A rotation has no reading direction.
- * Nothing here is draggable, anchored or animated toward a corner, so nothing else needs pinning.
+ * RTL: the root `dir` follows the BOOK language (book-scoped surface) and the rows mirror with it
+ * (`text-align: start`, a `border-inline-start` accent on the book-level notes and the skipped lines). The
+ * busy clock and spinner are physically fixed, in `ExportBusyStatusComponent`.
  */
 @Component({
   selector: 'app-export-page',
@@ -410,7 +394,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
 
   /** The kind whose request is in flight, or null. One at a time: the button is disabled while it runs. */
   busyKindId: ExportKindId | null = null;
-  /** c6: the kind the caller asked to bring forward (`?kind=`), or null. Highlighted and scrolled to. */
+  /** The kind the caller asked to bring forward (`?kind=`), or null. Highlighted and scrolled to. */
   focusedKindId: ExportKindId | null = null;
   private readonly host = inject(ElementRef<HTMLElement>);
   private readonly zone = inject(NgZone);
@@ -444,9 +428,9 @@ export class ExportPageComponent implements OnInit, OnDestroy {
   private skipped = new Map<ExportKindId, ExportSkipReport | null>();
   /** What the last ANNOTATED download per kind holds, off the response headers; null when not sent. */
   private annotations = new Map<ExportKindId, ExportAnnotationReport | null>();
-  /** c8: chapters the last annotated download skipped (server count) and the names the author chose. */
+  /** Chapters the last annotated download skipped (server count) and the names the author chose. */
   private unreliableSkips = new Map<ExportKindId, { count: number | null; names: string[] }>();
-  /** c8: the open "flagged unreliable" question, or null. While it is open no kind can start. */
+  /** The open "flagged unreliable" question, or null. While it is open no kind can start. */
   unreliablePrompt: { kind: ExportKind; chapterId: string | null; chapters: BookProofreadUnreliableChapter[] } | null = null;
   private readonly proofreadService = inject(BookProofreadService);
 
@@ -457,7 +441,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
    * How many chapters the SERVER says it could put in a file, off the book payload. Null until the book
    * lands, and null on a server that does not send it - both mean "not known", which stage 5 renders as
    * such rather than guessing. This screen deliberately does not re-derive it from {@link chapters}: the
-   * chapter list carries word counts, and a word count is not the exporter's question (w8 / F2).
+   * chapter list carries word counts, and a word count is not the exporter's question.
    */
   private exportableChapterCount: number | null = null;
   private briefsRunning = false;
@@ -469,12 +453,8 @@ export class ExportPageComponent implements OnInit, OnDestroy {
    * Fires on every bookId change, INCLUDING the first. A subscription scoped to "this book" - the book
    * load itself, and any export in flight when the route changes - is piped through
    * `takeUntil(merge(destroy$, bookChange$))` so it cannot write into this component's state after that
-   * state has moved on to a different book.
-   *
-   * Finding 15: `bookId` used to be read once from `route.snapshot` with no `params` subscription, so a
-   * same-route param change (`/books/A/export` -> `/books/B/export`) left `chapters`, `bookLanguage`,
-   * `errors`, `downloaded` and `skipped` on the previous book - book B's screen exported book A's
-   * manuscript under book A's name. `bookChange$` is what {@link loadForBook} fires to close that window.
+   * state has moved on to a different book (book B's screen must never export book A's manuscript).
+   * {@link loadForBook} fires it.
    */
   private readonly bookChange$ = new Subject<void>();
 
@@ -489,7 +469,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    // c6: `?kind=` (the dashboard's whole-book proofread download) brings that kind's row forward. Only a
+    // `?kind=` (the dashboard's whole-book proofread download) brings that kind's row forward. Only a
     // listed kind id is honoured; anything else is ignored rather than highlighting nothing. Read BEFORE
     // the book load below, whose answer is what triggers the scroll.
     (this.route.queryParams ?? EMPTY).pipe(takeUntil(this.destroy$)).subscribe(query => {
@@ -522,7 +502,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
    *
    * `bookChange$.next()` fires BEFORE the fields below are reset, so the previous book's load and any
    * export still in flight for it are torn down first and cannot land a response into the fields this
-   * method is about to overwrite (Finding 15). Every field this screen holds about "the current book" is
+   * method is about to overwrite. Every field this screen holds about "the current book" is
    * reset here, not just `bookId` - a partial reset is the same bug with fewer symptoms.
    */
   private loadForBook(bookId: string | null): void {
@@ -592,7 +572,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
       chapterCount: known ? this.chapters.length : null,
       chaptersWithText: known ? this.chapters.filter(c => c.wordCount > 0).length : null,
       // The EXPORTER's own count, straight off the payload - never counted from the chapter list, which
-      // carries no renderable-content fact (w8 / F2). `?? null` keeps an older server's silence as "not
+      // carries no renderable-content fact. `?? null` keeps an older server's silence as "not
       // known" rather than as "nothing can be exported".
       chaptersExportable: known ? (this.exportableChapterCount ?? null) : null,
       summary: null,
@@ -602,8 +582,6 @@ export class ExportPageComponent implements OnInit, OnDestroy {
       exportSurfaceAvailable: EXPORT_SURFACE_AVAILABLE,
     };
   }
-
-  // ── Language ────────────────────────────────────────────────────────────────────────────────────
 
   get lang(): ExportLang {
     return exportLang(this.bookLanguage);
@@ -617,8 +595,6 @@ export class ExportPageComponent implements OnInit, OnDestroy {
   t(bi: Record<ExportLang, string>): string {
     return bi[this.lang];
   }
-
-  // ── Row state ───────────────────────────────────────────────────────────────────────────────────
 
   /**
    * True once the book has landed AND it genuinely has no chapters. Never true while loading.
@@ -652,7 +628,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
     return true;
   }
 
-  /** f7: the annotated kinds run the proofread merge server-side, so they get the long-wait line. */
+  /** The annotated kinds run the proofread merge server-side, so they get the long-wait line. */
   isProofreadKind(kind: ExportKind): boolean {
     return kind.id === 'book-docx-proofread' || kind.id === 'chapter-docx-proofread';
   }
@@ -695,7 +671,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
     return report === null ? null : annotationNotice(report.placed, report.unanchored, this.lang);
   }
 
-  /** c8: "suggestions skipped for N chapters", from the SERVER's count; null when 0 or not sent. */
+  /** "Suggestions skipped for N chapters", from the SERVER's count; null when 0 or not sent. */
   unreliableNoticeFor(kind: ExportKind): string | null {
     if (!this.downloaded.has(kind.id)) return null;
     const skip = this.unreliableSkips.get(kind.id);
@@ -704,7 +680,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * c02: after a Skip, how many of the chapters the dialog listed had nothing to skip (the server count fell
+   * After a Skip, how many of the chapters the dialog listed had nothing to skip (the server count fell
    * short of the list, 0 included); null when it did not, on Export everything, or when the count is unknown.
    */
   unreliableNothingToSkipFor(kind: ExportKind): string | null {
@@ -719,7 +695,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
     return kind.id === 'chapter-docx' ? 'export-chapter-select' : `export-chapter-select-${kind.id}`;
   }
 
-  /** "3. The Long Night" - the order the author sees, one-based, isolated from the surrounding script. */
+  /** "3. The Long Night" - the order the author sees, one-based. */
   chapterOptionLabel(chapter: ChapterSummaryDto): string {
     return `${this.chapterNumber(chapter.order)}. ${chapter.title}`;
   }
@@ -727,24 +703,18 @@ export class ExportPageComponent implements OnInit, OnDestroy {
   /**
    * The number the author sees for a chapter, from the raw zero-based `Chapter.Order` the wire carries -
    * both in the picker and in the skipped-chapter notice, so this screen cannot call one chapter two
-   * different numbers on the same page.
-   *
-   * c07: this used to be a private stopgap (`order + 1`) so a third numbering convention could not form
-   * before the cross-surface decision landed. It now delegates to the shared {@link chapterDisplayNumber},
-   * the same function `stage-spine.component.ts`, `book-review-findings.component.ts` and
-   * `book-story-bible.component.ts` call - one convention, one place it is computed.
+   * different numbers on the same page. Delegates to the shared {@link chapterDisplayNumber}: one
+   * convention, one place it is computed.
    */
   private chapterNumber(order: number): number {
     return chapterDisplayNumber(order);
   }
 
-  // ── Running an export ───────────────────────────────────────────────────────────────────────────
-
   /**
    * THE DISPATCH, and the reason a third kind is one entry rather than a rework.
    *
-   * The switch is over the kind's ID, not over its scope: a future book-scoped kind (the editor report is
-   * exactly that) must not silently fall into the whole-book DOCX call. The `never` assignment at the end
+   * The switch is over the kind's ID, not over its scope: a future book-scoped kind must not silently
+   * fall into the whole-book DOCX call. The `never` assignment at the end
    * makes an id with no case a COMPILE error, so the catalog and the dispatch cannot drift apart.
    */
   startExport(kind: ExportKind): void {
@@ -780,9 +750,8 @@ export class ExportPageComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * c8: an annotated export first reads the proofread status (in the book language, the run's key). No
-   * flagged chapter in this export -> export with include straight away (the pre-c8 behaviour, no dialog);
-   * otherwise ask. A failed status read never blocks the download: it exports with include and warns.
+   * An annotated export first reads the proofread status (in the book language, the run's key). No
+   * flagged chapter in this export -> export with include straight away, no dialog; otherwise ask. A failed status read never blocks the download: it exports with include and warns.
    * The chapter id is the one captured at the click, so a picker change while the read runs cannot move it.
    */
   private checkUnreliableThenExport(kind: ExportKind, chapterId: string | null): void {
@@ -807,7 +776,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
       });
   }
 
-  /** c8: the dialog's answer. Cancel downloads nothing; include / skip export with that mode. */
+  /** The dialog's answer. Cancel downloads nothing; include / skip export with that mode. */
   onUnreliableChoice(choice: UnreliableChoice): void {
     const prompt = this.unreliablePrompt;
     this.unreliablePrompt = null;
@@ -844,9 +813,9 @@ export class ExportPageComponent implements OnInit, OnDestroy {
    * One subscription shape for every kind, so the two document paths cannot behave differently here.
    * It clears the kind's previous notices (file name, counts, error) because a request is actually being sent.
    *
-   * `takeUntil(merge(destroy$, bookChange$))` (Finding 14): without it, a response landing after this
-   * component is destroyed - or after the route moved on to a different book - called `saveAs` from a
-   * dead component and dropped a file onto whatever screen the user had since navigated to.
+   * `takeUntil(merge(destroy$, bookChange$))`: a response landing after this component is destroyed, or
+   * after the route moved on to a different book, must not call `saveAs` and drop a file onto whatever
+   * screen the user has since navigated to.
    */
   private run(kind: ExportKind, call: Observable<ExportedFile>, skippedNames: string[] = []): void {
     this.errors.delete(kind.id);
@@ -857,7 +826,7 @@ export class ExportPageComponent implements OnInit, OnDestroy {
     call.pipe(takeUntil(merge(this.destroy$, this.bookChange$))).subscribe({
       next: (file: ExportedFile) => {
         this.busyKindId = null;
-        // saveAs FIRST (Finding 37): `downloaded` must never say a file landed before the browser actually
+        // saveAs FIRST: `downloaded` must never say a file landed before the browser actually
         // has it. A throw here is treated the same as a transport failure - the user sees a truthful error,
         // not "Downloaded: X" naming a file that never reached disk.
         try {
@@ -883,10 +852,9 @@ export class ExportPageComponent implements OnInit, OnDestroy {
    * Turn a failure into this book's language. Every branch is a thing the wire can actually produce, and an
    * unrecognized failure gets the generic sentence rather than an invented cause.
    *
-   * The 409 is keyed on the server's REASON TOKEN, not on the status: the day the server added a second 409
-   * reason, this kept saying a truthful sentence instead of confidently saying the wrong one. That day has
-   * now come (`nothingWritten`), and the second token gets its own sentence PER KIND, because the next
-   * action genuinely differs: the whole book can be filled by an import, a single chapter cannot.
+   * The 409 is keyed on the server's REASON TOKEN, never on the status alone: there is more than one 409
+   * reason. `nothingWritten` gets its own sentence PER KIND, because the next action differs: the whole
+   * book can be filled by an import, a single chapter cannot.
    */
   private failureMessage(kind: ExportKind, err: unknown): string {
     if (!isExportFailure(err)) return this.t(EXPORT_ERRORS.generic);

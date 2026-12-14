@@ -9,28 +9,16 @@ import { formatRelativeTime } from '../../core/utils/relative-time';
 import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-spine/stage-spine.model';
 
 /**
- * Wave 3 / w5 - MOVE-1 + MOVE-2, executed. The book-wide writing-style build, its status, its rebuild
- * action, its consent prompt, its cost estimate and its paid-tier note, relocated OUT of the per-chapter
- * analysis Run tab and onto the book dashboard beside the other whole-book builds.
+ * The book-wide writing-style build on the book dashboard: its status, rebuild action, consent prompt,
+ * cost estimate and paid-tier note. It reads every chapter and spends whole-book cost, so its consent is
+ * asked here, where the whole-book actions live, not on a per-chapter surface.
  *
- * WHY IT MOVED (the audit's clearest finding, AMB-1). The build is book-wide: it reads every chapter and
- * spends whole-book cost. It used to live under a panel whose own pill reads "This chapter", and it was
- * reachable only by opening a chapter, opening the assistant panel, switching to Edit help and selecting
- * one specific pass. Consent for a whole-book spend has to be asked where the whole-book action lives.
+ * Deliberately a near-mirror of {@link BookSummaryStatusRowComponent}: same status / consent / estimate /
+ * activity-entry anatomy, same (book, language) keying, same reattach path, same registry `track()`.
  *
- * SAME ROW ANATOMY AS ITS NEIGHBOURS. This is deliberately a near-mirror of
- * {@link BookSummaryStatusRowComponent}: same status / consent / estimate / activity-entry anatomy, same
- * (book, language) keying, same reattach-to-an-in-progress-job path, same registry `track()` so the build
- * gets an Activity Center entry. A book-level build that looked different from the book-level build above
- * it would just relocate the inconsistency instead of removing it.
- *
- * THE NAME. The shipped label was "Style baseline" / "קו בסיס סגנוני", which is engineering vocabulary: a
- * "baseline" is not a thing an author knows they have. The row is now named for what it IS to the author -
- * the book's own writing style, measured - and carries a one-line explanation of what it is for, because
- * this artifact appears in NO shipped guide (the guide section is w6 content work; see the report).
- *
- * NO MODEL IDENTITY anywhere in this component's copy, per the standing constraint. The paid-tier note
- * names a tier and a third-party provider in the abstract, never a vendor, a model or a version.
+ * Author-facing copy names the book's own writing style, not "baseline" (engineering vocabulary), and
+ * carries a one-line explanation of what it is for. NO MODEL IDENTITY in this component's copy: the
+ * paid-tier note names a tier and a third-party provider in the abstract, never a vendor, model or version.
  */
 @Component({
   selector: 'app-book-style-baseline-status-row',
@@ -44,28 +32,22 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
   /** Book language (e.g. 'he', 'en'). Defaults to 'he'. Drives localization, [dir], and the status key. */
   @Input() bookLanguage: string | null = null;
   /**
-   * Bumped by the host when a per-chapter surface asked to be sent here (the Linguistic result's
-   * "deviations need the baseline" hint, which the audit keeps in place and only RETARGETS at this new
-   * home). A change scrolls this row into view so the pointer lands on the thing it points at rather than
-   * on the top of a long dashboard. Zero means "nobody asked".
+   * Bumped by the host when a per-chapter surface (the Linguistic result's "deviations need the baseline"
+   * hint) asks to be sent here. A change scrolls this row into view, so the pointer lands on the thing it
+   * points at rather than on the top of a long dashboard. Zero means "nobody asked". Only a LATER change
+   * scrolls: the first binding never does, even when it already carries a non-zero token.
    */
   @Input() focusToken = 0;
   /**
-   * How many chapters the book has, from the host's already-loaded chapter list. The same number the stage
-   * spine derives stage 1 (and every stage it gates) from: with zero chapters the spine renders `blocked`
-   * by Import a couple of hundred pixels above this row, and a build button that stayed enabled here made
-   * the two surfaces contradict each other on the same screen.
-   *
-   * `null` means NOT KNOWN YET, never empty. Only an explicit `0` refuses anything.
+   * How many chapters the book has, from the host's already-loaded chapter list: the same number the stage
+   * spine derives its stages from, so this row cannot offer a build the spine above it shows as blocked by
+   * Import. `null` means NOT KNOWN YET, never empty. Only an explicit `0` refuses anything.
    */
   @Input() chapterCount: number | null = null;
   /**
-   * How many of those chapters carry any text, from the same host getter. The second half of the same
-   * precondition (final-r02): a book with three chapters created empty passed the `chapterCount` gate and
-   * left this button enabled beside a spine saying nothing has been written in them. Both counts go through
-   * {@link buildInputsFor}, the predicate the spine's own stages read.
-   *
-   * `null` means NOT KNOWN YET, never zero.
+   * How many of those chapters carry any text, from the same host getter: the second half of the same
+   * precondition (chapters created empty). Both counts go through {@link buildInputsFor}, the predicate
+   * the spine's own stages read. `null` means NOT KNOWN YET, never zero.
    */
   @Input() chaptersWithText: number | null = null;
 
@@ -114,8 +96,6 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
     this.baselineStatusSub?.unsubscribe();
     this.baselineHandledTerminalJobId = null;
   }
-
-  // ── Status load + reset ─────────────────────────────────────────────────────
 
   /** Fetch the current baseline status for this (book, language) and update the row. */
   loadStyleBaselineStatus(): void {
@@ -168,8 +148,6 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
     this.baselineHandledTerminalJobId = null;
   }
 
-  // ── Build orchestration ─────────────────────────────────────────────────────
-
   /** Consent confirmed: start (or no-op) the build. */
   onBuildStyleBaseline(): void {
     if (!this.bookId || this.styleBaselineBuilding) return;
@@ -203,8 +181,8 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
 
   /** Poll the build job and refresh status when it reaches a terminal state. */
   private pollBaselineBuild(bookId: string, jobId: string, lang: string): void {
-    // One activity entry for this build, exactly as the two neighbouring book builds get. track() is
-    // idempotent per jobId, so routing both the fresh-build and the reattach path here cannot double-track.
+    // One activity entry for this build. track() is idempotent per jobId, so the fresh-build and reattach
+    // paths both route through here.
     this.jobRegistry.track('style-baseline', bookId, jobId);
     this.stopProgress();
     const stop$ = new Subject<void>();
@@ -247,8 +225,6 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
     this.loadStyleBaselineStatus();
   }
 
-  // ── Derived view state ──────────────────────────────────────────────────────
-
   /** 'rtl' for Hebrew (default), 'ltr' for English. Book-scoped chrome follows the book. */
   get baselineDir(): 'rtl' | 'ltr' {
     return this.baselineLanguage.toLowerCase().startsWith('en') ? 'ltr' : 'rtl';
@@ -274,12 +250,10 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
   }
 
   /**
-   * This whole-book measurement has nothing to read - no chapters, or chapters with no text in them. Every
-   * action on the row is DISABLED WITH THE REASON stated beside it, never hidden: the same idiom the review
-   * row's briefs gate and the tier toggle's server-reason disable already use on this page.
-   *
-   * A null on either count answers `unknown`, never a refusal, so an unarrived chapter list cannot disable
-   * a build.
+   * This whole-book measurement has nothing to read (no chapters, or chapters with no text in them), so
+   * every action on the row is DISABLED WITH THE REASON stated beside it, never hidden. An unarrived
+   * chapter list cannot disable a build: a null `chapterCount` answers `unknown`, and so does a null
+   * `chaptersWithText` unless `chapterCount` is an arrived 0.
    */
   get blockedByImport(): boolean {
     return buildIsRefused(this.buildInputs);
@@ -310,23 +284,14 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
   }
 
   /**
-   * Build estimate for the consent prompt, e.g. "~3 chapters, ~2 min" (+ "~$0.12" when paid).
+   * Build estimate for the consent prompt, e.g. "~3 chapters, ~2 min" (+ "~$0.12" when paid). Both counts
+   * get a singular form.
    *
-   * NIT 70. Both counts get a singular form (`chapter`/`פרק`, `minute`/`דקה`), the same idiom
-   * `behindSentence` / `behindMagnitudeLabel` / `importDetail` already use in `stage-spine.copy.ts`.
-   *
-   * The minutes floor (`Math.max(1, ...)`) only applies when there is real work to estimate - see the
-   * matching comment on `BookSummaryStatusRowComponent.bookSummaryConsentEstimate`, which found the
-   * genuine-no-op case live: `chaptersToBuild === 0` on an explicit rebuild is a real no-op
-   * (`StyleBaselineService.ComputeEstimate` answers `(0, null)` for zero chapters and the build service
-   * returns `NoOp: true` with no model call), so the estimate must not claim "~1 minute" for it.
-   *
-   * final-r02: the chapter figure is capped by the chapters that actually HAVE text, for the same reason
-   * and by the same rule as `BookSummaryStatusRowComponent.bookSummaryConsentEstimate` - see the full
-   * argument there. An empty chapter is counted as needing a build forever
-   * (`AnalysisContextService.LoadOrBuildChapterStyleProfileAsync` short-circuits on blank text before any
-   * model call), so the two counts are both upper bounds and the smaller is the honest one. Measured live:
-   * a three-empty-chapter book answers `chaptersToBuild: 3, estimatedSeconds: 90` for zero model calls.
+   * The chapter figure is the smaller of the server's `chaptersToBuild` and `chaptersWithText`: the server
+   * counts an EMPTY chapter as needing a build forever, though
+   * `AnalysisContextService.LoadOrBuildChapterStyleProfileAsync` never measures blank text. Zero chapters
+   * means zero minutes (an explicit rebuild with nothing to build is a server no-op); the one-minute floor
+   * only keeps a real small build from rounding to "~0 min".
    */
   get baselineConsentEstimate(): string {
     const s = this.styleBaselineStatus;
@@ -368,7 +333,7 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
       title: 'סגנון הכתיבה של הספר',
       what: 'מדידה של האופן שבו הספר כתוב בדרך כלל, כדי שניתוח לשוני של פרק יוכל לסמן פרק שחורג ממנו.',
       notBuilt: 'טרם נבנה',
-      // w8 native sweep: GERUND, not imperative, matching the stage spine's בניית… / בנייה מחדש של… forms.
+      // GERUND, not imperative, matching the stage spine's בניית… / בנייה מחדש של… forms.
       buildNow: 'בנייה',
       building: 'בונה…',
       refresh: 'רענון',
@@ -381,8 +346,8 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
       consentPaidNote: 'הסכום מוצג משום שהספר מוגדר לשכבת חשיבה, שרצה על מודל בענן. טקסט הפרקים יישלח לספק צד שלישי ויוצא מהמחשב הזה. אפשר לשנות זאת בקטע ההגדרות בהמשך הדף.',
       confirm: 'אישור',
       cancel: 'ביטול',
-      // w8 native sweep: aligned to the spine's `configuration-changed` sentence, and the word מודל is
-      // gone - no model, provider or version identity may reach a client surface.
+      // Aligned to the spine's `configuration-changed` sentence: no model, provider or version identity
+      // may reach a client surface.
       crossModelWarning: 'המדידה נבנתה בהגדרה שונה מזו הפעילה כעת. רעננו אותה לקבלת תוצאות מדויקות.',
       // The blocked-by-import reason, in the same words the briefs row and the spine's blocked row use.
       needsImport: 'אין עדיין פרקים בספר. צריך קודם להעלות כתב יד או להוסיף פרק.',
@@ -412,8 +377,6 @@ export class BookStyleBaselineStatusRowComponent implements OnChanges, OnDestroy
     const map = this.baselineDir === 'ltr' ? en : he;
     return map[key] ?? key;
   }
-
-  // ── Consent gate ────────────────────────────────────────────────────────────
 
   openBaselineConsent(): void {
     // The disabled attribute is the user-facing guard; this is the same refusal where the build actually

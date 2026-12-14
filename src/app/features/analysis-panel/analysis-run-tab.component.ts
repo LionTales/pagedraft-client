@@ -39,35 +39,31 @@ export class AnalysisRunTabComponent implements OnChanges {
   @Input() proofreadFinalizing = false;
   @Input() explainingSuggestionIds = new Set<string>();
   @Input() staleSuggestionIds = new Set<string>();
-  /** Current book id. Used only to dismiss the baseline consent prompt when the book changes (see ngOnChanges). */
   @Input() bookId: string | null = null;
   @Input() bookLanguage: string | null = null;
   @Input() sceneId: string | null = null;
 
-  // ── Style baseline (a3/a4; the BUILD moved to the book dashboard in w5) ────
   /**
    * Latest status read for the book's writing-style baseline (null while loading / no book).
    *
-   * READ-ONLY here since w5. The build, its consent, its estimate and its paid-tier note moved to the book
-   * dashboard (MOVE-1 + MOVE-2). This surface still needs the STATUS because the Linguistic result has to
-   * be able to say "these deviations were measured against something that is missing or out of date" -
-   * that is the cross-scope pointer the audit keeps (D13). Nothing on this surface may start the build.
+   * READ-ONLY here: the build, its consent, its estimate and its paid-tier note live on the book
+   * dashboard, and nothing on this surface may start the build. The Linguistic result still needs the
+   * STATUS to say "these deviations were measured against something that is missing or out of date".
    */
   @Input() styleBaselineStatus: BookStyleBaselineStatusDto | null = null;
 
   /**
-   * D13 retarget (w5): the reader asked to go to the writing-style build's new home. The panel forwards
-   * this to the editor, which switches the assistant to Book review and scrolls the row into view. This
-   * component names the intent only; it owns no routing and no longer owns the build.
+   * The reader asked to go to the writing-style build's home. The panel forwards this to the editor,
+   * which switches to Book review and scrolls the row into view. This component names the intent only;
+   * it owns no routing and no build.
    */
   @Output() openStyleBaselineHome = new EventEmitter<void>();
 
   /**
-   * The hosted tier toggle committed a tier change, so the ACTIVE MODEL may have moved (tier-ux-rework fixes
-   * c04). Pure pass-through: this tab RENDERS the style-baseline status but the panel above OWNS the fetch
-   * (and its supersession guard), so the re-read has to happen there. `builtWithDifferentModel` on that
-   * status is computed against the active model and drives the cross-model warning rendered a few lines
-   * below the toggle, which is why the two must not drift until the next page load.
+   * The hosted tier toggle committed a tier change, so the ACTIVE MODEL may have moved. Pure pass-through:
+   * this tab RENDERS the style-baseline status but the panel above OWNS the fetch (and its supersession
+   * guard), so the re-read happens there. The status's `builtWithDifferentModel` is computed against the
+   * active model, so it is stale until that re-read.
    */
   @Output() tierChanged = new EventEmitter<void>();
 
@@ -97,8 +93,6 @@ export class AnalysisRunTabComponent implements OnChanges {
   constructor(private lineEditParser: LineEditParserService) {}
 
   ngOnChanges(_changes: SimpleChanges): void {
-    // w5: the consent-prompt reset that used to live here went with the consent prompt itself. The
-    // relocated row on the book dashboard owns that reset now, keyed on the same (book, language) pair.
   }
 
   private get language(): string {
@@ -152,15 +146,12 @@ export class AnalysisRunTabComponent implements OnChanges {
   }
 
   /**
-   * Wave 3 / w6 (Q9-C): what the renamed recap pass does, and what it does NOT feed, in the book's
-   * language. Read from the shared constant rather than restated here, because the book-briefs row on the
+   * What the recap pass does, and what it does NOT feed, in the book's language. Read from the shared constant rather than restated here, because the book-briefs row on the
    * dashboard renders the other half of the same statement and the two must not drift.
    */
   get chapterRecapNote(): string {
     return CHAPTER_RECAP_RELATIONSHIP.pass[this.chromeLang];
   }
-
-  // ── The book-wide writing style, as this per-chapter surface may speak of it ──
 
   /** 'rtl' for Hebrew (default), 'ltr' for English. Drives [dir] on the pointer and the empty states. */
   get baselineDir(): 'rtl' | 'ltr' {
@@ -168,9 +159,9 @@ export class AnalysisRunTabComponent implements OnChanges {
   }
 
   /**
-   * Derived state, READ-ONLY since w5: this surface no longer starts a build, so it has no client-tracked
-   * BUILDING of its own. NOT BUILT / READY / STALE come from the a3 status fields per the documented state
-   * machine, and only the not-built and stale readings drive anything here (the deviations pointer).
+   * Derived state, READ-ONLY: this surface never starts a build, so it has no client-tracked BUILDING.
+   * NOT BUILT / READY / STALE come from the status fields per the documented state machine, and only the
+   * not-built and stale readings drive anything here (the deviations pointer).
    */
   get baselineState(): 'not-built' | 'ready' | 'stale' | 'unknown' {
     const s = this.styleBaselineStatus;
@@ -184,8 +175,8 @@ export class AnalysisRunTabComponent implements OnChanges {
     return s.hasBaseline ? 'ready' : 'not-built';
   }
 
-  // The cross-model warning went to the dashboard row with the build (w5): it is a reason to REFRESH the
-  // artifact, and the refresh action no longer exists on this surface.
+  // No cross-model warning here: it is a reason to REFRESH the artifact, and the refresh action lives on
+  // the dashboard row, not on this surface.
 
   /** True when the baseline is missing or incomplete (drives the deviations empty-state hint). */
   get baselineMissingOrInsufficient(): boolean {
@@ -197,10 +188,9 @@ export class AnalysisRunTabComponent implements OnChanges {
    * Localized copy for the cross-scope writing-style POINTER and the run tab's empty states. he default,
    * en when the book language is English.
    *
-   * w5: the build's own vocabulary (build / refresh / consent / estimate / paid note / cross-model) went
-   * to the dashboard row with the build. What is left is what a per-chapter surface may honestly say
-   * about a book-level artifact: that the artifact is missing or out of date, and where to go about it.
-   * The user-facing name matches the row's new name, so the pointer and its destination read as one thing.
+   * Only what a per-chapter surface may honestly say about a book-level artifact: that it is missing or
+   * out of date, and where to go about it (the build's own vocabulary lives on the dashboard row). The
+   * user-facing name matches the row's name, so the pointer and its destination read as one thing.
    */
   baselineLabel(key: string): string {
     const lang = this.language.toLowerCase().startsWith('en') ? 'en' : 'he';
@@ -225,11 +215,8 @@ export class AnalysisRunTabComponent implements OnChanges {
     return map[key] ?? key;
   }
 
-  // w5: the consent estimate, its paid-tier predicate, the USD formatter and the whole consent gate
-  // (open / cancel / confirm) moved WITH the build to
-  // `features/book-dashboard/book-style-baseline-status-row.component.ts`. MOVE-2's rule is that consent
-  // for a whole-book spend is asked where the whole-book action lives, so leaving a second copy of the
-  // estimate here would be exactly the duplication the move exists to remove.
+  // Consent for a whole-book spend (estimate, paid-tier note, consent gate) is asked where the whole-book
+  // action lives, `features/book-dashboard/book-style-baseline-status-row.component.ts`: no second copy here.
 
   get runDisplayText(): string {
     if (this.streamingText) return this.streamingText;

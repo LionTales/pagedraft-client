@@ -36,7 +36,7 @@ export type CharacterRegisterLabelKey =
   | 'badgeAuthorAdded'
   | 'attentionNone'
   | 'attentionSome'
-  // coverage: how much of the book the register reflects (server truth, be-c03)
+  // coverage: how much of the book the register reflects (server truth)
   | 'coverageCounts'
   | 'coverageGrows'
   | 'coveragePreLedger'
@@ -238,46 +238,19 @@ export const CHARACTER_REGISTER_LABELS_EN: Record<CharacterRegisterLabelKey, str
 const GENDER_OPTIONS = ['male', 'female', 'unknown'] as const;
 
 /**
- * The author's edit surface over the book's character register (character-register-editing plan, c2).
+ * The author's edit surface over the book's character register. Its point is which values a human
+ * CONFIRMED and which the extractor GUESSED, shown as a per-field badge (text + glyph, never colour alone).
+ * Optimistic updates: `register` is the last server truth, never mutated; `characters` is the working copy,
+ * patched BY INDEX (never by re-deriving the server's matching key). Success replaces it with the server's
+ * register; failure rolls back to the pre-patch list (a rejected batch writes nothing). ADD is not
+ * optimistic: the server decides whether a name creates an entry or matches one by alias. An ABSENT
+ * `gender`/`aliases` means "untouched", a PRESENT one "set AND confirm"; `hasRegister: false` (a 200) is
+ * the server's "never built", never inferred from an empty list.
  *
- * ── What it is for ────────────────────────────────────────────────────────────────────────────────
- * Every character the analysis knows about, with the ONE distinction that makes the surface worth
- * having: which values a human CONFIRMED and which the extractor GUESSED. That is where the author's
- * attention is worth spending, so it is rendered as a first-class per-field badge (text + glyph, never
- * colour alone) rather than a subtle styling difference.
- *
- * ── Optimistic-update discipline (a repeatedly-reviewed defect class here) ────────────────────────
- * `register` holds the LAST SERVER TRUTH and is never mutated; `characters` is the rendered working
- * copy. A row-scoped edit patches the working copy optimistically BY INDEX (never by re-deriving the
- * server's name/alias matching key), then:
- *   - on success the working copy is REPLACED wholesale by the server's returned register. The client
- *     never assumes its patch landed, and never merges its guess into the answer.
- *   - on failure it is rolled back to `register` and the failure is surfaced. A rejected PATCH batch
- *     writes NOTHING server-side, so a partial-success UI state is always wrong.
- * The ADD path is deliberately NOT optimistic: whether a new name creates an entry or matches an
- * existing one through the alias fallback is the SERVER's decision, and guessing it here would be
- * re-deriving a rule this client must not own.
- *
- * ── Contract rules that stay on the server ───────────────────────────────────────────────────────
- * The matching key (trim + case-insensitive with alias fallback), permanent suppression, provenance
- * defaults and the stamp are all server-side. An ABSENT `gender`/`aliases` means "untouched" and a
- * PRESENT one means "set AND confirm", so this component omits a field it is not editing rather than
- * sending it unchanged. `hasRegister: false` (a 200) is the server's own "never built" answer and is
- * never inferred from an empty list.
- *
- * ── Coverage (automatic-coverage plan, c01) ──────────────────────────────────────────────────────
- * The card also states how much of the book the register actually reflects, because a silent
- * automatic mechanism that quietly covers 3 of 40 chapters is worse than a manual one the author can
- * see. It is a LINE OF FACT, not a control panel: coverage grows one chapter at a time, at the pace
- * the author runs the analyses that read the register (Proofread, LiteraryAnalysis, QA, Synopsis,
- * per `PromptFactory.RendersCharacterRegister` on the server; the other analysis types never scan),
- * and the copy says so rather than implying the register is complete or about to be. There is no scan
- * button, deliberately (d1 did not conclude one is needed), and no chapter identities are listed,
- * because a list of chapters still to scan is a work queue.
- * Every number comes from `register.coverage` (the server's own count off its scan ledger) and NONE is
- * re-derived from `characters`: that list says who was found, not which chapters were read.
- *
- * he/en parity, `[dir]` from the BOOK language (not the app chrome), no em-dash.
+ * Coverage is a line of FACT with no scan control: it grows as the author runs the analyses that read the
+ * register (`PromptFactory.RendersCharacterRegister` on the server), so the copy never implies it is
+ * complete. Every number comes from `register.coverage`, never from `characters` (who was found is not
+ * which chapters were read). he/en parity, `[dir]` from the BOOK language, no em-dash.
  */
 @Component({
   selector: 'app-character-register',
@@ -316,27 +289,19 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
   saveError = false;
 
   /**
-   * Set when the author opened the editor and saved without touching anything.
-   *
-   * A silent no-op reads as "I confirmed this" while the badge still says "guess", which is the one
-   * misreading this surface must not allow: the confirmed-vs-guessed distinction IS the feature. We
-   * still refuse to auto-confirm an untouched field (d1 §1), so the honest resolution is to say
-   * nothing was saved and point at the affordance that does confirm it.
+   * Set when the author opened the editor and saved without touching anything. A silent no-op would read
+   * as "I confirmed this" while the badge still says "guess", and the confirmed-vs-guessed distinction IS
+   * the feature. An untouched field is never auto-confirmed, so the hint says nothing was saved and
+   * points at the affordance that does confirm it.
    */
   noChangeHint = false;
 
   /**
-   * The entry currently in inline-edit mode, held BY REFERENCE, or null.
-   *
-   * Deliberately not the entry's NAME. A register can legitimately hold two entries with the same
-   * name (the server now collapses them, but a legacy payload in flight or any future duplicate must
-   * DEGRADE rather than misbehave), and a name-keyed comparison opened the edit form on BOTH rows at
-   * once, sharing one gender/aliases draft between them. A reference matches exactly one row no matter
-   * what the names are.
-   *
-   * A consequence worth naming: any write of `characters` replaces the entry objects, so a reference
-   * held across a server answer stops matching and the form closes. That is the right outcome - the
-   * row the author was editing is no longer the row on screen.
+   * The entry currently in inline-edit mode, held BY REFERENCE, or null. Not keyed on the NAME: the
+   * server collapses duplicate names, but a legacy payload or any future duplicate must degrade, and a
+   * name-keyed comparison opens the form on both rows sharing one draft. A reference matches one row.
+   * A server answer replaces every entry object, so the form closes when one lands; that is correct,
+   * because the row being edited is no longer the row on screen.
    */
   editingEntry: CharacterRegisterEntryDto | null = null;
   genderDraft = '';
@@ -370,8 +335,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     this.loadSub?.unsubscribe();
     this.saveSub?.unsubscribe();
   }
-
-  // ── Load ───────────────────────────────────────────────────────────────────────
 
   /** Read the register. Drops a response that arrives after the book changed. */
   load(): void {
@@ -409,12 +372,9 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
 
   private resetView(): void {
     this.loadSub?.unsubscribe();
-    // `loading` is lowered only inside the load's own next/error handlers (both inside the
-    // `this.loadSub = ...subscribe({...})` in `load()`), and dropping the subscription above destroys
-    // both of them before either can fire. `load()` also
-    // early-returns without touching `loading` when `bookId` is null. So the unsubscribe itself is
-    // the one place that knows the in-flight read just ended: `loading` means a read is in flight,
-    // and cancelling the only read makes that false, never true.
+    // `loading` is lowered only inside the load's own next/error handlers, which the unsubscribe above
+    // destroys before either can fire (and `load()` with a null `bookId` never touches it). So the
+    // cancel point lowers it: cancelling the only read means no read is in flight.
     this.loading = false;
     this.saveSub?.unsubscribe();
     this.register = null;
@@ -442,28 +402,15 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * The ONE place `characters` is assigned. Assignment and the derived-list recompute are kept
-   * inseparable on purpose: `activeCharacters`/`suppressedCharacters` used to be getters that
-   * re-filtered on every change-detection pass (review findings 12/13), and the replacement must not
-   * trade that for five call sites each hand-copying "assign, then remember to recompute" - a
-   * hand-copied invariant per call site is the same bug wearing a hat. Route every writer through here.
-   *
-   * Every current writer of `this.characters` (re-grep `this\.characters\s*=` to re-verify against
-   * drift; a hit outside this method means a sixth writer showed up and must be routed through here too):
-   *   1. `load()` - `bookId` is falsy, clears to empty before returning.
-   *   2. `resetView()` - book/language switch, clears to empty.
-   *   3. `acceptServerAnswer()` - the server's answer replaces the working copy (load success AND the
-   *      save-reconcile path both go through this one method).
-   *   4. `save()` optimistic patch - the row-scoped in-flight guess, applied by index.
-   *   5. `save()` error handler - rollback to the pre-patch list after a rejected batch.
+   * The ONE place `characters` is assigned, so `activeCharacters`/`suppressedCharacters` are recomputed
+   * with every write instead of each writer having to remember to. Route every writer through here: a
+   * `this.characters =` anywhere else leaves the derived lists stale.
    */
   private setCharacters(next: CharacterRegisterEntryDto[]): void {
     this.characters = next;
     this.activeCharacters = next.filter((c) => c.isCharacter);
     this.suppressedCharacters = next.filter((c) => !c.isCharacter);
   }
-
-  // ── Derived views ──────────────────────────────────────────────────────────────
 
   /** True when the SERVER says this book's register has never been built (a 200, not a 404). */
   get neverBuilt(): boolean {
@@ -491,28 +438,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     return formatRelativeTime(this.register?.updatedAt, this.langKey);
   }
 
-  // ── Coverage: how much of the book the register reflects ───────────────────────
-  //
-  // SERVER TRUTH ONLY. Every number rendered below is read straight off `register.coverage`, which the
-  // server computes from the persisted scan ledger. NOTHING here is derived from `characters`,
-  // `activeCharacters` or any other client-side list: the character list answers "who was found", the
-  // coverage answers "which chapters were read", and a client that inferred one from the other would be
-  // inventing an answer it cannot have (a chapter can be read and contribute no new character at all).
-  //
-  // What it says is deliberately a line of FACT, not an instruction and not a control panel: coverage
-  // grows ONE chapter at a time, at the pace the author runs the analyses that read the register
-  // (Proofread, LiteraryAnalysis, QA, Synopsis; see `PromptFactory.RendersCharacterRegister` on the
-  // server), so a long book can stay partly reflected for a long time even after many other analyses
-  // have run on it. Nothing here may imply the register is complete, or about to be. There is no scan
-  // button, by design.
-  //
-  // It may not UNDERstate itself either, which is the other half of the same honesty. The scan ledger
-  // is newer than the registers it counts, so a register built before per-chapter tracking existed
-  // reports zero covered chapters while listing the characters it found in that book, and the two read
-  // as a contradiction. `coverageStatusLabel` gives that state its own sentence rather than letting the
-  // generic "it fills in" stand beside a zero it does not explain; the closed-set table on that getter
-  // is what keeps the new cell from stealing a neighbour's.
-
   /** The server's coverage block, or null when no register answer is on screen. Never re-derived. */
   get coverage(): CharacterRegisterCoverageDto | null {
     return this.register?.coverage ?? null;
@@ -529,63 +454,22 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * The one sentence that says what the numbers mean. Five mutually exclusive states, each an honest
-   * reading of a state the server can genuinely report:
-   *   - no chapters at all: there is nothing to reflect yet (the server calls this NOT complete).
-   *   - a register exists and the LEDGER IS EMPTY: nothing has contributed, but the register is not
-   *     empty either. This is the pre-ledger state - every register that predates per-chapter tracking
-   *     lands here - and without its own sentence the card opens by UNDERstating itself to "0 of 80"
-   *     directly above the characters it found in that very book. It says what is true: no chapter has
-   *     been counted yet, what is already held was recorded before the count began, and counting runs
-   *     from here on.
-   *   - not complete, otherwise: it fills in as the author runs analyses that read the register. The
-   *     default, and the one that must not be dressed up as nearly-done.
-   *   - complete with something covered: every chapter that CAN contribute has, up to the extraction
-   *     pre-pass's word cap on its current text (not necessarily the whole chapter for a long one).
-   *   - complete with nothing covered: every chapter is unscannable, so completeness here means there
-   *     is nothing to read, not that the register is full. Saying "every chapter contributed" would be
-   *     a plain falsehood on this state.
-   *
-   * ── THE CLOSED SET ───────────────────────────────────────────────────────────────────────────────
-   * This surface has already shipped one missing-cell bug (an all-suppressed register rendering "every
-   * value has been confirmed by you"), so the cross of the five booleans this getter can branch on is
-   * materialized here rather than argued informally. H = `hasRegister`, T0 = `totalChapters === 0`,
-   * IC = `isComplete`, C0 = `coveredChapters === 0`, S0 = `staleChapters === 0`. 32 cells; 10 are
-   * reachable, and the other 22 are UNREACHABLE BY CONSTRUCTION on the server (deliberate no-ops, not
-   * oversights). The three structural facts that kill them, all from
-   * `CharacterRegisterCoverage.Summarize` and `CharacterRegisterService.GetAsync`:
-   *   (i)   `isComplete = total > 0 && pending == 0 && stale == 0`, so T0 forces !IC, and IC forces S0.
-   *   (ii)  `hasRegister:false` is answered with a NULL register, so the ledger is empty: !H forces
-   *         C0 and S0.
-   *   (iii) T0 means there are no chapters to classify at all: T0 forces C0 and S0.
-   *
-   * | H | T0 | IC | C0 | S0 | state | branch |
-   * |---|----|----|----|----|-------|--------|
-   * | T | T  | F  | T  | T  | register exists, book has no chapters | `coverageNoChapters` |
-   * | F | T  | F  | T  | T  | never built, book has no chapters     | `coverageNoChapters` |
-   * | T | F  | T  | F  | T  | complete, something covered           | `coverageComplete` |
-   * | T | F  | T  | T  | T  | complete, every chapter unscannable   | `coverageNothingToRead` |
-   * | F | F  | T  | T  | T  | never built, every chapter unscannable | `coverageNothingToRead` |
-   * | T | F  | F  | F  | F  | partly covered, some chapters edited  | `coverageGrows` |
-   * | T | F  | F  | F  | T  | partly covered (the ordinary mid-book state) | `coverageGrows` |
-   * | T | F  | F  | T  | F  | nothing covered but the ledger HAS lines (all scanned chapters were since edited) | `coverageGrows` |
-   * | F | F  | F  | T  | T  | never built, chapters outstanding     | `coverageGrows` |
-   * | T | F  | F  | T  | T  | **register exists, ledger empty**     | `coveragePreLedger` (new) |
-   *
-   * Unreachable (no branch, and none needed): every T0 cell with IC, !C0 or !S0 (14, by (i)+(iii));
-   * every IC cell with !S0 (4 more, by (i)); every !H cell with !C0 or !S0 (4 more, by (ii)).
-   *
-   * WHAT THE NEW CELL MUST NOT STEAL, and why it does not:
-   *   - `coverageNoChapters` (T0) satisfies C0 && S0 too, so the T0 test stays FIRST and wins.
-   *   - `coverageNothingToRead` (IC && C0) satisfies C0 && S0 too, so the new test lives strictly
-   *     inside the `!isComplete` arm and can never reach it. On an all-unscannable book "counted from
-   *     here on" would be a promise the server can never keep.
-   *   - the ordinary mid-book state is held off by `coveredChapters === 0`, and a ledger that has lines
-   *     but no fresh ones by `staleChapters === 0`. Both are SERVER fields.
-   *
-   * `hasRegister` is read off `register`, which is the server's answer. Nothing here consults
-   * `characters` / `characters.length`: "who was found" is a different question from "what has been
-   * counted", and deriving one from the other is the defect the whole coverage block exists to avoid.
+   * The one sentence that says what the numbers mean, one per state, in this order:
+   *   - no chapters (`coverageNoChapters`): nothing to reflect yet; the server calls this NOT complete.
+   *     Tested FIRST, because this state also has an empty ledger.
+   *   - not complete, register exists, ledger empty (covered and stale both 0) (`coveragePreLedger`): a
+   *     register built before per-chapter tracking. Without its own sentence the card reads "0 of 80"
+   *     above the characters it found. Kept inside the `!isComplete` arm so it can never take the
+   *     all-unscannable state, where "counted from here on" is a promise the server cannot keep.
+   *   - not complete otherwise (`coverageGrows`): fills in as analyses that read the register run; never
+   *     dressed up as nearly done.
+   *   - complete, something covered (`coverageComplete`): every chapter that CAN contribute has, up to the
+   *     extraction pre-pass's word cap on its current text.
+   *   - complete, nothing covered (`coverageNothingToRead`): every chapter is unscannable, so complete
+   *     means nothing to read, not a full register.
+   * The other combinations cannot occur (`CharacterRegisterCoverage.Summarize`,
+   * `CharacterRegisterService.GetAsync`): `isComplete` needs chapters and zero stale, and a never-built
+   * register has an empty ledger. Every input is a SERVER field; nothing reads `characters`.
    */
   get coverageStatusLabel(): string {
     const c = this.coverage;
@@ -624,8 +508,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     return formatRelativeTime(this.coverage?.lastScannedAt, this.langKey);
   }
 
-  // ── Row editing ────────────────────────────────────────────────────────────────
-
   isEditing(entry: CharacterRegisterEntryDto): boolean {
     return this.editingEntry === entry;
   }
@@ -646,11 +528,9 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Save the inline edit, sending ONLY the fields that actually changed.
-   *
-   * Omitting an untouched field is not an optimization: on this contract a PRESENT field is also a
-   * CONFIRMATION, so sending an unchanged gender back would silently mark a guess as author-blessed
-   * (d1 §1 exists precisely to stop the author re-owning fields they never looked at).
+   * Save the inline edit, sending ONLY the fields that actually changed. Omitting an untouched field is
+   * not an optimization: on this contract a PRESENT field is also a CONFIRMATION, so sending an
+   * unchanged gender back would silently mark a guess as author-blessed.
    */
   saveEdit(entry: CharacterRegisterEntryDto): void {
     if (this.saving) return;
@@ -734,8 +614,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     this.save([{ name: entry.name, op: 'restore' }], index, patched);
   }
 
-  // ── Add ────────────────────────────────────────────────────────────────────────
-
   openAdd(): void {
     if (this.saving) return;
     this.addOpen = true;
@@ -774,8 +652,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     this.save([edit], null, null);
   }
 
-  // ── The one save path ──────────────────────────────────────────────────────────
-
   /**
    * PATCH one batch and reconcile.
    *
@@ -788,10 +664,8 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     optimisticIndex: number | null,
     optimisticEntry: CharacterRegisterEntryDto | null
   ): void {
-    // Belt-and-braces re-entrancy backstop, not live UI behavior: every edit affordance in
-    // character-register.component.html (save/cancel, both confirm buttons, edit, suppress, restore,
-    // add-open, add-submit, add-cancel) carries `[disabled]="saving"`, so this branch cannot be reached
-    // by a click while `saving` is true - it only guards a non-template caller from racing two batches.
+    // Re-entrancy backstop for a non-template caller racing two batches: every edit affordance in
+    // character-register.component.html carries `[disabled]="saving"`, so a click cannot reach it.
     if (!this.bookId || this.saving) return;
     const bookId = this.bookId;
     /** The exact list to restore if the server rejects the batch (it writes nothing on rejection). */
@@ -834,8 +708,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
     });
   }
 
-  // ── Helpers ────────────────────────────────────────────────────────────────────
-
   /** Split the comma-separated alias input. Server-side normalization still applies on top. */
   private parseAliases(raw: string): string[] {
     return raw
@@ -877,8 +749,6 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
         return value;
     }
   }
-
-  // ── Localization ───────────────────────────────────────────────────────────────
 
   private get language(): string {
     return this.bookLanguage?.trim() || 'he';

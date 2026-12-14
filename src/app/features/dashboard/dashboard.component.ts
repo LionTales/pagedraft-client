@@ -15,16 +15,15 @@ import { clearCollapseState } from '../../shared/collapsible-section/collapse-st
 import { clearOrientationState } from '../book-dashboard/orientation-store';
 
 /**
- * NIT 52. `spineSignalsFor`'s fallback runs on every change-detection tick for any row not yet in the
- * map (the brief race between the list rendering and `rebuildSpineSignals` landing). Calling the factory
- * there handed the spine a NEW object identity on every such tick, which re-runs `deriveStageSpine`
- * continuously for no reason - exactly the class of waste `rebuildSpineSignals`'s own doc comment already
- * calls out for the map itself. One frozen instance, read-only, shared across every row that needs it.
+ * `spineSignalsFor`'s fallback for a row not yet in the map (the race between the list rendering and
+ * `rebuildSpineSignals` landing). One frozen instance shared by every such row: a factory call there
+ * would hand the spine a NEW object identity on every change-detection tick and re-run
+ * `deriveStageSpine` continuously.
  */
 const EMPTY_SPINE_SIGNALS: Readonly<StageSpineSignals> = Object.freeze(emptyStageSpineSignals());
 
 /**
- * NIT 53. Every bookId whose membership differs between two snapshots of a running-job set, added into
+ * Every bookId whose membership differs between two snapshots of a running-job set, added into
  * `into` (a shared accumulator, so the briefs diff and the review diff land in one set together).
  */
 function collectChangedIds(previous: ReadonlySet<string>, next: ReadonlySet<string>, into: Set<string>): void {
@@ -247,8 +246,6 @@ export class DashboardComponent implements OnInit, OnDestroy {
   creating = false;
   deletingId: string | null = null;
 
-  // ── Localization (app-level surface: no book language; defaults to Hebrew-first) ──
-
   /**
    * Dashboard chrome is always Hebrew-first; no per-book language applies here. Not private: the
    * template reads it directly on the guides link so that link's URL names the same language its
@@ -313,7 +310,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * The guides link's text and accessible name (A.2, c1), read from `guides-strings` rather than added
+   * The guides link's text and accessible name, read from `guides-strings` rather than added
    * to this component's own label map: the affordance is named by the surface it opens, so the books
    * list and the dock cannot end up calling the same page two different things.
    */
@@ -325,18 +322,11 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return guidesString(this.langKey, 'helpLinkAria');
   }
 
-  // ── The feedback entry (e2) ─────────────────────────────────────────────────────────────────────
-  //
-  // Show C2 shipped the triage view reachable by TYPED URL ALONE: nothing in this client linked to
-  // `/feedback`. This is that link, and the reason it is guarded rather than always drawn is the route
-  // table itself - `/feedback` is a `canMatch` route, so with the flag off it does not match and the URL
-  // falls through the wildcard to `/books`. An unconditional link would therefore be a link that
-  // reloads the page the owner is already on. Both this flag and the guard's come from
-  // `FeedbackAvailabilityService`, so they can never disagree about what the flag MEANS - see that
-  // service for why this one is the CACHED read and the guard's is live, and for the FRESHNESS gap that
-  // difference deliberately opens: this flag can trail the guard by one stale read, so its accepted cost
-  // is a wasted click (a stale "on" here draws a link the guard then re-checks and bounces through the
-  // wildcard), never a genuine disagreement on the flag's meaning.
+  // The feedback entry is guarded because `/feedback` is a `canMatch` route: with the flag off the URL
+  // falls through the wildcard to `/books`, so an unconditional link would reload this very page. This
+  // flag and the guard's both come from `FeedbackAvailabilityService`, so they agree on its meaning;
+  // this one is the CACHED read and can trail the guard's live one by one stale read, at the cost of a
+  // wasted click (see that service).
 
   /** Whether this deployment serves the triage view. False until the read lands, so nothing flashes. */
   feedbackAvailable = false;
@@ -350,22 +340,14 @@ export class DashboardComponent implements OnInit, OnDestroy {
     return feedbackString(this.langKey, 'entryLinkAria');
   }
 
-  // ── Wave 3 / w3: the compact stage spine, one per book row ────────────────────────────────────
+  // The compact stage spine, one per book row, makes NO per-row request: the page makes `GET /api/books`
+  // and the once-per-session `GET /api/feedback/availability` probe only. The books payload's
+  // `chapterCount` and `chaptersWithTextCount` are the whole of stage 1 and, for a book with no
+  // chapters, the `blocked` on the stages that need one. Briefs and review are not on it, so they render
+  // "not known here": showing less is the rule, guessing and fetching are both ruled out.
   //
-  // WHAT COMPACT SHOWS HERE, AND WHY IT IS NOT MORE. The page makes exactly TWO requests: `GET
-  // /api/books` and the `GET /api/feedback/availability` probe (e2), the latter a page-level read done
-  // once per session and shared with every later mount rather than a per-row cost. This todo did not
-  // add a per-row request. The books payload carries `chapterCount` and `chaptersWithTextCount`
-  // (Wave 3 / M1), which is the whole of stage 1 and, when a book has no chapters, the honest `blocked`
-  // on the three stages that need one. It carries nothing about the briefs or the review, and asking
-  // would cost one status request PER ROW - so those stages render a hollow pip that says "not known
-  // here". Showing less is the rule; guessing and fetching are both ruled out.
-  //
-  // The one thing that legitimately upgrades a row past that is the JOB REGISTRY, which is an in-memory
-  // view-model of builds this client already knows about and costs no request at all. It can only ever
-  // say "running", never "not running": a book with no tracked job stays at "not known here" rather
-  // than being claimed idle. `reattach` is deliberately NOT called from this page - it would fan out
-  // four reads per book, which is exactly the N-per-row cost this design exists to avoid.
+  // The JOB REGISTRY (in memory, no request) can only raise a row to "running", never claim it idle.
+  // Never call `reattach` from this page: it fans out several status reads per book.
 
   /** Signals per book id, rebuilt only when the list or the set of running jobs changes. */
   private spineSignals = new Map<string, StageSpineSignals>();
@@ -387,16 +369,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    // One read per session, shared with every later mount of this page (e2). That is a claim about THIS
-    // component, not just about the service, so it is pinned from here: the "probes availability ONCE
-    // across a destroy-and-remount" spec in dashboard.component.spec.ts mounts this component, destroys
-    // it, mounts it again against the same root service instance and allows exactly one probe across
-    // both. The service's own suite proves only that the mechanism exists; calling `read()` here instead
-    // would leave that suite green and this line false. It cannot fail open: the
-    // service answers false for a failed read, so a link the deployment does not serve is never drawn.
-    // No error arm below: `once()` guarantees a failure never reaches this subscriber as an error
-    // notification, only as the fail-closed `false` next value (its own `catchError` converts it before
-    // replaying) - see `FeedbackAvailabilityService.probe` for why that is a contract, not an omission.
+    // `once()`, never `read()`: one read per session, shared with every later mount of this page, pinned
+    // by the "probes availability ONCE across a destroy-and-remount" spec. It fails closed: a failed
+    // read arrives as a `false` next value, never as an error notification, which is why there is no
+    // error arm (see `FeedbackAvailabilityService.probe`).
     this.availabilitySub = this.feedbackAvailability.once().subscribe(available => {
       this.feedbackAvailable = available;
     });
@@ -413,10 +389,9 @@ export class DashboardComponent implements OnInit, OnDestroy {
         if (job.kind === 'summary') briefs.add(job.bookId);
         if (job.kind === 'review') review.add(job.bookId);
       }
-      // NIT 53: a registry emission fires on every job tick, not only when a book's OWN running flag
-      // flips - most emissions change nothing for most books. Diff the two running sets against their
-      // previous values and rebuild only the bookIds whose membership actually moved, so an unrelated
-      // book's spine keeps the exact same signals object (and does not re-derive) on every unrelated tick.
+      // The registry emits on every job tick, and most emissions change nothing for most books. Rebuild
+      // only the bookIds whose running-set membership moved, so an unrelated book's spine keeps the same
+      // signals object and does not re-derive.
       const affected = new Set<string>();
       collectChangedIds(this.runningBriefs, briefs, affected);
       collectChangedIds(this.runningReview, review, affected);
@@ -439,8 +414,7 @@ export class DashboardComponent implements OnInit, OnDestroy {
    * Rebuild the given rows' signals (every row when `bookIds` is omitted, which is right for a books-list
    * change). Held in a MAP rather than assembled in the template getter, so a row hands the spine a STABLE
    * object identity across change-detection ticks instead of a fresh one that would re-run the derivation
-   * continuously - and, per NIT 53, an untouched row keeps its EXISTING object reference rather than being
-   * reallocated alongside whichever row actually changed.
+   * continuously, and an untouched row keeps its EXISTING object reference.
    *
    * A SCOPED rebuild carries the previous map forward (that is the point); a FULL one starts empty, so a
    * book that has left the list - deleted, or absent from a reloaded list - takes its entry with it rather
@@ -462,16 +436,12 @@ export class DashboardComponent implements OnInit, OnDestroy {
         chapters: null,
         chapterCount: b.chapterCount,
         chaptersWithText: b.chaptersWithTextCount,
-        // STAGE 5 IS NOT KNOWN HERE, and that is a decision rather than an omission (w8 / F2). Export
-        // readiness is "could the exporter render a document", which is a parse of every chapter's stored
-        // SFDT - not a SQL count like the two M1 numbers above, and putting it on this payload would turn
-        // one metadata query into a full read of every manuscript in the list. So the count is on the
-        // BOOK payload only (`BookDetailDto.exportableChapterCount`) and this row says "not known here",
-        // exactly as it already does for the briefs and the review.
-        //
-        // It used to be derived here from `chaptersWithTextCount`, which was free and wrong: a book with
-        // word counts and no saved document read `ready` in this list and answered 409 at the endpoint.
-        // A cheap wrong answer on a list is still the class of claim this wave removes.
+        // STAGE 5 IS NOT KNOWN HERE, by decision. Export readiness means "could the exporter render a
+        // document", a parse of every chapter's stored SFDT, not a SQL count like the two above; on this
+        // payload it would turn one metadata query into a full read of every manuscript. The count is on
+        // the BOOK payload only (`BookDetailDto.exportableChapterCount`). Never derive it from
+        // `chaptersWithTextCount`: a book with word counts and no saved document would read `ready` here
+        // and answer 409 at the endpoint.
         chaptersExportable: null,
         // The two book-level statuses are not on this payload and are not worth a request per row.
         summary: null,
@@ -487,8 +457,8 @@ export class DashboardComponent implements OnInit, OnDestroy {
 
   /** This row's spine signals. Never null once the list has landed; an empty fallback keeps a race safe. */
   spineSignalsFor(book: BookDto): StageSpineSignals {
-    // NIT 52: the SHARED frozen instance, not a call to the factory - a fresh object here on every
-    // change-detection tick is how a race-window row re-derives its spine continuously for no reason.
+    // The SHARED frozen instance, never a factory call: a fresh object on every change-detection tick
+    // would make a race-window row re-derive its spine continuously.
     return this.spineSignals.get(book.id) ?? EMPTY_SPINE_SIGNALS;
   }
 
@@ -527,11 +497,10 @@ export class DashboardComponent implements OnInit, OnDestroy {
         this.books = this.books.filter(b => b.id !== book.id);
         this.rebuildSpineSignals();
         this.deletingId = null;
-        // f02/63: the collapse map is keyed per book id and nothing else ever removes a row, so a
-        // deleted book's row would otherwise linger in localStorage forever for an id that can never
-        // be reopened.
+        // The collapse map is keyed per book id and nothing else ever removes a row, so a deleted
+        // book's row would otherwise linger in localStorage forever.
         clearCollapseState(book.id);
-        // w6: the first-run orientation flag is keyed the same way and has the same problem.
+        // The first-run orientation flag is keyed the same way.
         clearOrientationState(book.id);
       },
       error: () => { this.deletingId = null; }

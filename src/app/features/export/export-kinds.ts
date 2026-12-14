@@ -1,33 +1,19 @@
 /**
- * Wave 3 / w4 - WHAT THIS SCREEN CAN PRODUCE, as data.
- *
- * ── Why a list and not two buttons ────────────────────────────────────────────────────────────────
- * The roadmap already has a third export in it: an "editor report" (findings, scorecard and per-chapter
- * suggestions as a document, owner 2026-08-09). It is deliberately NOT built here. What is built here is a
- * screen that renders a LIST of export kinds, so that report arrives as one more entry in {@link EXPORT_KINDS}
- * plus one branch in the page's dispatch, and nothing about the layout, the running affordance, the error
- * handling or the specs has to be reworked to make room for it.
- *
- * Adding a kind is exactly three edits, and the compiler enforces the third:
+ * What the export screen can produce, as data: a LIST of kinds, so a new export is one more entry here
+ * plus one branch in the page's dispatch, with no rework of the layout, the running affordance, the
+ * error handling or the specs. Adding a plain kind is three edits, and the compiler enforces the third (an
+ * annotated kind also needs the page's `isProofreadKind` for its long-wait line, which nothing enforces):
  *   1. add the id to {@link ExportKindId};
  *   2. add its entry to {@link EXPORT_KINDS} (name, description, format, scope, availability);
  *   3. add its case to the page's `startExport` switch - the switch ends in a `never` assignment, so an id
  *      with no case FAILS TO COMPILE rather than silently rendering a button that does nothing.
+ * A kind listed but not buildable carries the REASON ({@link ExportKindAvailability}), never a bare grey row.
  *
- * ── Availability is data too ──────────────────────────────────────────────────────────────────────
- * A kind that is listed but not yet buildable carries the REASON it is not ({@link ExportKindAvailability}).
- * That is the wave's standing rule applied one level down: a greyed row without a reason is the defect the
- * spine's permanently grey column shipped for a year, and a list of kinds is exactly where the next one
- * would appear.
- *
- * THE HEBREW HERE WAS CLEARED by the owner's native-speaker sweep (2026-08-11,
- * `src/docs/HEBREW_NATIVE_REVIEW.md`, group 4: all nine `EXPORT_ERRORS` sentences plus the frame labels,
- * kind names and progress strings) - not a standing draft. `nothingWrittenBook`, `nothingWrittenChapter`
- * and `skippedNotice` were reworded again after that clearance to fix a factual error (the "nothing has
- * been written" phrasing contradicted the exporter's own definition of empty), so those three carry a
+ * Hebrew: group 4 of `src/docs/HEBREW_NATIVE_REVIEW.md` is the native-speaker clearance of this file.
+ * `nothingWrittenBook`, `nothingWrittenChapter` and `skippedNotice` are newer than it, so those three carry a
  * fresh `// DRAFT he` marker at their sites and need another native reading; nothing else in this file
- * does. No em-dash, no en-dash, no model or provider identity - the same three constraints the rest of
- * the wave obeys.
+ * does, apart from the two proofread kinds and `annotationNotice`, which carry their own markers.
+ * No em-dash, no en-dash, no model or provider identity.
  */
 
 export type ExportLang = 'he' | 'en';
@@ -39,7 +25,7 @@ export function exportLang(bookLanguage: string | null | undefined): ExportLang 
   return (bookLanguage ?? '').trim().toLowerCase().startsWith('en') ? 'en' : 'he';
 }
 
-/** The kinds this screen knows about. `editor-report` joins here when it is built. */
+/** The kinds this screen knows about. */
 export type ExportKindId =
   | 'book-docx'
   | 'chapter-docx'
@@ -124,10 +110,8 @@ export const EXPORT_KINDS: readonly ExportKind[] = [
   },
 ];
 
-// ─── The screen's own copy ────────────────────────────────────────────────────────────────────────
-//
-// BOOK-SCOPED LANGUAGE: this is a book surface reached from inside a book, so it follows the BOOK's
-// language, exactly as the full spine and the import screen do. An English book renders English and LTR
+// The screen's own copy. BOOK-SCOPED LANGUAGE: a book surface reached from inside a book follows the
+// BOOK's language, as the full spine and the import screen do. An English book renders English and LTR
 // even for a Hebrew-speaking user.
 
 export const EXPORT_COPY = {
@@ -140,7 +124,7 @@ export const EXPORT_COPY = {
   /** The button on every available kind. */
   download: { he: 'הורדה', en: 'Download' },
   /**
-   * THE IN-PROGRESS AFFORDANCE. Both calls are synchronous, so what this says is true of the REQUEST and
+   * THE IN-PROGRESS AFFORDANCE. The export calls are synchronous, so this is true of the REQUEST and
    * claims nothing about server-side progress: there is no job and no percentage on the wire to report.
    */
   preparing: { he: 'מכין את הקובץ…', en: 'Preparing the file…' },
@@ -164,9 +148,7 @@ export const EXPORT_COPY = {
   goToImport: { he: 'מעבר להעלאה', en: 'Go to import' },
 } satisfies Record<string, Bi>;
 
-// ─── Failure copy ─────────────────────────────────────────────────────────────────────────────────
-//
-// One sentence per outcome the wire can actually produce, each saying what happened AND what to do. The
+// Failure copy: one sentence per outcome the wire can actually produce, each saying what happened AND what to do. The
 // screen never renders a status code or a stack trace, and it never reports a reason the server did not
 // send: an unrecognized failure gets the generic sentence rather than a guessed cause.
 
@@ -194,9 +176,8 @@ export const EXPORT_ERRORS = {
     en: 'The book has chapters, but none of them holds anything that can go into a file yet, so the file would have come out empty. Write in a chapter, or import a manuscript, then try again.',
   },
   /**
-   * 409 with `reason: nothingWritten` on the CHAPTER path. This case used to answer 200 with a valid but
-   * empty .docx, so this sentence is the whole of what the author now learns instead of a blank file.
-   * Same wording choice as {@link nothingWrittenBook} above, for the same reason.
+   * 409 with `reason: nothingWritten` on the CHAPTER path: this sentence is all the author learns in
+   * place of a blank file. Same wording choice as {@link nothingWrittenBook} above, for the same reason.
    */
   nothingWrittenChapter: {
     // DRAFT he - needs native review (reworded 2026-08-14, same reason as nothingWrittenBook above).
@@ -229,9 +210,7 @@ export const EXPORT_ERRORS = {
   },
 } satisfies Record<string, Bi>;
 
-// ─── What the downloaded file does NOT contain ────────────────────────────────────────────────────
-//
-// The export leaves out a chapter that holds nothing renderable. Silently, that is indistinguishable from
+// What the downloaded file does NOT contain. The export leaves out a chapter that holds nothing renderable. Silently, that is indistinguishable from
 // data loss: an author opening their manuscript and finding chapter 7 missing has no way to tell a skip
 // from a corruption. So a successful download says what it left out, from the SERVER's own headers - the
 // client never predicts a skip, because the spine's "empty chapter" (no words) and the exporter's (no

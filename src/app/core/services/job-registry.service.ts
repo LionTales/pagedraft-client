@@ -34,26 +34,18 @@ import { StyleBaselineService } from './style-baseline.service';
 import { BookProofreadService } from './book-proofread.service';
 
 /**
- * rf-c01 - the KEYSTONE. A root-provided singleton that is the FE's single VIEW-MODEL of every
- * background job and survives component unmounts.
+ * The client's single VIEW-MODEL of every background job: a root-provided singleton that survives
+ * component unmounts. Every surface showing a job's percent, chunk counts or clock is a pure view over
+ * it; the rule is in `docs/FRONTEND_ARCHITECTURE_NOTES.md`, section "JobRegistryService".
  *
- * SCOPE GUARD: this is FE-ONLY. It is a cache + normalizer over BACKEND truth (status endpoints'
- * `activeBuildJobId` + the read-only rf-b01 active-analysis-jobs endpoint + persisted artifacts). It
- * does NOT own a durable, cross-instance, per-user job store or a queue - that belongs to the
- * multi-user production service, NOT this plan. All progress is HTTP-polled (reusing
- * AnalysisProgressService); there is no SignalR here (SignalR carries only chapter/scene events).
- *
- * This registry generalizes the per-component reattach + terminal-dedup pattern that already lives in
- * AnalysisPanelComponent (style-baseline) into ONE place:
- *   - context/stale guard: a poll or reattach response for a job whose id is no longer tracked (or was
- *     already finalized) is dropped, so a lingering/stale backend entry can never loop.
- *   - single-finalize: a job transitions to a terminal state EXACTLY ONCE even if the poll re-emits the
- *     same terminal snapshot or reattach re-discovers a lingering terminal entry. c01: the one exception
- *     is a job the CLIENT lost (`endedBy: 'poll-error'`), which a later `track` of the same id resumes.
- *
- * NOTE: rf-c02 will migrate the components (summary/review status rows + analysis panel) onto this
- * registry and delete their per-component `*HandledTerminalJobId` guards. This todo only builds the
- * registry + its own tests; it does NOT refactor those components.
+ * FE-ONLY: a cache and normalizer over BACKEND truth (status endpoints' active job ids, the read-only
+ * active-analysis-jobs endpoint, persisted artifacts), not a durable job store or a queue. All progress
+ * is HTTP-polled through AnalysisProgressService; SignalR carries only chapter and scene events.
+ *  - Stale guard: a poll emission for a job no longer tracked, or already finalized, is dropped, and a
+ *    reattach never re-polls a job the server finalized, so a lingering backend entry can never loop.
+ *  - Single-finalize: a job reaches a terminal state EXACTLY ONCE, even if the poll re-emits it or
+ *    reattach re-discovers it; except a job the CLIENT lost (`endedBy: 'poll-error'`), which a later
+ *    `track` of the same id resumes.
  */
 @Injectable({ providedIn: 'root' })
 export class JobRegistryService {
@@ -65,20 +57,21 @@ export class JobRegistryService {
   private readonly proofreadSvc = inject(BookProofreadService);
 
   /**
-   * Retained recent-completed cap so the Activity Center can show "just finished". c03: counts top-level
+   * Retained recent-completed cap so the Activity Center can show "just finished". Counts top-level
    * jobs only; a whole-book run's finished children are retained while their parent runs and dropped once
    * it ends (see `evictOverCap`), so a 30-chapter run cannot push 30 unrelated completions out.
    */
   private static readonly COMPLETED_CAP = 20;
 
   /**
-   * c03: the language this client last saw for each book (a `reattach` argument, or a `track` caller's
-   * `meta.language`), base code. Read only to word a DEFAULT scope label (reattach, child discovery).
+   * The language this client last saw for each book (a `reattach` argument, or a `track` caller's
+   * `meta.language`), base code. Read only to word a DEFAULT scope label (in `track` for a caller that
+   * passes none, and in child discovery).
    */
   private readonly bookLanguages = new Map<string, string>();
 
   /**
-   * c03: ids of jobs THIS client tracked as its own live run (any `track` without `reattached`). Child
+   * Ids of jobs THIS client tracked as its own live run (any `track` without `reattached`). Child
    * discovery never tags one of these as a whole-book run's child. Pruned with the job (`evictOverCap`).
    */
   private readonly liveTrackedIds = new Set<string>();
@@ -95,8 +88,8 @@ export class JobRegistryService {
   );
 
   /**
-   * Per-job teardown Subjects, keyed by job id. Completing one stops that job's poll (mirrors the
-   * per-component stop$). Kept OUT of TrackedJob so the view-model stays a plain serializable shape.
+   * Per-job teardown Subjects, keyed by job id. Completing one stops that job's poll. Kept OUT of
+   * TrackedJob so the view-model stays a plain serializable shape.
    */
   private readonly stops = new Map<string, Subject<void>>();
 
@@ -110,18 +103,6 @@ export class JobRegistryService {
   /** The bookId of the CURRENT (latest) reattach; a stale response whose bookId differs is dropped. */
   private reattachBookId: string | null = null;
 
-  // ── Reattach source-of-truth SEAM ──────────────────────────────────────────────────────────────
-  //
-  // `reattach(bookId)` reads the CURRENT truth of a book's in-flight jobs through the private
-  // `readActiveJobsForBook(bookId)` method below. TODAY that method fans out over the four existing
-  // read endpoints (three book-level status reads for `activeBuildJobId` + the rf-b01
-  // active-analysis-jobs endpoint) and returns a normalized `ReattachSource[]`.
-  //
-  // A future durable, cross-instance job store (the multi-user production service) can replace the
-  // BODY of `readActiveJobsForBook` with a single query WITHOUT touching `track`, the observables, or
-  // any UI: the seam's CONTRACT is "given a bookId, return the set of jobs the backend currently
-  // considers in-flight, already normalized to ReattachSource". Everything downstream keys off that.
-
   /**
    * Register a background job and start ONE progress poll for it (reusing AnalysisProgressService - no
    * new poller is forked). Idempotent per job id: calling track again for an id that is already being
@@ -130,7 +111,7 @@ export class JobRegistryService {
   track(kind: JobKind, bookId: string, jobId: string, meta: TrackMeta = {}): void {
     if (!jobId) return;
     if (meta.language) this.bookLanguages.set(bookId, normalizeLang(meta.language));
-    // c03: a job THIS client tracks as its own live run is never a whole-book run's child (see
+    // A job THIS client tracks as its own live run is never a whole-book run's child (see
     // `discoverChildJobs`), even if a discovery read happened to see it first.
     if (!meta.reattached) this.liveTrackedIds.add(jobId);
 
@@ -140,7 +121,7 @@ export class JobRegistryService {
       this.patchJob(jobId, { ...this.mergeMeta(meta), updatedAt: nowIso() });
       return;
     }
-    // c01: EXCEPT a job this client LOST: its poll ran out of reads (see POLL_TRANSIENT_ERROR_BUDGET), so
+    // EXCEPT a job this client LOST: its poll ran out of reads (see POLL_TRANSIENT_ERROR_BUDGET), so
     // the 'failed' it carries is the client's, not the server's. Whoever tracks it again has just been told
     // by the backend that it is still in flight (a status read's active id, a reattach, child discovery),
     // so resume ONE poll for it, keeping its history (startedAt, counts, clock). The poll's next answer
@@ -177,15 +158,11 @@ export class JobRegistryService {
       percent: clampPercent(meta.initialPercent ?? null),
       completedChunks: null,
       totalChunks: null,
-      // c04. The throughput clock is stamped HERE, once, per job - not per component, and not per
-      // surface: a dialog re-opened after a minimize or an Activity Center opened at 60% must measure
-      // the window the RUN has been going, not the window their own view has existed for.
-      //
-      // A REATTACHED job gets no baseline (see TrackMeta.reattached): the run started before this tab
-      // did, `startedAt` here is merely when the client noticed it, and treating that as the run start
-      // would under-state elapsed and therefore under-state the time remaining - a confidently wrong
-      // estimate, which the todo rules out explicitly. The clock instead opens at the first observed
-      // poll and measures only what this client actually saw.
+      // The throughput clock is stamped HERE, once per job, never per component or surface: a dialog
+      // re-opened after a minimize must measure how long the RUN has gone, not how long its view existed.
+      // A REATTACHED job gets no baseline (see TrackMeta.reattached): `startedAt` is only when this client
+      // noticed it, and would make the time-remaining estimate confidently wrong. Its clock opens at the
+      // first observed poll instead.
       chunkClock: meta.reattached ? EMPTY_CHUNK_CLOCK : startChunkClock(startedAt),
       message: meta.message ?? '',
       startedAt,
@@ -203,11 +180,10 @@ export class JobRegistryService {
   /**
    * The metadata a re-track of an ALREADY-tracked job merges in.
    *
-   * c03: a `reattached` re-track (reattach on book load, and child discovery on EVERY parent tick) carries
-   * the backend's defaults, not a caller's knowledge, so it never overwrites the job's `scopeLabel`: the
-   * live path words that label in the run's language ('Chapter' on an English book), and the discovery
-   * tick used to put 'פרק' back over it every five seconds. A LIVE re-track (this client's own run) is
-   * authoritative and also clears `parentJobId`: a run this client started is nobody's child.
+   * A `reattached` re-track (reattach on book load, and child discovery on EVERY parent tick) carries the
+   * backend's defaults, not a caller's knowledge, so it never overwrites the job's `scopeLabel`, which the
+   * live path words in the run's language ('Chapter' on an English book). A LIVE re-track (this client's
+   * own run) is authoritative and also clears `parentJobId`: a run this client started is nobody's child.
    */
   private mergeMeta(meta: TrackMeta): Partial<TrackedJob> {
     const merged = pickMeta(meta);
@@ -221,9 +197,9 @@ export class JobRegistryService {
 
   /**
    * Reattach to any in-flight jobs the BACKEND still considers running for this book (call on book
-   * load). Re-tracks book-level builds whose status reports a non-null `activeBuildJobId` PLUS any
-   * in-flight chapter Proofread/LineEdit jobs from the rf-b01 endpoint. This REPLACES the editor
-   * reconcile poll AND makes chapter analysis jobs survive a browser refresh.
+   * load): book-level builds and runs whose status reports an active job id, PLUS in-flight chapter
+   * analysis jobs from the active-analysis-jobs endpoint. This is what makes a job survive a browser
+   * refresh.
    *
    * Single-finalize + context guards: a source that is already actively tracked is skipped (no double
    * poll); a source whose id was already driven to terminal here is skipped (lingering entry can't
@@ -246,15 +222,15 @@ export class JobRegistryService {
       // Currency guard: if a newer reattach (a different book) started while this read was in flight,
       // drop this response so a stale book's jobs are never tracked.
       if (this.reattachBookId !== bookId) return;
-      // c03: a book opened mid-run reads the parent AND its current child in this one response; tag the
-      // child now rather than leaving it a separate row until the parent's first discovery tick.
+      // A book opened mid-run reads the parent AND its current child in this one response; tag the child
+      // now rather than leaving it a separate row until the parent's first discovery tick.
       const parentJobId = sources.find(s => s.kind === 'book-proofread')?.jobId;
       for (const s of sources) this.trackReattachSource(bookId, s, parentJobId ? this.childParentFor(s, parentJobId) : undefined);
     });
   }
 
   /**
-   * c03: the parent a backend-reported job belongs to while a whole-book proofread `parentJobId` runs on its
+   * The parent a backend-reported job belongs to while a whole-book proofread `parentJobId` runs on its
    * book, or undefined. The active-jobs read does not say which run created a job, so this is decided on
    * the client: the run only ever creates Proofread chapter/scene jobs, and a job this client started
    * itself ({@link liveTrackedIds}) is the author's own run, never a child. Residual: a Proofread the
@@ -266,7 +242,7 @@ export class JobRegistryService {
     return this.liveTrackedIds.has(s.jobId) ? undefined : parentJobId;
   }
 
-  /** Track one job the BACKEND reported as in flight (reattach, and c6's child discovery below). */
+  /** Track one job the BACKEND reported as in flight (reattach, and child discovery below). */
   private trackReattachSource(bookId: string, s: ReattachSource, parentJobId?: string): void {
     this.track(s.kind, bookId, s.jobId, {
       parentJobId,
@@ -275,30 +251,24 @@ export class JobRegistryService {
       initialPercent: s.percent,
       analysisType: s.analysisType,
       chapterId: s.chapterId,
-      // a1: the scene half of the job's SCOPE. Without it a reattached scene job is
+      // The scene half of the job's SCOPE. Without it a reattached scene job is
       // indistinguishable from a chapter job of the same type in the same chapter, and the analysis
       // panel's "is a run in flight for what I am showing?" question (which is scene-precise, exactly
       // like `resultBelongsToRunOrigin`) would answer yes for the wrong unit.
       sceneId: s.sceneId,
-      // c04: this job was already running before the client knew about it, so it gets no
-      // client-side start time and therefore no ETA until it has been observed for a while.
+      // This job was already running before the client knew about it, so it gets no client-side start
+      // time and therefore no ETA until it has been observed for a while.
       reattached: true,
     });
   }
 
-  // ── c6: the whole-book proofread's CHILD jobs ───────────────────────────────────────────────────
-  //
-  // A whole-book proofread is ONE parent job (`book-proofread`) that creates a plain Chapter-scope
-  // Proofread job per chapter, ONE AT A TIME, server-side. Before c6 the client learned about chapter
-  // jobs in exactly two ways: the run it dispatched itself, and `reattach` on book load. Neither sees a
-  // child the server creates mid-run, so a run over N chapters lit at most the chapter that happened to
-  // be running when the book was opened: the dashboard's stage-4 running marks stayed dark, and the
-  // analysis panel on the open chapter never saw its child go terminal, so it never re-read history.
-  //
-  // So while a parent is polled, each poll tick also re-reads the book's active chapter jobs and tracks
-  // what it finds. `track` is idempotent per id, which is what makes a re-read every tick safe: a child
-  // already tracked is a metadata merge, a child already finished here is never resurrected. One read in
-  // flight per parent at a time, so a slow answer is never overlapped by the next tick's.
+  // A whole-book proofread is ONE parent job (`book-proofread`) that creates child Proofread jobs one at a
+  // time, server-side: a Scene-scope job per scene when the scenes hold the chapter's text, otherwise one
+  // Chapter-scope job for the chapter. Neither this client's own dispatch nor `reattach` sees a
+  // child created mid-run (the dashboard's running marks would stay dark and the open chapter's panel
+  // would never see its child go terminal), so each poll tick of a parent re-reads the book's active
+  // chapter jobs and tracks them. `track` is idempotent per id, which makes that safe: a tracked child is
+  // a metadata merge, a finished one is never resurrected. One read in flight per parent at a time.
 
   /** Parent job ids whose child-discovery read is in flight right now. */
   private readonly childDiscoveryInFlight = new Set<string>();
@@ -310,8 +280,8 @@ export class JobRegistryService {
       catchError(() => of([] as ActiveAnalysisJobDto[])),
       finalize(() => this.childDiscoveryInFlight.delete(parentJobId)),
     ).subscribe(jobs => {
-      // c03: each child is tagged with its parent (folded into the run's row by the unscoped readers) and
-      // its default scope label is worded in the book's language.
+      // Each child is tagged with its parent (folded into the run's row by the unscoped readers) and its
+      // default scope label is worded in the book's language.
       const lang = this.bookLanguages.get(bookId);
       for (const j of jobs ?? []) {
         const source = analysisJobToSource(j, lang);
@@ -322,14 +292,10 @@ export class JobRegistryService {
 
   /**
    * True while a whole-book BUILD (book summary rollup OR developmental review) is running for this
-   * book; false once all such builds have finalized. This is the single truth the editor's "review
-   * running" affordance reads.
+   * book.
    *
-   * It counts ONLY the {@link WHOLE_BOOK_BUILD_KINDS} - NOT every tracked job. Chapter `proofread`
-   * runs and `style-baseline` builds are also published to the registry (for the Activity Center), but
-   * they are not a summary/review build and must not light
-   * the review affordance. Without this scoping, starting a chapter proofread or a style-baseline build
-   * would falsely turn "review running" on.
+   * It counts ONLY the {@link WHOLE_BOOK_BUILD_KINDS}. Chapter `proofread` runs and `style-baseline`
+   * builds are tracked too (for the Activity Center) and must not count.
    */
   anyRunningForBook$(bookId: string): Observable<boolean> {
     return this.jobs$.pipe(
@@ -340,16 +306,15 @@ export class JobRegistryService {
   }
 
   /**
-   * Observe ONE SPECIFIC tracked job by id, or null if it was never tracked / is not tracked yet.
+   * Observe ONE SPECIFIC tracked job by id, or null if it is not tracked (yet).
    *
-   * Added for the analysis run dialog (Wave 1d), which must follow exactly the job its own run started.
-   * {@link jobByKindForBook$} is unfit for that: it resolves "the" job of a KIND for a BOOK, so two
-   * concurrent runs of the same kind for the same book (e.g. a chapter Proofread and a scene Proofread
-   * started back to back) collide on it and a dialog could end up rendering the other run's progress.
+   * For a surface that must follow exactly the job its own run started, such as the analysis run dialog.
+   * {@link jobByKindForBook$} is unfit for that: two concurrent runs of one kind for one book (a chapter
+   * and a scene Proofread) collide on it, and the surface would render the other run's progress.
    *
-   * Emits `null` (not an error) for an unknown id, so a caller can subscribe BEFORE `track` upserts the
-   * job and simply transition when it appears. `distinctUntilChanged` dedupes the steady `null` stream;
-   * every `patchJob` rebuilds the job object, so real updates always emit.
+   * Emits `null`, not an error, for an unknown id, so a caller can subscribe BEFORE `track` upserts the
+   * job. `distinctUntilChanged` dedupes the steady `null`; every `patchJob` rebuilds the job object, so
+   * real updates always emit.
    */
   jobById$(jobId: string): Observable<TrackedJob | null> {
     return this.jobs$.pipe(
@@ -371,13 +336,12 @@ export class JobRegistryService {
     );
   }
 
-  // ── Internals ───────────────────────────────────────────────────────────────────────────────────
-
   /**
-   * The swappable reattach seam's SOURCE. Fans out over the current backend read endpoints and returns
-   * a normalized set of jobs the backend considers in-flight. A future durable store replaces ONLY the
-   * body here. Every read is individually error-tolerant so one failing endpoint does not blank the
-   * others (e.g. a book with no style baseline yet).
+   * The reattach SEAM: `reattach` reads a book's in-flight jobs only through this. Its contract is "given
+   * a bookId, return the jobs the backend currently considers in-flight, normalized to ReattachSource",
+   * so a durable cross-instance job store can replace ONLY this body, without touching `track`, the
+   * observables or any UI. Each read is error-tolerant on its own so one failing endpoint does not blank
+   * the others (e.g. a book with no style baseline yet).
    */
   private readActiveJobsForBook(bookId: string, language: string): Observable<ReattachSource[]> {
     const summary$ = this.summarySvc.getBookSummaryStatus(bookId, language).pipe(
@@ -398,7 +362,7 @@ export class JobRegistryService {
         : []),
       catchError(() => of([] as ReattachSource[])),
     );
-    // f2: the whole-book proofread run. Its status carries `activeJobId` (NOT `activeBuildJobId` like the
+    // The whole-book proofread run. Its status carries `activeJobId` (NOT `activeBuildJobId` like the
     // three siblings above), because it is a run over chapters rather than a cached artifact build.
     const bookProofread$ = this.proofreadSvc.getStatus(bookId, language).pipe(
       map(s => s.activeJobId
@@ -428,9 +392,9 @@ export class JobRegistryService {
     const stream$ = this.progressStreamFor(kind, bookId, jobId, stop$);
     stream$.subscribe({
       next: p => this.onProgress(jobId, p),
-      // A polling error is terminal for this job: finalize it as failed exactly once. c01: the poll only
-      // errors after its transient-error budget ran out, or on a 404. A 404 is the server's answer (the job
-      // is unknown or pruned), so it ends the job for good; anything else means the CLIENT lost the job, and
+      // A polling error is terminal for this job: finalize it as failed exactly once. The poll errors only
+      // on a 404 or after its transient-error budget ran out. A 404 is the server's answer (the job is
+      // unknown or pruned), so it ends the job for good; anything else means the CLIENT lost the job, and
       // `endedBy: 'poll-error'` lets a later `track` of the same id resume it.
       error: (err: unknown) =>
         this.finalize(jobId, 'failed', undefined, undefined, undefined, isJobUnknownError(err) ? 'server' : 'poll-error'),
@@ -472,15 +436,15 @@ export class JobRegistryService {
     if (!job || isTerminal(job.status)) return; // context/stale guard + single-finalize
 
     const norm = normalizeProgress(p);
-    // f6: a whole-book proofread parent reports a WORD-weighted percent and a server ETA; every other
-    // kind keeps the chunk-derived percent and no server ETA, byte for byte.
+    // A whole-book proofread parent reports a WORD-weighted percent and a server ETA; every other kind
+    // keeps the chunk-derived percent and no server ETA.
     if (job.kind === 'book-proofread') {
       const wordPercent = serverWordPercent(p);
       if (wordPercent !== null) norm.percent = wordPercent;
     }
     const serverEtaSeconds = job.kind === 'book-proofread' ? serverEtaOf(p) : undefined;
     const at = nowIso();
-    // c04: fold this observation into the throughput clock BEFORE the terminal branch, so the last
+    // Fold this observation into the throughput clock BEFORE the terminal branch, so the last
     // chunk of a run that succeeds on the same poll still counts as evidence. Counts are STICKY: a
     // later poll that carries no chunk shape (a transient snapshot before/after chunking) keeps the
     // last known pair rather than blanking the readout, exactly as `percent` already does.
@@ -495,7 +459,7 @@ export class JobRegistryService {
       this.finalize(jobId, norm.status, norm.percent, norm.message, counts);
       return;
     }
-    // c6: a running whole-book proofread is the one parent whose children appear mid-run (see above).
+    // A running whole-book proofread is the one parent whose children appear mid-run (see `discoverChildJobs`).
     if (job.kind === 'book-proofread') this.discoverChildJobs(job.bookId, jobId);
     this.patchJob(jobId, {
       ...counts,
@@ -508,9 +472,8 @@ export class JobRegistryService {
   }
 
   /**
-   * Finalize a job to a terminal state EXACTLY ONCE. Idempotent: a second call for an already-terminal
-   * job is a no-op (this is the single-finalize guarantee that replaces the per-component
-   * `*HandledTerminalJobId` guards). Stops the poll and enforces the completed-cap.
+   * Finalize a job to a terminal state EXACTLY ONCE: a second call for an already-terminal job is a
+   * no-op. Stops the poll and enforces the completed cap.
    */
   private finalize(
     jobId: string,
@@ -529,19 +492,13 @@ export class JobRegistryService {
     this.patchJob(jobId, {
       status,
       endedBy,
-      // f6: a terminal run has no time remaining; clear the server ETA of a whole-book proofread.
+      // A terminal run has no time remaining: clear a whole-book proofread's server ETA.
       ...(job.kind === 'book-proofread' ? { serverEtaSeconds: null } : {}),
       percent: status === 'succeeded' ? 100 : (percent ?? job.percent),
-      // c04: a SUCCEEDED run reads "10 of 10", for the same reason its percent is forced to 100. The
-      // final poll usually says so already, but a terminal reached through the poll's error channel
-      // (or a snapshot that lags by one chunk) would otherwise leave a finished card reading "9 of 10"
-      // beside its own "Done" pill. A failed/canceled run keeps its real last-known counts: there the
-      // shortfall is the truth.
-      //
-      // c6: EXCEPT a whole-book proofread, whose `completedChunks` is not a lagging chunk count but the
-      // run's OUTCOME: chapters actually proofread, so a Succeeded parent with completed < total is a
-      // PARTIAL run (a chapter failed and the run went on). Forcing it to total would turn every partial
-      // run into a clean one on every surface that reads the registry.
+      // A SUCCEEDED run reads "10 of 10", as its percent reads 100: a final snapshot that lags by one chunk
+      // would otherwise leave "9 of 10" beside "Done". A failed/canceled run keeps its real counts. EXCEPT
+      // a whole-book proofread, whose `completedChunks` is its OUTCOME (chapters actually proofread): a
+      // Succeeded parent with completed < total is a PARTIAL run, and forcing it would show it as clean.
       completedChunks: status === 'succeeded' && job.kind !== 'book-proofread'
         ? (totalChunks ?? completedChunks)
         : completedChunks,
@@ -566,11 +523,10 @@ export class JobRegistryService {
    * Evict retained COMPLETED jobs beyond the cap, newest-first (oldest completed dropped). Active
    * (non-terminal) jobs are NEVER evicted. "Newest" is by updatedAt (terminal timestamp).
    *
-   * c03: a whole-book run's CHILDREN (`parentJobId`) are outside the cap. A finished child is retained
-   * while its parent is still running (the run's own row stands for it), and dropped once the parent is
-   * terminal or gone: the parent's row and the status row carry the run's outcome, and a 30-chapter run
-   * used to leave 30 'Proofread' rows that pushed every unrelated completion out of the cap. This runs
-   * AFTER `finalize`'s terminal patch has emitted, so a child's own terminal still reaches every
+   * A whole-book run's CHILDREN (`parentJobId`) are outside the cap: a finished child is retained while
+   * its parent runs and dropped once the parent is terminal or gone, since the parent's row and the status
+   * row carry the run's outcome (otherwise a 30-chapter run pushes every unrelated completion out). This
+   * runs AFTER `finalize`'s terminal patch has emitted, so a child's own terminal still reaches every
    * subscriber (the analysis panel re-reads history on it) before the child leaves the list.
    */
   private evictOverCap(): void {
@@ -622,8 +578,8 @@ export class JobRegistryService {
   }
 }
 
-// c03: the registry's types and pure helpers live in `job-registry.model.ts`. Re-exported here so every
-// consumer keeps importing the registry's public surface from this one module, exactly as before the split.
+// The registry's types and pure helpers live in `job-registry.model.ts`, re-exported here so consumers
+// import the registry's whole public surface from this one module.
 export type {
   AnalysisJobContext,
   JobEndedBy,

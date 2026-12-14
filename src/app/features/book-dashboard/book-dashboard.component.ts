@@ -42,17 +42,13 @@ import { CollapsibleSectionComponent } from '../../shared/collapsible-section/co
 import { AppOverlayService } from '../../core/services/app-overlay.service';
 import { ShowPointerStringKey, showPointerString } from '../../core/i18n/show-pointer-strings';
 
-/** Which review tab is active when the review is READY/STALE: the c02 ledger or the c03 Story Bible. */
+/** Which review tab is active when the review is READY/STALE: the Findings ledger or the Story Bible. */
 type ReviewTab = 'findings' | 'bible';
 
 /**
- * Dashboard chrome strings, keyed for label(). This card region was originally Hebrew-only (the container
- * was hardcoded dir="rtl" and every string was a literal), which broke the book-scoped chrome rule: chrome
- * inside a book follows the BOOK language, so an English book must render English chrome. The child
- * components on this page (the stage spine, status rows, chapter summaries, Story Bible) always honored that
- * via [bookLanguage]; only this component's own profile card did not, so an English book rendered a
- * half-Hebrew page. Hoisted to module scope rather than rebuilt per call because the template resolves
- * roughly 30 labels on every change-detection tick.
+ * Dashboard chrome strings, keyed for label(). Chrome inside a book follows the BOOK language, as the
+ * child components on this page do via [bookLanguage], so an English book renders English chrome. Module
+ * scope rather than rebuilt per call: the template resolves about 30 labels on every change-detection tick.
  *
  * DRAFT Hebrew is inherited verbatim from the previous literals, so this carries no new translation risk.
  *
@@ -66,22 +62,15 @@ export type DashboardLabelKey =
   | 'characters' | 'relationships' | 'charactersUnparseable' | 'noCharacters'
   | 'plotStructure' | 'setup' | 'risingAction' | 'climax' | 'fallingAction' | 'resolution'
   | 'pacing' | 'conflicts' | 'storyUnparseable' | 'noStory'
-  // Wave 3 / w7 (Q5): `ask`, `askPlaceholder`, `asking`, `citations`, `askFailed` and `chapter` LIVED
-  // HERE. All six belonged to the removed "ask about the book" card - its heading, its input, its
-  // in-flight line, its citation strip, its failure message and the word the citation strip used to
-  // name a chapter by number. The pointer that replaced the card reads its strings from
-  // `core/i18n/show-pointer-strings.ts` instead, where he/en parity is compiler-enforced over a closed
-  // key union (this map's `Record<DashboardLabelKey, string>` gives the same guarantee; the pointer
-  // shares its strings with the analysis panel, whose own map does not, which is why they live there).
   | 'profileLoadError'
   | 'export'
-  // Wave 3 / w5: the stage-2 row group (Q8-C) and the collapse directive's section headings.
+  // The stage-2 row group, the collapsible sections' headings and the settings row's plain heading.
   | 'inputsToThisBuild' | 'inputsExplainer' | 'reviewSection' | 'characterRegister' | 'settings';
 
 export const DASHBOARD_LABELS_HE: Record<DashboardLabelKey, string> = {
   title: 'לוח ספר',
   loading: 'טוען…',
-  // Q4-A: the bare arrow is gone, so this hint points at the one build row that now produces the profile.
+  // Points at the one build row that produces the profile.
   emptyHint: 'פרופיל הספר ייבנה יחד עם תקצירי הספר. השתמשו בכפתור הבנייה בשורת "תקצירי ספר" שלמעלה.',
   overview: 'סקירה',
   genre: 'ז\'אנר',
@@ -158,9 +147,6 @@ export const DASHBOARD_LABELS_EN: Record<DashboardLabelKey, string> = {
   selector: 'app-book-dashboard',
   standalone: true,
   imports: [
-    // Wave 3 / w7: `FormsModule` LEFT THIS LIST with the ask card. Its input was this template's only
-    // `[(ngModel)]`, so the module became an import that brought in Angular's whole forms machinery for
-    // nothing. Re-add it the moment a form control lands here again.
     CommonModule,
     BookSummaryStatusRowComponent,
     BookReviewStatusRowComponent,
@@ -908,48 +894,39 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   /** Book language (e.g. 'he', 'en'); drives the book-scoped status rows' localization + status key. */
   @Input() bookLanguage: string | null = null;
   /**
-   * Wave 3 / w2. The book's chapters, bound from the host's already-loaded `BookDetailDto.chapters`.
-   *
-   * The spine's stage 1 (Import) and stage 4 (Chapter editing passes) are derived from these, and from
-   * nothing else. TWO numbers come off this list, not one: how many chapters there are and how many of them
-   * carry text, which together are `buildInputsFor`'s whole input - `not-started` for Import and `blocked`
-   * for everything gated on it, whether the book has no rows OR has rows with nothing written in them.
-   * Stage 4 renders the chapters themselves rather than a book-level tick it cannot compute. This
-   * is a BINDING of data the host already holds, deliberately not a fetch: the dashboard adding its own
-   * chapter request would make the spine's stage 1 disagree with the chapter tree beside it.
-   *
-   * Null means the host has not loaded the book yet, which the spine renders as "not known", never as
-   * "empty" - an empty book is `[]`.
+   * The book's chapters, bound from the host's already-loaded `BookDetailDto.chapters`. The spine's
+   * stage 1 (Import) derives from this alone, stage 4 from this plus the registry's running chapters.
+   * Two numbers come off it, the chapter count and how many carry text (`buildInputsFor`'s whole input):
+   * no rows OR only empty rows read `not-started` for Import and block the whole-book builds. A BINDING,
+   * not a fetch: a chapter request of the dashboard's own could make stage 1 disagree with the chapter
+   * tree beside it. Null means the host has not loaded the book yet ("not known", never "empty"); an
+   * empty book is `[]`.
    */
   @Input() chapters: ChapterSummaryDto[] | null = null;
 
   /**
    * How many chapters the EXPORTER could put in a file, straight off the book payload the host already
-   * loaded (`BookDetailDto.exportableChapterCount`). Stage 5's whole `ready` test.
+   * loaded (`BookDetailDto.exportableChapterCount`). The count stage 5's `ready` test reads, beside the
+   * chapter count; the spine is handed it only once {@link chapters} has landed.
    *
-   * A SECOND INPUT rather than a count off {@link chapters}, because it is not derivable from a chapter
-   * summary: "carries text" is a word count and "can be exported" is whether the stored document holds a
-   * renderable block. Deriving it here is precisely the defect w8 / F2 closed - the spine said
-   * `Export: Ready` on a book whose export answered 409. Null means the host has not loaded the book yet,
-   * or the server did not send the count; both render as "not known", never as "nothing to export".
+   * A SECOND INPUT, not a count off {@link chapters}: "carries text" is a word count and "can be exported"
+   * is whether the stored document holds a renderable block, so a derived count can say `Export: Ready`
+   * on a book whose export answers 409. Null means the host has not loaded the book yet, or the server did
+   * not send the count; both render as "not known", never as "nothing to export".
    */
   @Input() exportableChapterCount: number | null = null;
 
   /**
-   * Wave 3 / w5. Bumped by the host when a per-chapter surface asked to be sent to the relocated
-   * writing-style row (the Linguistic result's "deviations need the baseline" hint, which the audit keeps
-   * in place and only RETARGETS at the artifact's new home). Passed straight through to the row, which
-   * owns the scroll: the dashboard does not know where inside that row the pointer should land.
+   * Bumped by the host when a per-chapter surface (the Linguistic result's "deviations need the baseline"
+   * hint) asked to be sent to the writing-style row. Passed straight through to the row, which owns the
+   * scroll: the dashboard does not know where inside that row the pointer should land.
    */
   @Input() focusBaselineToken = 0;
 
   /**
-   * wb3-f01 navigation output: bubbles a chapter-anchor click up to the host (editor-page) so it can
-   * call the existing selectChapter path. The host (editor-page) owns the chapter list and the
-   * selectChapter logic; the dashboard only emits the anchor.
-   *
-   * d1: the payload is a FindingNavigationTarget - the same ChapterAnchor plus the optional excerpt /
-   * finding-id hints the Findings ledger attaches. The Story Bible and the stage spine keep emitting a
+   * Bubbles a chapter-anchor click up to the host (editor-page), which owns the chapter list and the
+   * selectChapter logic. The payload is a FindingNavigationTarget: the ChapterAnchor plus the optional
+   * excerpt / finding-id hints the Findings ledger attaches. The Story Bible and the stage spine emit a
    * bare anchor, which is assignable, so only the ledger's clicks carry hints.
    */
   @Output() openChapter = new EventEmitter<FindingNavigationTarget>();
@@ -963,72 +940,56 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   @Output() switchToReview = new EventEmitter<void>();
 
   /**
-   * Wave 3 / w2: the spine's Import stage asked to go to the import screen. Routing lives on the host
+   * The spine's Import stage asked to go to the import screen. Routing lives on the host
    * (editor-page owns the Router and already has `goToImport()`); the dashboard only names the intent.
    */
   @Output() openImport = new EventEmitter<void>();
 
   /**
-   * Wave 3 / w4: go to the export screen. Raised by the spine's Export stage AND by the header button, for
-   * the same reason `openImport` exists: the Router lives on the host, and the dashboard only names intent.
-   * One output for both entry points, so the two cannot drift to different destinations.
-   *
-   * c6: the payload is the export KIND to bring forward on arrival, or undefined for the plain screen. The
-   * whole-book proofread row's "download the annotated DOCX" raises it with `book-docx-proofread`.
+   * Go to the export screen. Raised by the spine's Export stage AND by the header button: the Router lives
+   * on the host, and one output for both entry points keeps them from drifting to different destinations.
+   * The payload is the export KIND to bring forward on arrival, or undefined for the plain screen (the
+   * whole-book proofread row's "download the annotated DOCX" raises it with `book-docx-proofread`).
    */
   @Output() openExport = new EventEmitter<ExportKindId | undefined>();
 
   /**
-   * Wave 3 / w6 (Q13-A): open a served guide in the `/help/:guideId` reader that chatbot phase A.2 built.
-   *
-   * Raised by BOTH guide entry points on this page - a spine row's "read the guide for this stage" and the
-   * orientation panel's "read the whole guide" - for the same reason `openExport` is one output for two
-   * entry points: the Router lives on the host, and two outputs would be two places for the destination to
-   * drift. The payload carries the language the guide should OPEN IN, which is this book's language: the
-   * reader is app-level and Hebrew-default on its own, and `?lang=` is the parameter A.2 built for exactly
-   * this, so a link from a book-scoped surface opens the book's language without changing the reader's
-   * own rule.
+   * Open a served guide in the `/help/:guideId` reader. Raised by BOTH guide entry points on this page (a
+   * spine row's stage guide and the orientation panel's whole guide), one output for the same reason as
+   * `openExport`. The payload carries this BOOK's language: the reader is app-level and Hebrew-default,
+   * and its `?lang=` parameter lets a book-scoped link open in the book's language.
    */
   @Output() openGuide = new EventEmitter<{ guideId: string; lang: 'he' | 'en' }>();
-
-  /**
-   * rf-c02: the "review running" affordance is NO LONGER emitted from here. It is now derived by the editor
-   * directly from the single job registry ({@link JobRegistryService.anyRunningForBook$}), which the status
-   * rows publish to via track() on build start and which survives this dashboard being @if-destroyed (close
-   * panel / focus mode). The dashboard keeps tracking reviewState + summaryBuilding below for its OWN concerns
-   * (findings/bible gating + the summary-build-complete fan-out) — it just no longer owns the host affordance.
-   */
 
   /** The hosted review row; refreshed when a summary build finishes (clears its "build briefs first" gate). */
   @ViewChild('reviewRow') reviewRow?: BookReviewStatusRowComponent;
 
-  /** The hosted summary row; refreshed when a tier change moves the active model (tier-ux-rework fixes c04). */
+  /** The hosted summary row; refreshed when a tier change moves the active model. */
   @ViewChild('summaryRow') summaryRow?: BookSummaryStatusRowComponent;
 
   /**
-   * The relocated writing-style row (w5 / MOVE-1). Refreshed on a tier change for the same reason its two
-   * neighbours are: its `builtWithDifferentModel` flag is computed against the ACTIVE model, so a tier
-   * write on this page makes it stale the moment it lands.
+   * The writing-style row. Refreshed on a tier change like the summary and review rows: its
+   * `builtWithDifferentModel` flag is computed against the ACTIVE model, so a tier write makes it stale.
    */
   @ViewChild('baselineRow') baselineRow?: BookStyleBaselineStatusRowComponent;
 
   /** Anchor at the top of the status-rows section; scrolled to when a spine build action is pressed. */
   @ViewChild('statusRowsAnchor') statusRowsAnchor?: ElementRef<HTMLElement>;
 
-  /** rf-f04: anchor element just above the findings/bible tabs; scrolled to when the Revise CTA is clicked. */
+  /** Anchor just above the findings/bible tabs; {@link scrollToFindings} scrolls here. */
   @ViewChild('findingsAnchor') findingsAnchor?: ElementRef<HTMLElement>;
 
-  /** c6: anchor just above the whole-book proofread row; stage 4's spine action scrolls here. */
+  /** Anchor just above the whole-book proofread row; stage 4's spine action scrolls here. */
   @ViewChild('proofreadAnchor') proofreadAnchor?: ElementRef<HTMLElement>;
   /**
-   * d1: the Findings ledger, when the Findings tab is selected. `@if`-mounted, so this is undefined
+   * The Findings ledger, when the Findings tab is selected. `@if`-mounted, so this is undefined
    * whenever the Story Bible tab is showing - {@link drainPendingOpenFinding} waits for it rather than
    * assuming it.
    */
   @ViewChild(BookReviewFindingsComponent) findingsPanel?: BookReviewFindingsComponent;
 
   /**
-   * Chatbot phase B: the two sections a citation chip can deep-link to that are not already anchored.
+   * The two sections a citation chip can deep-link to that are not already anchored.
    * They are the WRAPPER elements, not the collapsible bodies, so the scroll still lands correctly when
    * the section is folded (which is these two sections' default).
    */
@@ -1036,10 +997,10 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   @ViewChild('registerAnchor') registerAnchor?: ElementRef<HTMLElement>;
 
   /**
-   * THE SCROLL CONTAINER, and the thing whose growth invalidates a deep-link scroll (c01 fixes review
-   * finding #4). `.book-dashboard` carries `overflow-y: auto; max-height: 100%`, so it is the element
-   * `scrollIntoView` actually scrolls, and its `scrollHeight` is the total height of everything the
-   * page's async reads have delivered so far. See {@link focusHold} for what that measurement is for.
+   * THE SCROLL CONTAINER, whose growth invalidates a deep-link scroll. `.book-dashboard` carries
+   * `overflow-y: auto; max-height: 100%`, so it is the element `scrollIntoView` scrolls, and its
+   * `scrollHeight` is the height of everything the page's async reads have delivered so far. See
+   * {@link focusHold} for what that measurement is for.
    */
   @ViewChild('dashboardRoot') dashboardRoot?: ElementRef<HTMLElement>;
 
@@ -1048,18 +1009,15 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   /** Latest "summary build in flight" flag from the hosted summary row (its buildingChange output). */
   private summaryBuilding = false;
   /**
-   * Bumped on each summary-build COMPLETION (buildingChange true->false) and fanned out to EVERY
-   * summary-derived surface so each re-fetches the newly built briefs in place: the chapter-summaries list
-   * ([refreshSignal]) AND the Story Bible ([refreshSignal]). The dashboard-owned profile card is re-fetched
-   * directly (loadProfile()) on the same completion, since it has no child @Input to bind. The status row owns
-   * the build; these surfaces have no other completion signal, so without the fan-out they show a stale "no
-   * summary yet" (or a stale profile / Story Bible) for briefs that finish after they mounted while the panel
-   * stays mounted (rf-f04 / build-complete fan-out).
+   * Bumped on each summary-build COMPLETION (buildingChange true->false) and bound as [refreshSignal] on
+   * every summary-derived child (the chapter-summaries list and the Story Bible), which have no other
+   * completion signal and would otherwise show a stale "no summary yet" for briefs finished after they
+   * mounted. The profile card has no such @Input, so it is reloaded directly on the same completion.
    */
   summaryDerivedRefresh = 0;
   /** Monotonic token passed to the findings panel; bumped when a build terminal warrants a re-read. */
   findingsRefreshToken = 0;
-  /** Active review tab when the review is READY/STALE: the c02 Findings ledger (default) or c03 Story Bible. */
+  /** Active review tab when the review is READY/STALE: the Findings ledger (default) or the Story Bible. */
   reviewTab: ReviewTab = 'findings';
 
   profile: BookProfileDto | null = null;
@@ -1072,25 +1030,18 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   charactersParsed: CharacterAnalysisResult | null = null;
   storyParsed: StoryAnalysisResult | null = null;
 
-  // Wave 3 / w7 (Q5): `askQuestion`, `asking`, `askError`, `lastAnswer` and `citationChapterIds` LIVED
-  // HERE, and `onAsk()` / `tryParseCitations()` lived down beside `loadProfile`. All of it belonged to
-  // the removed ask card. The c02 stale-response contract documented on `loadProfile` had three
-  // participants and now has two (loadProfile and the rows' own calls); the ask half of it went with
-  // the handler, and `resetOwnState` below no longer settles an `asking` latch because there is none.
-
   constructor(
     private bookService: BookService,
     /** Read ONLY for the spine's stage-4 running marks; the status rows still own their own builds. */
     private jobRegistry: JobRegistryService,
     /**
-     * Chatbot phase B: the assistant's citation chips deep-link into these surfaces. Root-provided, so
-     * adding it here does not break a single existing spec of this component with a NullInjector.
+     * The assistant's citation chips deep-link into these surfaces. Root-provided, so injecting it costs
+     * no existing spec of this component a NullInjector.
      */
     private surfaceFocus: BookSurfaceFocusService,
     /**
-     * Wave 3 / w7: the Show pointer's button opens the dock through this. Root-provided with no
-     * dependencies of its own (see its own docstring), so like `surfaceFocus` above it costs no
-     * existing spec a NullInjector.
+     * The Show pointer's button opens the dock through this. Root-provided with no dependencies of its
+     * own, so like `surfaceFocus` it costs no existing spec a NullInjector.
      */
     private overlays: AppOverlayService,
   ) {}
@@ -1110,11 +1061,9 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     this.reviewJobSub = null;
     this.focusSub?.unsubscribe();
     this.focusSub = null;
-    // c01: a held scroll owns a pending timer and a closure over this view. Both die with the component.
+    // A held scroll owns a pending timer and a closure over this view. Both die with the component.
     this.releaseFocusHold();
   }
-
-  // ── Chatbot phase B: bringing a cited surface into view ──────────────────────────────────────────
 
   private focusSub: Subscription | null = null;
 
@@ -1126,14 +1075,10 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   registerOpenToken = 0;
 
   /**
-   * A citation chip asked for one of these surfaces.
-   *
-   * MAPPED ONTO THE MECHANISMS THAT ALREADY EXIST, exactly as `onSpineAction` is: the same
-   * `switchToReview` output, the same review tab field, the same two scroll anchors. A chip must not
-   * open a second way of doing something a surface already owns, or the two will drift.
-   *
-   * `chapter` is deliberately absent from this switch: a chapter's TEXT lives in the editor, not in the
-   * dashboard, so the host handles that one before it ever reaches here.
+   * A citation chip asked for one of these surfaces. Mapped onto the mechanisms that already exist, as
+   * `onSpineAction` is (the `switchToReview` output, the review tab field, the scroll anchors), so a chip
+   * never opens a second way of doing what a surface owns. `chapter` is absent: a chapter's TEXT lives in
+   * the editor, so the host handles it before it reaches here.
    */
   private onSurfaceFocus(request: BookSurfaceFocusRequest): void {
     switch (request.target) {
@@ -1167,48 +1112,22 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     }
   }
 
-  // ── c01: making the deep-link scroll land on the FIRST (cold) click ──────────────────────────────
-  //
-  // THE DEFECT, measured live at 900px: a chip clicked while the dashboard was not yet mounted left the
-  // findings heading at `top: 1442` (off screen), and the same chip clicked again - with the dashboard
-  // already mounted and loaded - left it at `top: 556`. A cold `?focus=register` left the register card
-  // at `top: 3691` WITH ITS SECTION CORRECTLY EXPANDED. So the mode switch, the open token and the
-  // anchor were all right; the scroll was simply measured against a page that had not been built yet.
-  //
-  // WHY THE PREVIOUS HOP WAS NOT ENOUGH. The host already learned once that a `setTimeout` "looked like
-  // enough and was not" and replaced it with `ngAfterViewChecked`, which proves the dashboard has
-  // SUBSCRIBED. Subscribing is not laying out: at that instant this page is a header, a skeleton spine,
-  // three unresolved status rows and a one-line loading hint, so `scrollHeight` is barely over
-  // `clientHeight` and `scrollIntoView` has almost nothing to scroll. Eight async reads then land -
-  // `loadProfile`, the summary / review / style-baseline status GETs, the spine rebuild, the first-run
-  // orientation panel and its guides, the findings ledger's own GET, the character register's own GET -
-  // and push the anchor down under a scroll position that was correct when it was taken.
-  //
-  // WHY THIS IS A HEIGHT SIGNAL AND NOT A LONGER TIMER, AND NOT A ResizeObserver.
-  //  - A list of "loads that have reported" is unreachable: the two status rows publish `statusChange`
-  //    only when the value CHANGES and publish failure on a separate `statusUnreadable` channel, and the
-  //    ledger, the Story Bible, the register and the baseline row report nothing to this component at
-  //    all. The ledger is the one whose content lands LAST (it only mounts once the review row's state
-  //    says ready/stale, and only then issues its own GET) and it is the one sitting directly above the
-  //    register anchor, so a window closed on the reads we can see would close before the growth that
-  //    matters most.
-  //  - A `ResizeObserver` on this root would fire ZERO times for that growth. The root is
-  //    `max-height: 100%` with its own scrollbar, so its observed box does not change when its content
-  //    does. RO is the obvious first reach here and it is the wrong one; recorded so it is not re-tried.
-  //  - The container's `scrollHeight`, sampled in `ngAfterViewChecked`, is complete BECAUSE it measures
-  //    the result rather than the cause: every one of the eight arrivals is an HTTP response, so each
-  //    lands in a zone task and drives a change-detection pass, and this hook runs after that pass has
-  //    been written to the DOM. A child that reports nothing still moves this number.
+  // A deep-link scroll must land on the FIRST (cold) click. When the dashboard has just subscribed the
+  // page is a header, a skeleton spine and unresolved status rows; the async reads then land (the
+  // profile, the four status rows' GETs, the orientation panel, the ledger's and the register's own
+  // GETs) and push the anchor below a scroll position taken too early. So the scroll is held and
+  // re-asserted whenever the container's `scrollHeight`, sampled in ngAfterViewChecked, changes: every
+  // arrival is an HTTP response that drives a change-detection pass, so even a child that reports
+  // nothing moves it. A list of "loads that reported" cannot work: the rows publish `statusChange` only
+  // on change, and the ledger (which mounts, then fetches, only once the review is ready/stale), Story
+  // Bible, register and baseline row report nothing here. Do not use a ResizeObserver on the root: it is
+  // `max-height: 100%` with its own scrollbar, so its box does not change and the observer never fires.
 
   /**
-   * How long corrections keep being applied after a focus request.
-   *
-   * THIS IS A CEILING, NOT A DELAY, and the distinction is the whole reason it is allowed to exist in a
-   * file that has already been burnt by a timer. Nothing waits for it: the scroll lands off the height
-   * signal, at whatever moment the content actually arrives, so changing this number cannot change
-   * whether the chip works. It bounds only how long the page keeps re-asserting, which matters for one
-   * reason - a layout change minutes later (the author unfolding a section) must not yank them back to
-   * a surface they asked for in another context.
+   * How long corrections keep being applied after a focus request. A CEILING, NOT A DELAY: nothing waits
+   * for it, since the scroll lands off the height signal whenever content arrives, so this number cannot
+   * decide whether a chip works. It only bounds the re-asserting, so a later layout change (the author
+   * unfolding a section) does not pull them back to a surface asked for in another context.
    */
   private static readonly FOCUS_SETTLE_CEILING_MS = 2500;
 
@@ -1228,15 +1147,10 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   } | null = null;
 
   /**
-   * Start (or replace) the hold for a focus request. Deliberately does NOT scroll here.
-   *
-   * THE FIRST SCROLL IS ORDERED AFTER THE NEXT CHANGE-DETECTION PASS, which is the pass that applies the
-   * `openToken` bump the two collapsed targets just made. That ordering is the second half of finding
-   * #4: `chapter-briefs` and `register` were strictly worse than `findings` precisely because their
-   * section unfolded AFTER the scroll had already been measured, and an unfolded section is what gives
-   * the container the extra scrollable height the anchor needs. Deferring the first assert also covers
-   * the case a height-triggered assert alone would miss - a section the author already had open, where
-   * the token bump changes no height at all.
+   * Start (or replace) the hold for a focus request. Does NOT scroll here: the first scroll waits for the
+   * next change-detection pass, the one that applies the `openToken` bump the two collapsed targets just
+   * made, because an unfolded section is what gives the container the height the anchor needs. A section
+   * the author already had open changes no height, so a height-triggered assert alone would miss it.
    */
   private holdFocusScroll(scroll: () => void): void {
     this.releaseFocusHold();
@@ -1275,13 +1189,10 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * d1: hand a held open-finding request to the ledger as soon as it has mounted.
-   *
-   * Published on a timer rather than inline, for the reason the host's equivalent drain records: honouring
-   * it mutates the LEDGER's own view state (its expanded set) and doing that inside the change-detection
-   * pass that just checked it is the classic ExpressionChangedAfterItHasBeenChecked. The tab is re-checked
-   * here rather than trusted, so a reader who switched to the Story Bible before the ledger mounted does
-   * not get yanked back.
+   * Hand a held open-finding request to the ledger as soon as it has mounted. On a timer, not inline:
+   * opening mutates the LEDGER's own view state (its expanded set), and doing that inside the
+   * change-detection pass that just checked it raises ExpressionChangedAfterItHasBeenChecked. The tab is
+   * re-checked rather than trusted, so a reader who switched to the Story Bible first is not pulled back.
    */
   private drainPendingOpenFinding(): void {
     const id = this.pendingOpenFindingId;
@@ -1315,22 +1226,13 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * The editor switches books in place: the host updates [bookId] while the @if keeps THIS dashboard
-   * instance alive (Angular does not recreate it). The hosted child rows (summary/review/story-bible/
-   * chapter-summaries) self-correct via their own OnChanges keyed on bookId, but the dashboard's OWN
-   * state (profile card, parsed structured analysis, the Ask answer, and the active review tab) would
-   * otherwise carry over from the previous book. On a real bookId change (not the first binding, which
-   * ngOnInit already loads), reset that own state and reload the profile so nothing leaks across books.
-   * Skipped on firstChange so the initial load runs once via ngOnInit, not twice.
-   *
-   * c02: a bookLanguage change is the SAME kind of context switch and is handled identically, matching the
-   * sibling chapter-summaries component (which already keys on bookId || bookLanguage). The book language is
-   * mutable in-session: BookService.update() writes it and the editor binds [bookLanguage]="book.language"
-   * off that same record, so this input really does change under a live dashboard. Everything this component
-   * renders from the language is either a pure getter (labels, direction, which re-render on their own) or
-   * SERVER content that was generated in the previous language: the profile card is built by a language-keyed
-   * refresh, and the Ask answer was answered in the old language. Without this branch the chrome flipped to
-   * the new language while the profile card kept the old language's content and no reload was ever issued.
+   * A bookId or bookLanguage change on a live instance is a context switch: the hosted child rows
+   * self-correct through their own OnChanges, but the dashboard's OWN state (profile card, parsed
+   * structured analysis, active review tab) would carry over, so it is reset and the profile reloaded.
+   * Skipped on firstChange: ngOnInit already loads once. The editor host destroys and re-creates this
+   * component on a book switch (it nulls `book`, which gates the mount), so there the path is reached by
+   * a language change on a refetched book. Labels and direction are pure getters, but the profile card is
+   * server content generated in the old language.
    */
   ngOnChanges(changes: SimpleChanges): void {
     const bookIdChange = changes['bookId'];
@@ -1345,51 +1247,35 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
       // The registry watch is filtered by the CURRENT bookId, so a book switch must re-scope it or the
       // previous book's in-flight chapter runs would keep marking rows in the new book's stage 4.
       this.watchRunningChapters();
-      // a1: same reason - the review watch below is scoped to the CURRENT bookId.
+      // Same reason: the review watch is scoped to the CURRENT bookId.
       this.watchReviewBuild();
     }
     // The chapter list drives stages 1 and 4 directly, so any rebinding of it (including the host's
     // in-place mutations after a create/delete/reorder, which arrive as a new array) refreshes the spine.
-    //
-    // D14: `exportableChapterCount` is listed for the same reason and is NOT covered by `chapters`. Both
-    // of today's hosts rebind the two off one refreshed `book` object, so the omission was latent - but a
-    // host that re-asks the server only for the count (the count and the chapter list can move
-    // independently: a chapter's stored document becomes renderable without the list changing at all)
-    // would leave stage 5 rendering the previous answer with no way to notice.
+    // `exportableChapterCount` is listed on its own: it can move without the chapter list (a chapter's
+    // stored document becomes renderable), and stage 5 must follow it.
     if (contextChanged || changes['chapters'] || changes['exportableChapterCount']) {
       this.rebuildSpineSignals();
     }
   }
 
   /**
-   * Clear the dashboard-owned transient state that is NOT re-derived from an @Input on its own, so a
-   * book switch does not show the previous book's profile/answer/tab. `loadProfile()` only ASSIGNS
-   * `this.profile` from its `next` handler (or nulls it on a 404) - it never nulls the field up front,
-   * because the OTHER caller (`onSummaryBuildingChange`, a same-book refresh after a briefs build
-   * completes) deliberately relies on that to keep the current profile visible with no flash while the
-   * new one loads. A book switch has the opposite requirement, so `profile` and the fields parsed from
-   * it are nulled HERE instead: the Ask question/answer, expansion toggles, and the active review tab
-   * (back to the default Findings view) are cleared the same way. findingsRefreshToken is owned by the
-   * hosted review row's re-emit on its own OnChanges, so it self-corrects.
+   * Clear the dashboard-owned state that no @Input re-derives, so a book switch shows nothing of the
+   * previous book. `loadProfile()` never nulls `profile` up front, because its same-book caller
+   * (`onSummaryBuildingChange`) relies on that to refresh with no flash; a switch needs the opposite, so
+   * `profile` and the fields parsed from it, the expansion toggles and the review tab are cleared here.
    *
-   * The cached whole-book-build inputs (reviewState + summaryBuilding) are reset HERE rather than left to
-   * self-correct: the child rows reset synchronously, but the review row only RE-EMITS its real state after
-   * its status HTTP returns. Until then a stale reviewState==='building' from the previous book would keep
-   * the dashboard's OWN showFindings gate on the previous book's state. Reset both to a not-running baseline;
-   * the rows re-emit the new book's true state when their requests return. (rf-c02: the host "review running"
-   * affordance no longer flows through here - it is registry-derived and re-scoped per book by the editor.)
+   * reviewState and summaryBuilding go back to a not-running baseline: the review row re-emits its real
+   * state only after its status GET returns, and until then the previous book's state would drive
+   * showFindings, buildRunning and the spine's running stages.
    *
-   * c02: THIS is where the three request latches (loading / refreshing / asking) are settled for a context
-   * switch, and it is the only place that may settle them on behalf of a request that is being abandoned. A
-   * request in flight when the switch happens belongs to the OLD context, so its handlers bail without
-   * touching any latch (see the guards below); if this reset did not clear them, an abandoned refresh or ask
-   * would leave its button permanently disabled. loading is cleared here for the same reason and is then
-   * re-raised immediately by the loadProfile() that every switch issues, so the card never flickers; clearing
-   * it also leaves a correct idle state in the one path where no reload follows (no bookId).
+   * This is the only place the `loading` latch is settled for an abandoned request: a request in flight
+   * at the switch belongs to the OLD context, so its handlers bail without touching it. The loadProfile()
+   * every switch issues re-raises it at once, so the card does not flicker.
    */
   private resetOwnState(): void {
     this.reviewTab = 'findings';
-    // d1: a held open-finding request is about the PREVIOUS book's ledger. Drop it with the rest.
+    // A held open-finding request is about the PREVIOUS book's ledger. Drop it with the rest.
     this.pendingOpenFindingId = null;
     this.synopsisExpanded = false;
     this.expandedPlotNode = null;
@@ -1411,49 +1297,38 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     this.summaryStatusUnreadable = false;
     this.reviewStatusUnreadable = false;
     this.runningChapterIds = new Set<string>();
-    // w6: the orientation decision belonged to the PREVIOUS book. Back to undecided (not to closed), so
-    // the new book gets its own first run judged from its own statuses and its own stored dismissal - a
-    // second book is a second first run, which is the whole reason the flag is keyed per book.
+    // The orientation decision belonged to the PREVIOUS book. Back to undecided (not to closed): a second
+    // book is a second first run, judged from its own statuses and its own stored dismissal.
     this.orientationOpenState = null;
     this.orientationDecidedOnUnreadableStatus = false;
-    // c01: a deep-link scroll is a gesture about the book that was on screen when the chip was clicked.
-    // The whole page is about to be rebuilt from another book's payloads, and every one of those
-    // arrivals is a height change this hold would answer by scrolling - to an anchor whose contents are
-    // now a different book's. Drop it here, with the rest of the previous book's transient state.
+    // A deep-link scroll is about the book that was on screen. Every arrival for the new book is a height
+    // change the hold would answer by scrolling to an anchor that now holds another book's content.
     this.releaseFocusHold();
   }
 
   /**
    * A hosted book-summary build reached a terminal/error state (or a no-op confirmed a fresh summary):
    * re-read the review status so the review row clears its "build briefs first" gate and any existing
-   * review reflects the new briefs (e.g. goes STALE). Preserves the Phase-2 "summary-terminal also
-   * refreshes review status" behavior across the wb3-c01 component split.
+   * review reflects the new briefs (e.g. goes STALE).
    */
   onSummaryTerminal(): void {
     this.reviewRow?.loadBookReviewStatus();
   }
 
   /**
-   * A tier toggle on this page committed a tier change (tier-ux-rework fixes c04). Changing a tier changes
-   * the ACTIVE MODEL, and `builtWithDifferentModel` on BOTH book-scoped statuses is computed against it - so
-   * the summary row's and the review row's cross-model staleness warnings are stale the moment the write
-   * lands, and used to stay stale until the page was reloaded.
+   * A tier toggle on this page committed a tier change. That changes the ACTIVE MODEL, which the summary
+   * and review rows' `builtWithDifferentModel` is computed against, so their cross-model staleness
+   * warnings are stale the moment the write lands.
    *
-   * ONE handler for BOTH toggles on the page: the book-default row at the foot and the BookReview row's own
-   * (which reaches here through that row's pass-through `tierChanged`). Either can move the active model for
-   * a task the other's status depends on, so a per-toggle branch would have to duplicate this fan-out - and a
-   * dispatch whose branches diverge is how this codebase already shipped one refresh twice.
-   *
-   * Both re-reads go through the rows' OWN public loaders, which each cancel their previous in-flight status
-   * GET and re-check (book, language) before applying an answer. That is the same seam `onSummaryTerminal`
-   * uses; adding a fetch of our own beside it would race the row's rather than supersede it.
+   * ONE handler for BOTH toggles on the page (the book-default one at the foot and the review row's own,
+   * passed through its `tierChanged`): either can move a model the other rows depend on, and per-toggle
+   * branches would diverge. The re-reads go through the rows' OWN public loaders, which cancel their
+   * previous status GET and re-check (book, language); a fetch of our own beside them would race them.
    */
   onTierChanged(): void {
     this.summaryRow?.loadBookSummaryStatus();
     this.reviewRow?.loadBookReviewStatus();
-    // w5: the relocated writing-style row is the THIRD model-dependent status on this page now. It joined
-    // the same fan-out rather than getting a branch of its own, for the reason stated above: a dispatch
-    // whose branches diverge is how this codebase already shipped one refresh twice.
+    // The writing-style row is model-dependent too, so it joins the same fan-out, not a branch of its own.
     this.baselineRow?.onTierChanged();
   }
 
@@ -1492,12 +1367,9 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     // The spine reads this as stage 2's `running` the instant the build POST returns, rather than waiting
     // a poll interval for `activeBuildJobId` to appear in the next status read.
     this.rebuildSpineSignals();
-    // Build just COMPLETED (true -> false): fan out to EVERY summary-derived surface so none shows stale
-    // "no summary yet" for briefs that finished after it mounted (rf-f04). The bump drives the child surfaces
-    // that expose a refreshSignal @Input (chapter-summaries + Story Bible) to re-fetch in place; the
-    // dashboard-owned profile card has no such @Input, so reload it directly. loadProfile() keeps the current
-    // profile visible until the new one resolves (it only reassigns this.profile in its next handler), so the
-    // reload is in place with no flash - matching the child surfaces' silent-refresh behavior.
+    // Build just COMPLETED (true -> false): the bump makes the children bound to refreshSignal (chapter
+    // summaries, Story Bible) re-fetch in place; the profile card has no such @Input, so it is reloaded
+    // directly. loadProfile() keeps the current profile visible until the new one lands: no flash.
     if (wasBuilding && !building) {
       this.summaryDerivedRefresh++;
       this.loadProfile();
@@ -1508,17 +1380,13 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
    * True when ANY whole-book build is in flight: the briefs/summary build (from the summary row's
    * buildingChange output) OR the developmental review build (reviewState === 'building').
    *
-   * rf-c02: this is now a dashboard-INTERNAL derived flag only. The host "review running" affordance is
-   * derived by the editor from the job registry ({@link JobRegistryService.anyRunningForBook$}), NOT from
-   * this getter - the status rows publish their build to the registry via track() on start. Kept as a
-   * truthful accessor of the dashboard's own aggregate state and as the assertion target for the
-   * rf-c02 spec suite (book-dashboard.component.spec.ts describe 'rf-c02').
+   * Dashboard-internal only: the host reads running state from the job registry's `activeJobs$`, which
+   * the status rows publish to via track(), not from this getter. The spec's "registry-derived build
+   * state" describe asserts on it.
    */
   get buildRunning(): boolean {
     return this.summaryBuilding || this.reviewState === 'building';
   }
-
-  // ── Wave 3 / w2: the stage spine ────────────────────────────────────────────
 
   /**
    * The signals the spine renders from. Held as a FIELD and rebuilt only when one of its inputs really
@@ -1529,26 +1397,21 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
 
   /**
    * How many chapters this book has, or `null` while the chapter list has not arrived. ONE authority, read
-   * by the spine's stage-1 signal AND by the three build rows' import precondition, because those two are
-   * required to agree: the live defect this closes was a spine rendering `blocked` by Import while the
-   * build buttons 200px below it stayed enabled and offered to analyse the chapters of a book with none.
-   * Two independently computed copies of "how many chapters" is how that comes back.
+   * by the spine's stage-1 signal AND the build rows' import precondition, which must agree: two separately
+   * computed counts let the spine say `blocked` by Import over build buttons that stay enabled.
    */
   get chapterCount(): number | null {
     return this.chapters ? this.chapters.length : null;
   }
 
   /**
-   * How many of those chapters carry any text, or `null` while the chapter list has not arrived. THE OTHER
-   * HALF OF THE SAME AUTHORITY, for the same reason (final-r02): `chapterCount` alone answered only the
-   * empty book, so a book with three chapters created empty rendered a spine saying "there are 3 chapters
-   * but nothing has been written in them, so a file made now would be empty" while the three build rows a
-   * couple of hundred pixels below it stayed enabled and offered to spend a real model run on them.
-   *
-   * Read by BOTH the spine's stage-1/2/3/5 derivation and the three rows' `blockedByImport`, through the
-   * one shared predicate (`buildInputsFor`). The `wordCount > 0` test is the server's own `has text`
-   * definition (`BooksController`'s `chaptersWithTextCount`), which is what the books list feeds the same
-   * spine from - so this page and that one answer the same question the same way.
+   * How many of those chapters carry any text, or `null` while the chapter list has not arrived. The other
+   * half of the same authority as {@link chapterCount}: a book of empty chapters must block the build rows
+   * just as it blocks the spine. Read by the spine's stages 1 to 3, stage 4's action, and the rows'
+   * `blockedByImport` through one shared predicate (`buildInputsFor`); stage 5 reads
+   * {@link exportableChapterCount} instead. `wordCount > 0` is the server's own
+   * "has text" definition (`BooksController`'s `chaptersWithTextCount`), which the books list feeds the
+   * same spine from, so both pages answer the same way.
    */
   get chaptersWithText(): number | null {
     return this.chapters ? this.chapters.filter(c => c.wordCount > 0).length : null;
@@ -1577,11 +1440,10 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
    * from the host, the two status DTOs the rows fetch, and the registry's in-flight chapter jobs. Nothing
    * here is synthesized, and nothing is fetched a second time.
    *
-   * `exportSurfaceAvailable` is the shared build fact ({@link EXPORT_SURFACE_AVAILABLE}), true since w4
-   * built `/books/:bookId/export`. Stage 5 is therefore computed from this page's chapter list like every
-   * other stage, off BOTH counts: `blocked` by Import with no chapters and, since c01, `blocked` again when
-   * the chapters exist but carry no text - the server's own two 409 answers (`noChapters`,
-   * `nothingWritten`) - and `ready` only when a file made now would hold something.
+   * `exportSurfaceAvailable` is the shared build fact ({@link EXPORT_SURFACE_AVAILABLE}). Stage 5 reads
+   * the chapter count and {@link exportableChapterCount}, not the text count: `blocked` by Import with no
+   * chapters, blocked on content when none is exportable (the server's two 409 answers, `noChapters` and
+   * `nothingWritten`), and `ready` only when a file made now would hold something.
    */
   private rebuildSpineSignals(): void {
     const chapters: ChapterPassSignal[] | null = this.chapters
@@ -1626,27 +1488,14 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     });
   }
 
-  // ── a1: the review build's terminal, observed where it cannot be unmounted ───────────────────────
-  //
-  // The developmental review's terminal used to be observed ONLY by `BookReviewStatusRowComponent`'s own
-  // progress poll (`pollBookReviewBuild`'s terminal handlers), which its `ngOnDestroy` tears down. Before
-  // this ADD, that poll was the only thing that reacted to THE REVIEW BUILD'S OWN terminal by re-reading
-  // the status and moving `reviewState` into ready/stale, which is what {@link onReviewStateChange} bumps
-  // {@link findingsRefreshToken} off. So a build that finished while that row was not on screen left the
-  // ledger showing the PREVIOUS review with nothing to correct it.
-  //
-  // f13 (2026-08-19): `loadBookReviewStatus()` has other callers too, none of which react to the review
-  // build's OWN terminal (so none of them would have caught the bug above) - the row's own `ngOnChanges`
-  // on a book/language switch, {@link onSummaryTerminal} (a DIFFERENT build - the summary/briefs one -
-  // finishing) and {@link onTierChanged} (a tier commit). Scope any "only thing that re-reads the review
-  // status" claim to the review build's terminal specifically, never generally.
-  //
-  // `JobRegistryService` polls the same job to terminal regardless of who is mounted (the row already
-  // publishes every build to it via `track()`), so the observation moves here, one level up. This is an
-  // ADD, not a replacement: the row keeps its own detailed BUILDING/READY/STALE machine and its own
-  // outcome banner, both of which need the poll's payload, which the registry does not carry. The review
-  // build's terminal now has TWO observers - the row's own poll (when mounted) and this watch (always) -
-  // deduped on the job id below so a mounted row's own re-read is not repeated by this one.
+  // The review build's terminal is observed here as well as by the review row's own progress poll
+  // (`pollBookReviewBuild`), which the row's `ngOnDestroy` tears down. That poll is the only other
+  // reaction to the review build's OWN terminal (the other `loadBookReviewStatus()` callers react to a
+  // book/language switch, a summary build finishing or a tier commit), so without this watch a build that
+  // finished while the row was off screen would leave the ledger on the PREVIOUS review.
+  // `JobRegistryService` polls the job to terminal whoever is mounted, since the row publishes every build
+  // via `track()`. The row keeps its BUILDING/READY/STALE machine and outcome banner, which need the
+  // poll's payload; the two observers are deduped on the job id (see watchReviewBuild).
 
   /** The registry subscription following this book's review build. */
   private reviewJobSub: Subscription | null = null;
@@ -1703,11 +1552,9 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * The hosted briefs row reported whether its status read has FAILED (w6 fixes c01).
-   *
-   * The spine is not rebuilt from this: an unreadable status is still an unknown one as far as a stage
-   * is concerned. The one consumer is the first-run decision, which needs to tell a fetch that is over
-   * and failed from one still in flight.
+   * The hosted briefs row reported whether its status read has FAILED. The spine is not rebuilt from
+   * this: to a stage an unreadable status is still unknown. The one consumer is the first-run decision,
+   * which must tell a fetch that is over and failed from one still in flight.
    */
   onSummaryStatusUnreadable(unreadable: boolean): void {
     this.summaryStatusUnreadable = unreadable;
@@ -1724,18 +1571,13 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
    * A spine stage's action was pressed. The spine names the INTENT; this maps it onto the mechanisms the
    * page already has, so no action opens a second way of doing something the status rows own.
    *
-   *  - `open-import`    leaves the page, so it goes up to the host, which owns the Router. It is also what
-   *                     every blocked stage offers on a book with NO chapters, because it is the only
-   *                     action the author can actually walk from there.
-   *  - `build-briefs`   scrolls to the briefs row, which owns the build, its consent and its estimate.
-   *                     This is the FIX offered by a review stage blocked on MISSING BRIEFS - the case
-   *                     where chapters exist and the briefs row can genuinely build.
-   *  - `build-review`   scrolls to the same status block, where the review row's build lives.
-   *  - `open-findings`  selects the Findings tab and scrolls to the ledger.
-   *  - `open-export`    leaves the page for `/books/:bookId/export`, so like `open-import` it goes up to the
-   *                     host, which owns the Router. The spine and the header button raise the SAME output,
-   *                     so the two ways to reach export cannot land in different places.
-   *  - `open-book-proofread` (c6) scrolls to the whole-book proofread row, which owns its consent.
+   *  - `open-import` / `open-export` leave the page, so they go up to the host, which owns the Router.
+   *    `open-import` is what every blocked stage offers on a book with NO chapters. The spine and the
+   *    header button raise the SAME `openExport`, so the two cannot land in different places.
+   *  - `build-briefs` / `build-review` scroll to the status rows, which own the builds, consent and
+   *    estimate. `build-briefs` is the fix a review stage blocked on MISSING BRIEFS offers.
+   *  - `open-findings` selects the Findings tab and scrolls to the ledger.
+   *  - `open-book-proofread` scrolls to the whole-book proofread row, which owns its consent.
    */
   onSpineAction(event: StageActionEvent): void {
     switch (event.action) {
@@ -1756,14 +1598,14 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
         this.openExport.emit();
         return;
       case 'open-book-proofread':
-        // c6: stage 4's way into the whole-book run. It scrolls to the row; the row owns the consent.
+        // Stage 4's way into the whole-book run. It scrolls to the row; the row owns the consent.
         this.switchToReview.emit();
         this.scrollToProofread();
         return;
     }
   }
 
-  /** c6: bring the whole-book proofread row into view. */
+  /** Bring the whole-book proofread row into view. */
   private scrollToProofread(): void {
     this.proofreadAnchor?.nativeElement?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -1772,8 +1614,6 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   onSpineOpenChapter(chapter: ChapterPassSignal): void {
     this.openChapter.emit({ chapterId: chapter.chapterId, order: chapter.order, title: chapter.title });
   }
-
-  // ── Wave 3 / w6: the guide pointers and the first-run orientation panel ──────────────────────────
 
   /** A spine row asked for the guide that answers its stage. */
   onSpineOpenGuide(link: StageGuideLink): void {
@@ -1809,11 +1649,8 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * Whether the first-run question has an answer at all yet.
-   *
-   * Undecided and decided-closed render IDENTICALLY (both are "no panel"), which is exactly why a
-   * decision that never resolved could sit there unnoticed. This getter is the only place the two are
-   * distinguishable, and it is what the regression test asserts on.
+   * Whether the first-run question has an answer yet. Undecided and decided-closed render IDENTICALLY
+   * (no panel), so this getter is the only place the two differ; the spec asserts on it.
    */
   get orientationDecided(): boolean {
     return this.orientationOpenState !== null;
@@ -1830,43 +1667,18 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * THE FIRST-RUN TRIGGER: first visit to a book with no builds.
-   *
-   * Both halves are required, and both are read from facts rather than from absence:
+   * The first-run trigger: first visit to a book with no builds. Both halves are read from facts:
    *  - NOT DISMISSED for this book (`orientation-store.ts`, per book, fails open to "not dismissed").
-   *  - NO BUILDS, judged from the two status payloads THIS PAGE ALREADY FETCHES. A payload that has not
-   *    arrived is `null`, and a null is not "no builds" - it is the absence of an answer - so this
-   *    declines to decide until both have landed. That is the same rule the spine derives its stages by,
-   *    and it is what keeps the panel off a book whose briefs turn out to be built.
+   *  - NO BUILDS, from the two status payloads this page already fetches. A payload that has not arrived
+   *    is `null`, which is no answer rather than "no builds", so nothing is decided until both land.
    *
-   * Once decided the answer STICKS for this mount: the panel does not vanish under the author because a
-   * build they started while reading it finished. A book switch re-opens the question, and so does the
-   * one provisional answer described below.
+   * A status read that FAILED (`statusUnreadable`) is not evidence that nothing is built: it resolves to
+   * NOT OFFERED, rather than deferring forever (which renders as closed) or flashing the panel.
    *
-   * ── w6 fixes c01: A READ THAT FAILED IS NOT A READ THAT HAS NOT ANSWERED ─────────────────────────
-   *
-   * The rule above is about a payload that has not ARRIVED. A row whose status GET FAILED is in a
-   * different state, and it used to be indistinguishable here: neither row published anything on a
-   * status error, so the host's payload stayed `null` for the life of the mount and this method deferred
-   * forever, on the one book the panel exists for, in a state that renders identically to closed. Both
-   * rows now publish `statusUnreadable`, so a half is UNKNOWN only while it is neither answered nor
-   * known-unreadable.
-   *
-   * DOES AN UNREADABLE BOOK COUNT AS A FIRST RUN? NO, deliberately. A failed read is not evidence that
-   * nothing is built; it is a stronger absence than an unarrived one, since the fetch is over and it
-   * told us nothing. Offering the panel there would be the same failure the null rule exists to prevent
-   * (flashing it over a book that turns out to be built) and would spend the author's one first run on
-   * it. So an unreadable half resolves the question to NOT OFFERED. What changes is that it RESOLVES.
-   *
-   * That particular answer is PROVISIONAL, and it is the one case where "the answer sticks" bends. An
-   * answer taken from two real payloads must not be re-taken, or the panel could vanish under an author
-   * mid-sentence. An answer taken because a payload could not be READ was taken under a fault, and that
-   * fault is retryable (the briefs row's own retry control, and this page's `onSummaryTerminal` /
-   * `onTierChanged` re-reads). So when the missing status finally lands, the question is re-taken from
-   * the facts, which is the behaviour this page already had before the fault could be seen at all. The
-   * re-take can only turn a not-offered into an offered for a book that really is untouched, and both
-   * author-driven answers ({@link openOrientation}, {@link onOrientationDismissed}) clear the flag, so
-   * nothing the author did can be overwritten by a late payload.
+   * Once decided the answer STICKS for this mount, so the panel never vanishes when a build finishes,
+   * except that an answer taken on an unreadable status is provisional and re-taken when that status
+   * lands. Both author-driven answers ({@link openOrientation}, {@link onOrientationDismissed}) clear
+   * that flag, so no late payload overwrites them. A book switch re-opens the question.
    */
   private maybeOfferOrientation(): void {
     if (this.orientationOpenState !== null && !this.orientationDecidedOnUnreadableStatus) return;
@@ -1921,32 +1733,25 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     this.statusRowsAnchor?.nativeElement?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
-  /**
-   * rf-f04: Scroll the findings anchor into view so the user lands at the findings/bible tabs section
-   * after clicking the Revise CTA. Uses the #findingsAnchor template ref.
-   */
+  /** Scroll the #findingsAnchor into view, landing at the findings/bible tabs section. */
   private scrollToFindings(): void {
     this.findingsAnchor?.nativeElement?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   /**
-   * wb3-f01 navigation seam: a finding's chapter-anchor chip was clicked. Bubble the anchor up to the
-   * host (editor-page) via @Output() openChapter so the host can call its existing selectChapter path.
-   * The dashboard does NOT know about the chapter list or the editor — the host owns both.
+   * A finding's chapter-anchor chip was clicked: bubble the anchor up to the host (editor-page) through
+   * {@link openChapter}. The dashboard does NOT know the chapter list or the editor; the host owns both.
    */
   onOpenChapterFromFinding(anchor: FindingNavigationTarget): void {
     this.openChapter.emit(anchor);
   }
 
   /**
-   * d1: open one named finding in the ledger, on behalf of the editor host (the per-chapter checklist's
-   * "הצג" button). Selects the Findings tab and forwards to the ledger.
-   *
-   * HELD RATHER THAN CALLED INLINE, for the reason the host records at its own hold site: the ledger is
-   * `@if`-mounted behind the tab this method is in the middle of selecting, so at the moment of the call
-   * the ViewChild is very often still undefined. {@link ngAfterViewChecked} publishes it once the ledger
-   * is actually there, which is a fact rather than a guess about ordering. The ledger then does its own
-   * holding for the case where its rows have not been fetched yet.
+   * Open one named finding in the ledger for the editor host (the per-chapter checklist's "הצג" button):
+   * select the Findings tab and HOLD the id rather than call the ledger inline. The ledger is
+   * `@if`-mounted behind that tab, so its ViewChild is often still undefined here;
+   * {@link ngAfterViewChecked} hands the id over once the ledger exists, and the ledger holds it again
+   * while its rows are still being fetched.
    */
   openFinding(findingId: string): void {
     if (!findingId) return;
@@ -1958,11 +1763,8 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   private pendingOpenFindingId: string | null = null;
 
   /**
-   * The effective book language for BOTH the server calls and the chrome, matching the contract the sibling
-   * chapter-summaries component already uses: the bound bookLanguage when it carries a value, otherwise the
-   * app-wide Hebrew default. This is not display-only: refreshProfile/ask stamp it onto the language-keyed
-   * ChunkSummary and BookProfile rows, so an unthreaded call makes an English book build Hebrew briefs and
-   * mislabels the cache the briefs and style-baseline paths later read.
+   * The effective book language, matching the contract the sibling chapter-summaries component uses: the
+   * bound bookLanguage when it carries a value, otherwise the app-wide Hebrew default.
    */
   private get language(): string {
     return (this.bookLanguage?.trim()) || 'he';
@@ -1976,8 +1778,6 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   /**
    * Direction for the whole dashboard, driving [attr.dir] on the root container. Follows bookLanguage
    * because this is book-scoped chrome: an English book renders an ltr dashboard, a Hebrew book rtl.
-   * Previously the root was hardcoded dir="rtl" and reviewDir carved out the review tabs as the lone
-   * exception, which left an English book with an rtl page full of Hebrew literals.
    */
   get bookDir(): 'rtl' | 'ltr' {
     return this.isEn ? 'ltr' : 'rtl';
@@ -2000,34 +1800,15 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * c03: the user-facing message for a failed request, and the single place the three handlers derive it.
-   *
-   * The message is ALWAYS the localized label, in whichever language the book is in. It deliberately does
-   * NOT consult `err.message`.
-   * BookService wraps nothing in catchError and the app registers no HttpInterceptor (provideHttpClient() is
-   * called bare in app.config.ts), so every error that reaches these handlers is an HttpErrorResponse whose
-   * `message` Angular ALWAYS generates non-empty: "Http failure response for <url>: 500 Internal Server
-   * Error". The old `err.message || this.label(...)` therefore never reached its right operand, which made
-   * all three localized labels unreachable in BOTH maps and painted that raw English transport string into a
-   * Hebrew right-to-left card.
-   *
-   * It does NOT consult the response body either, and that is deliberate rather than an oversight. This API
-   * has no error body a user may be shown. Its deliberate error bodies are all shaped `{ error: "..." }`
-   * (BooksController 152/410/569/728/1134, AnalysisController 71/75/79/273/280, LanguageEngine 34/56/95/135)
-   * or a bare string (`BadRequest("Question is required.")`, BooksController:997); nothing anywhere writes a
-   * `message` field, so the `err.error?.message` term the ask handler used to carry never once matched. An
-   * unhandled 500 has no mapped body at all: the only exception middleware registered is
-   * `app.UseDeveloperExceptionPage()` (Program.cs), so outside Development the body is empty and inside it is
-   * an HTML stack-trace page that Angular hands over as a parse-failure wrapper. And every one of those
-   * server strings is English-only internal text (`ex.Message`, "Server is shutting down; cannot start new
-   * build.") written without reference to the request language, so painting one into this card would
-   * reintroduce, from the other side, the exact untranslated-string-in-a-Hebrew-card defect this method
-   * exists to remove. A server-sourced user-facing message becomes possible only once the API emits a
-   * localized one; until then the label is the whole contract.
-   *
-   * The raw error is not dropped: it is logged here with the caller's context, body included. That string was
-   * the only place the failed call's status and URL were visible to anyone, and it belongs on the developer
-   * surface rather than in the card.
+   * The user-facing message for a failed request: ALWAYS the localized label, never `err.message` or the
+   * response body. BookService has no catchError and the app registers no HttpInterceptor
+   * (provideHttpClient() is bare in app.config.ts), so the error is an HttpErrorResponse whose `message`
+   * Angular always fills with an English transport string. The API's error bodies are `{ error: "..." }`
+   * or a bare string (`BadRequest("Question is required.")` in `BooksController.Ask`), English-only and
+   * written without reference to the request language; an unhandled 500 has no mapped body (only
+   * `app.UseDeveloperExceptionPage()` in Program.cs). Show a server message only once the API emits a
+   * localized one. The raw error is logged here with the caller's context, where its status and URL stay
+   * visible to a developer.
    */
   private failureMessage(err: any, key: DashboardLabelKey, context: string): string {
     console.error(`[book-dashboard] ${context} failed`, err);
@@ -2053,21 +1834,13 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
   }
 
   /**
-   * c02 stale-response contract. `onRefresh` and `onAsk` used to share it too, before w5 and w7 retired
-   * them; `loadProfile` is now the only participant left in this component (the rows' own status GETs
-   * apply the same pattern independently, each guarded by its own capture).
+   * Stale-response guard: captures the (bookId, language) it was issued under and re-checks BOTH in the
+   * next AND the error handler. Language is in the key because the profile is language-keyed server
+   * content: a load issued for a Hebrew book must not paint a dashboard since switched to English.
    *
-   * It captures the (bookId, language) it was issued under and re-checks BOTH in the next AND the error
-   * handler, the same guard the sibling chapter-summaries component applies to every one of its requests.
-   * The language belongs in the key because the profile is language-keyed server content: a load issued for
-   * a Hebrew book must not paint a dashboard that has since switched to English.
-   *
-   * ORDERING INVARIANT, in the direction that actually holds: the guard runs before EVERY write in the
-   * handler, latch clears included, so a response from a superseded context writes nothing at all. It does
-   * not need to write anything: the latch it would have cleared was already settled for it by the
-   * resetOwnState() that ran on the switch. The reverse order (clear the latch, then bail) is the live bug,
-   * because by the time a stale response lands the latch it clears is no longer its own: it belongs to the
-   * request the NEW context started, which would then be left with its spinner off while still in flight.
+   * The guard runs before EVERY write, latch clears included, so a superseded response writes nothing:
+   * resetOwnState() already settled its latch on the switch. Clearing the latch before bailing would turn
+   * off the spinner of the request the NEW context started while it is still in flight.
    */
   private loadProfile(): void {
     if (!this.bookId) return;
@@ -2125,41 +1898,19 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
     this.expandedPlotNode = this.expandedPlotNode === node ? null : node;
   }
 
-  // Wave 3 / w5 (Q4-A): `onRefresh()` LIVED HERE. It was the bare circular arrow's handler, and it was
-  // the only whole-book build in the product with no status row, no consent, no cost estimate and no
-  // activity entry. Its work (re-summarize stale chapters, then rebuild the book profile) did not
-  // disappear with it: the Book briefs row runs it as the second phase of its own consented build, so the
-  // profile cards on this page still have exactly one writer and now have a ceremony. This page re-reads
-  // the rebuilt profile through the summary row's completion fan-out (`onSummaryBuildingChange`), which is
-  // why there is no refreshProfile call left on this component.
-
-  // Wave 3 / w7 (Q5): `onAsk()` and `tryParseCitations()` LIVED HERE. Their card is gone and Show is
-  // the ask surface, so the two methods went with it rather than being left callable from nowhere. The
-  // API endpoint they used, `POST /api/books/{id}/ask`, is untouched and still serves `AnalysisType.QA`.
-
   /**
-   * Localized string for the Show pointer that stands where the ask card stood.
-   *
-   * Follows the BOOK language, like the rest of this page's chrome, via the same `isEn` derivation
-   * every other label on this component uses. The assistant it opens is app-level and Hebrew-default;
-   * see the language note in `show-pointer-strings.ts` for why that mismatch is the app's rule rather
-   * than this pointer's bug.
+   * Localized string for the Show pointer, in the BOOK language like the rest of this page's chrome.
+   * The assistant it opens is app-level and Hebrew-default; the language note in
+   * `show-pointer-strings.ts` says why that mismatch is the app's rule rather than this pointer's bug.
    */
   showPointerLabel(key: ShowPointerStringKey): string {
     return showPointerString(this.isEn ? 'en' : 'he', key);
   }
 
   /**
-   * Open Show, on the dock's assistant tab.
-   *
-   * `AppOverlayService` is the dock's own state owner and this is the same call the dock's launcher
-   * makes, so the pointer opens the real surface rather than describing it. The service is a
-   * `providedIn: 'root'` singleton with no dependencies of its own, so field-injecting it here adds no
-   * transitive provider an existing TestBed has to learn about (the NullInjector-across-the-suite trap
-   * that a new CONSTRUCTOR dependency sets off).
-   *
-   * The dock is a side drawer, not a modal: opening it leaves this page mounted, scrolled where it was
-   * and fully usable, which is the requirement the pointer was written under.
+   * Open Show on the dock's assistant tab, through `AppOverlayService`, the dock's own state owner, so
+   * the pointer opens the real surface rather than describing it. The dock is a side drawer, not a
+   * modal: this page stays mounted, scrolled where it was and usable.
    */
   openShow(): void {
     this.overlays.openTab('assistant');

@@ -1,11 +1,9 @@
 /*
- * Product assistant styles: the ASSISTANT TAB BODY of the app dock (phase A, c2; merged in A.1, w1).
- * Uses --pd-* design tokens throughout. No em-dash in user-facing strings.
+ * Product assistant styles: the ASSISTANT TAB BODY of the app dock. Uses --pd-* design tokens
+ * throughout. No em-dash in user-facing strings.
  *
- * This file no longer positions anything and no longer reserves anything. The launcher, the backdrop,
- * the drawer shell, its edge, its slide and its z rungs all moved to `app-dock.component.scss` when the
- * two overlays were merged into one tabbed drawer. `--pc-bell-reserve` went with them: it existed to
- * keep this drawer from ever covering the Activity Center BELL, and there is no bell any more.
+ * This file positions and reserves nothing: the launcher, the backdrop, the drawer shell, its edge,
+ * its slide and its z rungs belong to `app-dock.component.scss`.
  */
 
 :host {
@@ -14,8 +12,6 @@
   display: contents;
 }
 
-/* ── Pane ─────────────────────────────────────────────────────────────────── */
-
 /* Fills the dock's tab slot: a scrolling transcript above a composer that stays put. */
 .pc-pane {
   flex: 1 1 auto;
@@ -23,8 +19,6 @@
   display: flex;
   flex-direction: column;
 }
-
-/* ── Book context line (phase B) ──────────────────────────────────────────── */
 
 /* A FACT, styled like one: a quiet strip under the dock's tabs, no border box, no chevron, nothing
    interactive. It reads as a caption on the panel rather than as a control that opens a book picker.
@@ -61,8 +55,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ── The open chapter on the context line (phase B, a2) ───────────────────── */
-
 /* A neutral dot between the book and the chapter. NOT a chevron: this line states a fact and a chevron
    would read as navigation into something. `aria-hidden` in the template, so the separation is carried
    for a screen reader by the line's composed aria-label instead. */
@@ -83,16 +75,11 @@
   overflow-wrap: anywhere;
 }
 
-/* ── Start over bar (A.1, w2) ─────────────────────────────────────────────── */
-
-/* A quiet strip above the transcript, aligned to the inline-END side, which is where this surface
-   already puts its actions (the send button sits at the same edge, a panel-height away). Only present
-   once there is a conversation to clear, so the empty state has nothing to mis-click. Deliberately
-   understated: it is an escape hatch, not a primary action, and the primary action is Send. */
-/* Two controls with different availability rules (C1): history is always here, "new conversation" only
-   once there is one to step away from. `space-between` rather than `flex-end` so the always-present one
-   anchors the inline-start edge and the conditional one does not shift position as it appears. Both
-   edges are logical, so the bar mirrors with the chrome language for free. */
+/* A quiet strip above the transcript, understated because the primary action is Send. Two controls
+   with different availability rules: history is always here, "new conversation" only once there is
+   one to step away from. `space-between` rather than `flex-end` so the always-present one anchors the
+   inline-start edge and the conditional one does not shift position as it appears. Both edges are
+   logical, so the bar mirrors with the chrome language for free. */
 .pc-conversation-bar {
   flex-shrink: 0;
   display: flex;
@@ -172,8 +159,7 @@
   line-height: 1;
 }
 
-/* The armed state. Louder than the trigger on purpose: the author is being asked to confirm losing a
-   conversation nothing is keeping a copy of. */
+/* The armed state. Louder than the trigger on purpose: the author is being asked to confirm. */
 .pc-reset-confirm {
   display: flex;
   flex-wrap: wrap;
@@ -226,8 +212,6 @@
   box-shadow: var(--pd-ring);
 }
 
-/* ── Transcript body ──────────────────────────────────────────────────────── */
-
 .pc-body {
   flex: 1 1 auto;
   overflow-y: auto;
@@ -237,23 +221,17 @@
   gap: var(--pd-space-5);
 }
 
-/* ── Empty state ──────────────────────────────────────────────────────────── */
-
 .pc-empty {
   margin: auto 0;
   text-align: center;
   font-family: var(--pd-font-ui);
 }
 
-/* Show's avatar, sized as an INTRODUCTION rather than a chrome mark (f03): bigger than the tab and
-   byline instances, because this is the one screen whose whole job is to put a face to the name in the
-   heading right below it. It stays 56px through f2b, which took the launcher to 48: the box did not
-   need to move, because the FACE inside every one of these mounts grew on its own when the asset's
-   scale was corrected (see tools/regen-show-icons.ps1), and 56 is still the largest of the four.
-   Verified at :4201 with the drawer open on the empty state. `.pc-empty` is a plain block with
-   `text-align: center` and this is an inline replaced element, so the centring is the text-align and NOT a margin: an
-   `auto` inline margin computes to 0 here, so only the block-end gap the old glyph already had is
-   written. Nothing here is a flex item either, so no `flex` shorthand. */
+/* Show's avatar, sized as an INTRODUCTION rather than a chrome mark: the largest of his four mounts,
+   because this screen's whole job is to put a face to the name in the heading below. `.pc-empty` is a
+   plain block with `text-align: center` and this is an inline replaced element, so the centring is the
+   text-align and NOT a margin (an `auto` inline margin computes to 0 here); only the block-end gap is
+   written. Not a flex item, so no `flex` shorthand. */
 .pc-empty-icon {
   width: 56px;
   height: 56px;
@@ -311,11 +289,9 @@
   box-shadow: var(--pd-ring);
 }
 
-/* ── The tutoring empty state (phase B) ───────────────────────────────────── */
-
 /* The build affordance. A PRIMARY-weight control, because this panel's whole job in this state is to
-   get the author to it: an empty state that explains a gap and offers nothing to close it is the
-   apologetic shape the todo rules out. */
+   get the author to it: an empty state that explains a gap and offers nothing to close it is only an
+   apology. */
 .pc-empty-action {
   display: inline-block;
   margin: 0 0 var(--pd-space-6);
@@ -352,8 +328,6 @@
   color: var(--pd-text-secondary);
 }
 
-/* ── Turns ────────────────────────────────────────────────────────────────── */
-
 .pc-turn {
   display: flex;
   flex-direction: column;
@@ -376,7 +350,7 @@
 /* `inline-flex` + `gap` so the assistant turns can put Show's face before his name without the
    template needing a wrapper element and without a whitespace text node deciding the spacing (a flex
    container drops whitespace-only children, which is why the template's `><img` line joins are safe).
-   The USER's turn carries no icon, and an empty flex row is laid out exactly like the old inline span,
+   The USER's turn carries no icon, and a flex row with only text lays out like a plain inline span,
    so this is shared by all three role labels rather than split into an assistant-only class. */
 .pc-role {
   display: inline-flex;
@@ -388,15 +362,11 @@
   color: var(--pd-text-muted);
 }
 
-/* Show's face at speaker-attribution size (f2, 8c): the smallest of his four mounts, because it
-   repeats once per assistant turn down a scrolling transcript and has to read as a byline rather than
-   as an illustration. Same circular treatment as the tab and launcher, so the padded 144px source is
-   what keeps the head clear of the mask here too. Left at 20px through f2b on purpose - a byline that
-   grows competes with the sentence it introduces - which makes it a TIE with the tab rather than the
-   smallest, since f2b took the tab 18 -> 20 as well. The face inside these 20px did still get bigger,
-   because the source scale was corrected in tools/regen-show-icons.ps1 (76% -> 112% of the canvas);
-   this is the mount where that came closest to too much, so it was opened at :4201 on a real
-   transcript turn and looked at before being left alone. */
+/* Show's face at byline size, tied with the tab's 20px: it repeats once per assistant turn down a
+   scrolling transcript and must read as a byline, not an illustration, and a byline that grows
+   competes with the sentence it introduces. Same circular treatment as the tab and launcher, so the
+   padded 144px source keeps the head clear of the mask. The face's scale inside the box is set by
+   tools/regen-show-icons.ps1. */
 .pc-role-icon {
   width: 20px;
   height: 20px;
@@ -431,7 +401,7 @@
   white-space: normal;
 }
 
-/* a2: "this turn was about <chapter>", under the author's own bubble, on a turn re-asked from a clarify
+/* "This turn was about <chapter>", under the author's own bubble, on a turn re-asked from a clarify
    chip. Caption-sized and muted so it annotates the turn rather than competing with it; it is a note
    about scope, not something anybody said. `.pc-turn--user` already aligns it to the inline-END edge. */
 .pc-turn-scope {
@@ -453,19 +423,12 @@
   text-align: start;
 }
 
-/* ── Citation ─────────────────────────────────────────────────────────────── */
-
 /* Inside the answer card, above the fold of the next turn, and never smaller than caption size: the
    citation is how an author learns the guides exist, so it is styled as a component of the answer
    rather than as a de-emphasised footnote. */
-// Show C2, mount #1 adds NO RULE TO THIS FILE, deliberately. The vote widget sits in the answer
-// bubble's footer and owns its own `:host` spacing, so mounting it costs this stylesheet nothing.
-//
-// That is partly principle - the widget is infrastructure that mounts elsewhere next, and a host that
-// restyled it would be where the two mounts started to diverge - and partly arithmetic: this file is
-// within ~30 bytes of Angular's HARD component-style budget (12.29 kB), and the first attempt at a
-// one-declaration `.pc-feedback` rule here failed the build by 32 bytes. A future host addition here
-// has to buy its bytes from somewhere.
+// No rule here for the feedback widget, deliberately: it owns its own `:host` spacing, and a host that
+// restyled it would be where its mounts start to diverge. This file is up against Angular's HARD
+// component-style budget, so any addition has to buy its bytes from somewhere.
 
 .pc-citation {
   margin-block-start: var(--pd-space-4);
@@ -502,9 +465,9 @@
   font-size: var(--pd-text-caption);
   font-weight: var(--pd-weight-medium);
   line-height: 18px;
-  /* A.2/c1: the chip is a LINK now. It keeps the chip's shape rather than looking like body-text link
-     (it is a named document, not a phrase), so the underline appears only on hover, and the pointer
-     and focus ring do the rest of the work of saying it is clickable. */
+  /* The chip is a LINK that keeps the chip's shape rather than looking like a body-text link (it is a
+     named document, not a phrase), so the underline appears only on hover, and the pointer and focus
+     ring do the rest of the work of saying it is clickable. */
   text-decoration: none;
   cursor: pointer;
 }
@@ -518,8 +481,6 @@
   outline: none;
   box-shadow: var(--pd-ring);
 }
-
-/* ── Book-artifact citation (phase B) ─────────────────────────────────────── */
 
 /* Its own row above the guide row, separated by nothing but order and colour: two sources, two rows.
    The book row sits FIRST because on a book question it is the one that answers, and the guide row
@@ -556,8 +517,6 @@
   background: var(--pd-surface-sunken);
   text-decoration: none;
 }
-
-/* ── The clarifying question's chapter chips (phase B, a2) ────────────────── */
 
 /* Inside the answer card, directly under the prose that asked the question, because it is the ANSWER to
    that sentence and putting it below the citations would separate a question from its own options. */
@@ -625,8 +584,6 @@
   opacity: 0.55;
 }
 
-/* ── "Thinner than usual" note (phase B) ──────────────────────────────────── */
-
 /* Inside the answer card, under the prose. Muted and small: it QUALIFIES an answer that stands, so it
    must not compete with the answer, and it must not look like the warning-tinted fault block, which
    means something categorically different. */
@@ -637,8 +594,6 @@
   line-height: var(--pd-lh-caption);
   color: var(--pd-text-muted);
 }
-
-/* ── Book context-change marker (phase B) ─────────────────────────────────── */
 
 /* A rule across the full width of the transcript with the sentence sitting in it. Full width and
    centred on purpose: it is a boundary between two stretches of conversation, not a message from
@@ -668,8 +623,6 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-
-/* ── In-flight ────────────────────────────────────────────────────────────── */
 
 .pc-bubble--pending {
   display: flex;
@@ -706,8 +659,6 @@
 .pc-pending-text {
   font-size: var(--pd-text-body-sm);
 }
-
-/* ── Honest failure ───────────────────────────────────────────────────────── */
 
 /* Deliberately NOT a bubble and NOT aligned with the assistant's turns: full width, warning-tinted,
    with no role label. A fail-safe is the assistant declining to answer, and it must not be readable
@@ -774,8 +725,6 @@
   outline: none;
   box-shadow: var(--pd-ring);
 }
-
-/* ── Composer ─────────────────────────────────────────────────────────────── */
 
 .pc-composer {
   flex-shrink: 0;
@@ -853,8 +802,6 @@
   line-height: var(--pd-lh-caption);
   color: var(--pd-text-muted);
 }
-
-/* ── Utility ──────────────────────────────────────────────────────────────── */
 
 .pc-visually-hidden {
   position: absolute;

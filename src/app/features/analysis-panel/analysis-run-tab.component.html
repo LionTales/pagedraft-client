@@ -1,13 +1,12 @@
 <section class="run-tab-content">
-  <!-- The model tier for THIS edit type (tier-ux-rework c3). Bound to the selected analysis type, which the
-       toggle resolves to its routing task: several analysis types (Literary, Overview, Character, Story) run
-       as LinguisticAnalysis and therefore share ONE setting. The two types with no tier control (the
-       Summarization pass, displayed since w6 as "Chapter recap", and Custom) render a DISABLED control
-       with a reason - Wave 3 / w5 replaced the earlier silent vanish,
-       which read as a rendering bug; this comment described that older behaviour until c08. Every value the
-       picker can hold is in the client's known partition (`ai-task-key.ts`), so nothing bound here can reach
-       the render-nothing branch that an UNRECOGNIZED task takes. It re-derives from the snapshot in hand
-       when the picker changes; only a book or language change re-reads. -->
+  <!-- The model tier for THIS edit type. Bound to the selected analysis type, which the toggle resolves to
+       its routing task: several analysis types (Literary, Overview, Character, Story) run as
+       LinguisticAnalysis and therefore share ONE setting. The two types with no tier control (the
+       Summarization pass, displayed as "Chapter recap", and Custom) render a DISABLED control with a reason,
+       never a silent vanish (it reads as a rendering bug). Every value the picker can hold is in the
+       client's known partition (`ai-task-key.ts`), so nothing bound here can reach the render-nothing
+       branch that an UNRECOGNIZED task takes. It re-derives from the snapshot in hand when the picker
+       changes; only a book or language change re-reads. -->
   <app-tier-toggle
     [bookId]="bookId"
     [bookLanguage]="bookLanguage"
@@ -15,7 +14,7 @@
     (tierChanged)="tierChanged.emit()">
   </app-tier-toggle>
 
-  <!-- Wave 3 / w6 (Q9-C): THE RELATIONSHIP STATEMENT, on the surface rather than only in a guide.
+  <!-- THE RELATIONSHIP STATEMENT, on the surface rather than only in a guide.
        Rendered whenever the recap pass is the selected one, before and after any run, because the
        confusion it answers ("did running this build my book briefs?") is at its worst BEFORE the run.
        The sentence itself is shared with the book-briefs row on the dashboard, which says the same
@@ -28,12 +27,6 @@
     data-testid="chapter-recap-scope-note">
     {{ chapterRecapNote }}
   </p>
-
-  <!-- Wave 3 / w5 (MOVE-1 + MOVE-2): the book-wide writing-style STATUS ROW, its build action, its consent
-       prompt, its cost estimate and its paid-tier note USED TO SIT HERE, gated behind selecting one
-       particular pass on a panel whose own pill reads "This chapter". They now live on the book dashboard
-       beside the other whole-book builds. What stays on this per-chapter surface is the cross-scope
-       POINTER below (the deviations hint), which the audit explicitly keeps and only retargets. -->
 
   <!-- Proofread: show suggestion cards from diff (only when type picker is Proofread and the
        result is reliable; an unreliable result suppresses the cards and shows a warning instead). -->
@@ -113,11 +106,9 @@
     <h4>{{ analysisTypeLabel(latestResult.analysisType || latestResult.type) }}</h4>
     <p class="run-duration muted" *ngIf="lastRunDurationLabel">{{ runLabel('runTime') }} {{ lastRunDurationLabel }}</p>
     <app-linguistic-result [result]="latestResult"></app-linguistic-result>
-    <!-- D13, RETARGETED (w5). Deviations are measured against the book-wide writing style, so when that is
-         missing or out of date this per-chapter result says so. The audit keeps this pointer in place
-         deliberately - it is a legitimate cross-scope pointer - and asks only that it point at the
-         artifact's NEW home. It therefore no longer opens a whole-book consent prompt from a chapter
-         surface; it takes the author to the row that owns the build, on the book dashboard. -->
+    <!-- Deviations are measured against the book-wide writing style, so when that is missing or out of
+         date this per-chapter result says so. It takes the author to the row that owns the build, on the
+         book dashboard; it never opens a whole-book consent prompt from a chapter surface. -->
     <p
       class="sb-deviations-hint muted"
       *ngIf="baselineMissingOrInsufficient"
@@ -133,7 +124,7 @@
       </button>
     </p>
     <!-- Consistency issues: navigable + dismissable suggestion cards (single source of truth = result.suggestions).
-         Replaces the former display-only chips in linguistic-result; deviations + summary stay there. -->
+         linguistic-result renders no consistency cards; deviations + summary live there. -->
     <div class="consistency-suggestions" *ngIf="consistencyRunSuggestions.length > 0" data-testid="consistency-suggestions">
       <h4>{{ consistencyCardLang === 'he' ? 'בעיות עקביות' : 'Consistency issues' }}</h4>
       <!-- heading localized via consistencyCardLang (result-scoped) to match the cards below -->

@@ -89,7 +89,7 @@ export interface LinguisticViewModel {
 
 /**
  * Shared structured view for a LinguisticAnalysis result. Used by BOTH the Run tab and the History
- * tab so the run never shows the raw model JSON blob. Renders style deviations + consistency chips
+ * tab so the run never shows the raw model JSON blob. Renders style deviations
  * when the structuredResult parses, and a graceful "could not parse" fallback with an opt-in raw
  * toggle otherwise. Renders NOTHING for non-LinguisticAnalysis results.
  *
@@ -346,8 +346,8 @@ export class LinguisticResultComponent implements OnChanges {
     const metricsTitle = METRICS_TITLE[lang];
 
     // Prefer structuredResult, but fall back to resultText: some LinguisticAnalysis results store the
-    // JSON only in resultText (as LineEditParserService also handles), and the History tab no longer
-    // renders the raw resultText blob, so without this fallback valid output would show a false
+    // JSON only in resultText (as LineEditParserService also handles), and the History tab does not
+    // render the raw resultText blob, so without this fallback valid output would show a false
     // "could not parse" state. parseFailed only when neither source yields valid JSON.
     const rawJson = result.structuredResult?.trim()
       ? result.structuredResult
@@ -390,7 +390,7 @@ export class LinguisticResultComponent implements OnChanges {
         };
       });
 
-    // Consistency issues are NOT parsed into cards here anymore: they are rendered as navigable
+    // Consistency issues are NOT parsed into cards here: they are rendered as navigable
     // suggestion cards by the Run/History tabs from result.suggestions (category consistency-*).
     const hasConsistency = result.suggestions?.some(s => isConsistencySuggestion(s)) ?? false;
 
