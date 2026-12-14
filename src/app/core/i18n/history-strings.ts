@@ -25,7 +25,7 @@
  *
  * Hebrew here is DRAFT and needs native-speaker review (recorded in
  * `src/docs/HEBREW_NATIVE_REVIEW.md`). No em-dash in any user-facing string; both are pinned by
- * `history-strings.spec.ts`.
+ * `string-tables.spec.ts`.
  */
 
 import { ChatChromeLang, chatString } from './chat-strings';

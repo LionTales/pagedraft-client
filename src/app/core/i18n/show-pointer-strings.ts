@@ -33,7 +33,7 @@
  * language service exists, the assistant follows it and this pointer needs no change.
  *
  * Hebrew is DRAFT and needs native-speaker review, like every other Hebrew string this wave added.
- * No em-dash and no en-dash in any string here; `show-pointer-strings.spec.ts` pins both.
+ * No em-dash and no en-dash in any string here; `string-tables.spec.ts` pins both.
  *
  * ── RTL ────────────────────────────────────────────────────────────────────────────────────────────
  * Nothing in these strings encodes a direction. The two slots render inside containers that already

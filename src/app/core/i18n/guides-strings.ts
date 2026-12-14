@@ -16,7 +16,7 @@
  * toggle should stay.
  *
  * Hebrew here is DRAFT and needs native-speaker review. No em-dash in any user-facing string; both are
- * pinned by `guides-strings.spec.ts`.
+ * pinned by `string-tables.spec.ts`.
  *
  * ── Stage labels ───────────────────────────────────────────────────────────────────────────────────
  * {@link stageLabel} names the frontmatter `stage` values the corpus actually ships. It falls back to

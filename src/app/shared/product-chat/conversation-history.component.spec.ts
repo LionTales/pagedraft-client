@@ -306,13 +306,16 @@ describe('ConversationHistoryComponent (Show C1)', () => {
 
     it('does NOT re-read on a book change while the filter is off', () => {
       // With the filter off the list is book-independent, so a reload would be a request that returns
-      // the same rows. `http.verify()` in the afterEach is what fails if one was made.
+      // the same rows.
       open([row()]);
       component.currentBookId = BOOK_B;
       component.ngOnChanges({
         currentBookId: { currentValue: BOOK_B, previousValue: null, firstChange: false, isFirstChange: () => false },
       });
       fixture.detectChanges();
+      expect(http.match(r => r.url === '/api/conversations').length)
+        .withContext('list reads after the book change')
+        .toBe(0);
     });
   });
 

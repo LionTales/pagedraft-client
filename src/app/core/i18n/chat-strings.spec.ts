@@ -1,8 +1,8 @@
 /**
- * chat-strings invariants (chatbot phase A, c2).
- *
- * Map-level assertions, and deliberately NOT the whole of c2's coverage: a map can be perfectly
- * localized and never be read by the surface that renders it. The rendered-DOM counterpart lives in
+ * What the chat-strings wording, accessors and guide titles promise: the vocabulary bans, the reset copy,
+ * the example chips, the accessors and the guide titles against each guide's H1. The invariants every
+ * string table holds are in `string-tables.spec.ts`. A map can be perfectly localized and never be read
+ * by the surface that renders it, so the rendered-DOM counterpart lives in
  * `shared/product-chat/product-chat.component.spec.ts`.
  */
 import {
@@ -18,36 +18,7 @@ import {
 } from './chat-strings';
 
 describe('chat-strings (chatbot phase A)', () => {
-  describe('he/en parity', () => {
-    it('both maps carry the SAME key set', () => {
-      expect(Object.keys(CHAT_STRINGS_HE).sort()).toEqual(Object.keys(CHAT_STRINGS_EN).sort());
-    });
-
-    it('no value is empty in either language', () => {
-      const blank = [...Object.entries(CHAT_STRINGS_HE), ...Object.entries(CHAT_STRINGS_EN)]
-        .filter(([, v]) => !v.trim())
-        .map(([k]) => k);
-      expect(blank).toEqual([]);
-    });
-
-    it('no user-facing string contains an em-dash', () => {
-      const offenders = [...Object.entries(CHAT_STRINGS_HE), ...Object.entries(CHAT_STRINGS_EN)]
-        .filter(([, v]) => v.includes('—'))
-        .map(([k]) => k);
-      expect(offenders)
-        .withContext('the page conventions forbid the em-dash in user-facing text')
-        .toEqual([]);
-    });
-
-    it('the Hebrew CHROME strings really ARE Hebrew (no untranslated English left in the map)', () => {
-      // Latin letters are the tell. Applied to the chrome map only: GUIDE_TITLES_HE is exempt on
-      // purpose, because one guide's own Hebrew H1 contains the product name and the citation must
-      // quote the document rather than paraphrase it.
-      const untranslated = (Object.keys(CHAT_STRINGS_HE) as ChatStringKey[])
-        .filter(k => /[A-Za-z]/.test(CHAT_STRINGS_HE[k]));
-      expect(untranslated).toEqual([]);
-    });
-
+  describe('the vocabulary', () => {
     it('carries NO string for a capability that does not exist (quota, customization)', () => {
       // The UI must not imply a capability that does not exist. A string is the first place one would
       // appear, so this is asserted where the strings live rather than left to review.
@@ -260,10 +231,6 @@ describe('chat-strings (chatbot phase A)', () => {
   });
 
   describe('guideTitle', () => {
-    it('has the same id set in both languages', () => {
-      expect(Object.keys(GUIDE_TITLES_HE).sort()).toEqual(Object.keys(GUIDE_TITLES_EN).sort());
-    });
-
     it('covers every guide id the shipped corpus defines', () => {
       // Pinned against the corpus's actual frontmatter ids, so a guide added server-side without a
       // client title shows up here rather than as a raw slug in a citation.

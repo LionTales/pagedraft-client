@@ -19,7 +19,7 @@
  * fails the build until the other has it. The dock is APP-LEVEL chrome, so it is HEBREW-DEFAULT.
  *
  * Hebrew here is DRAFT and needs native-speaker review. No em-dash in any user-facing string; both are
- * pinned by `dock-strings.spec.ts`.
+ * pinned by `string-tables.spec.ts`.
  */
 
 import type { ChatChromeLang } from './chat-strings';

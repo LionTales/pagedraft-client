@@ -2123,15 +2123,6 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       expect((fixture.nativeElement as HTMLElement).getAttribute('dir')).toBe('rtl');
       expect(component.chromeLang).toBe('he');
     });
-
-    it('he/en label maps have identical key sets', () => {
-      expect(Object.keys(RUN_DIALOG_LABELS_HE).sort()).toEqual(Object.keys(RUN_DIALOG_LABELS_EN).sort());
-    });
-
-    it('no user-facing label contains an em-dash', () => {
-      const all = [...Object.values(RUN_DIALOG_LABELS_HE), ...Object.values(RUN_DIALOG_LABELS_EN)];
-      expect(all.filter(v => v.includes('—'))).toEqual([]);
-    });
   });
 
   // Real chunk counts + an approximate time remaining. The percent is derived from

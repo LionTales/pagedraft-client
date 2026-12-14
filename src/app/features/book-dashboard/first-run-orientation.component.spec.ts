@@ -10,7 +10,6 @@ import {
   FirstRunOrientationComponent,
   ORIENTATION_STRINGS_EN,
   ORIENTATION_STRINGS_HE,
-  OrientationStringKey,
 } from './first-run-orientation.component';
 
 /**
@@ -355,20 +354,6 @@ describe('FirstRunOrientationComponent (w6)', () => {
 
     expect(guidesSpy.get).toHaveBeenCalledWith('workflow-overview', 'he');
     expect((q('first-run-orientation').nativeElement as HTMLElement).getAttribute('dir')).toBe('rtl');
-  });
-
-  it('keeps he/en at parity and carries no em-dash or en-dash', () => {
-    const heKeys = Object.keys(ORIENTATION_STRINGS_HE).sort();
-    const enKeys = Object.keys(ORIENTATION_STRINGS_EN).sort();
-    expect(heKeys).toEqual(enKeys);
-    expect(heKeys.length).toBeGreaterThan(0);
-
-    for (const key of heKeys as OrientationStringKey[]) {
-      expect(ORIENTATION_STRINGS_HE[key].length).withContext(`he ${key}`).toBeGreaterThan(0);
-      expect(ORIENTATION_STRINGS_EN[key].length).withContext(`en ${key}`).toBeGreaterThan(0);
-      expect(ORIENTATION_STRINGS_HE[key]).withContext(`he ${key}`).not.toMatch(/[–—]/);
-      expect(ORIENTATION_STRINGS_EN[key]).withContext(`en ${key}`).not.toMatch(/[–—]/);
-    }
   });
 
   /**

@@ -31,7 +31,7 @@ import { StringParams, interpolate } from './interpolate';
  * so a key added to one language fails the build until the other has it too.
  *
  * Hebrew is DRAFT and needs native-speaker review. No em-dash in any user-facing string (pinned by
- * `run-strings.spec.ts`).
+ * `string-tables.spec.ts`).
  */
 
 /** The two languages the run surfaces render in. */

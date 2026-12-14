@@ -151,7 +151,7 @@ describe('FeedbackWidgetComponent (Show C2)', () => {
     it('sends NO request until the reader presses something', () => {
       // The widget deliberately does not read an existing vote back on mount: the only endpoint that
       // could is flag-gated, and the vote half must work where triage is hidden. See the class doc.
-      http.expectNone(() => true);
+      expect(http.match(() => true).length).withContext('requests made on mount').toBe(0);
     });
   });
 

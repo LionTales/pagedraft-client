@@ -8,7 +8,7 @@ import { RunChromeLang } from './run-strings';
  * ── Contract ──────────────────────────────────────────────────────────────────────────────────────
  * {@link ProofreadStringKey} is a CLOSED union, so a typo'd key is a compile error rather than
  * user-facing chrome. Both maps are `Record<ProofreadStringKey, string>`, so a key added to one
- * language fails the build until the other has it too. `proofread-strings.spec.ts` pins parity, no
+ * language fails the build until the other has it too. `string-tables.spec.ts` pins parity, no
  * empty value, placeholder parity, genuinely-Hebrew values and no em-dash.
  *
  * c6: NO string here composes an ETA. f2 had `consentBody` take `formatEtaLabel` output as `{eta}`, but

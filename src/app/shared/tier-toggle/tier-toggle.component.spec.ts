@@ -17,7 +17,7 @@ import { Component, SimpleChange } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';
 import { HttpRequest } from '@angular/common/http';
-import { TierToggleComponent, TIER_TOGGLE_LABEL_KEYS, TIER_TOGGLE_LABELS_HE, TIER_TOGGLE_LABELS_EN } from './tier-toggle.component';
+import { TierToggleComponent, TIER_TOGGLE_LABEL_KEYS } from './tier-toggle.component';
 import { AiTierService } from '../../core/services/ai-tier.service';
 import { NO_TIER_TASK_VALUES } from '../../core/utils/ai-task-key';
 import { BookAiTierDto, BookAiTierTaskDto } from '../../core/models/book';
@@ -613,15 +613,6 @@ describe('TierToggleComponent (tier-ux-rework c3)', () => {
     // Guards against the accessor itself going empty (e.g. a broken export returning []), which would make
     // every for-of below a silent no-op and both guards pass without checking anything.
     expect(TIER_TOGGLE_LABEL_KEYS.length).withContext('key count').toBeGreaterThanOrEqual(20);
-  });
-
-  it('the en map has exactly the same key set as the he map', () => {
-    const heKeys = Object.keys(TIER_TOGGLE_LABELS_HE).sort();
-    const enKeys = Object.keys(TIER_TOGGLE_LABELS_EN).sort();
-    const missingFromEn = heKeys.filter((k) => !enKeys.includes(k));
-    const missingFromHe = enKeys.filter((k) => !heKeys.includes(k));
-    expect(missingFromEn).withContext('keys in he but not en').toEqual([]);
-    expect(missingFromHe).withContext('keys in en but not he').toEqual([]);
   });
 
   it('has he/en parity for every label key it renders', () => {

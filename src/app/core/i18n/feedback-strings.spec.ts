@@ -1,15 +1,13 @@
 /**
- * feedback-strings invariants (Show C2, c2-client).
- *
- * Map-level assertions, on the same pattern as `history-strings.spec.ts` and for the same stated reason:
- * a map can be perfectly localized and never be read by the surface that renders it, so the rendered-DOM
- * counterparts live in `shared/feedback-widget/feedback-widget.component.spec.ts` and
+ * What the feedback-strings wording and accessors promise. The invariants every string table holds are
+ * in `string-tables.spec.ts`. A map can be perfectly localized and never be read by the surface that
+ * renders it, so the rendered-DOM counterparts live in
+ * `shared/feedback-widget/feedback-widget.component.spec.ts` and
  * `features/feedback-triage/feedback-triage.component.spec.ts`.
  */
 import {
   FEEDBACK_STRINGS_EN,
   FEEDBACK_STRINGS_HE,
-  FeedbackStringKey,
   evidenceUnavailableLabel,
   feedbackStatusLabel,
   feedbackString,
@@ -19,36 +17,6 @@ import {
 import { FEEDBACK_STATUSES, FEEDBACK_TEXT_MAX } from '../models/feedback';
 
 describe('feedback-strings (Show C2)', () => {
-  describe('he/en parity', () => {
-    it('both maps carry the SAME key set', () => {
-      expect(Object.keys(FEEDBACK_STRINGS_HE).sort()).toEqual(Object.keys(FEEDBACK_STRINGS_EN).sort());
-      // Non-vacuity: an empty pair of maps would satisfy every claim in this describe.
-      expect(Object.keys(FEEDBACK_STRINGS_HE).length).toBeGreaterThan(40);
-    });
-
-    it('no value is empty in either language', () => {
-      const blank = [...Object.entries(FEEDBACK_STRINGS_HE), ...Object.entries(FEEDBACK_STRINGS_EN)]
-        .filter(([, v]) => !v.trim())
-        .map(([k]) => k);
-      expect(blank).toEqual([]);
-    });
-
-    it('no user-facing string contains an em-dash', () => {
-      const offenders = [...Object.entries(FEEDBACK_STRINGS_HE), ...Object.entries(FEEDBACK_STRINGS_EN)]
-        .filter(([, v]) => v.includes('—'))
-        .map(([k]) => k);
-      expect(offenders)
-        .withContext('the page conventions forbid the em-dash in user-facing text')
-        .toEqual([]);
-    });
-
-    it('the Hebrew strings really ARE Hebrew (no untranslated English left in the map)', () => {
-      const untranslated = (Object.keys(FEEDBACK_STRINGS_HE) as FeedbackStringKey[])
-        .filter(k => /[A-Za-z]/.test(FEEDBACK_STRINGS_HE[k]));
-      expect(untranslated).toEqual([]);
-    });
-  });
-
   describe('the wire vocabulary never reaches a reader', () => {
     it('renders every STATUS token as a word, in both languages', () => {
       // The tokens (`New`, `ConfirmedBug`, ...) are stored values, not copy. `feedbackStatusLabel` is the
