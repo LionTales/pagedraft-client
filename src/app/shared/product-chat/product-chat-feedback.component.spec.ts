@@ -177,7 +177,7 @@ describe('ProductChatComponent, feedback mount (Show C2)', () => {
     // flag-gated, and the vote half has to work on a deployment where triage is hidden.
     ask('how does import work?');
     reply(answer());
-    http.expectNone(r => r.url.startsWith('/api/feedback'));
+    expect(http.match(r => r.url.startsWith('/api/feedback')).length).withContext('feedback requests').toBe(0);
   });
 
   it('carries the stored id onto a RESUMED transcript, so an old conversation still takes feedback', () => {

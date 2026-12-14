@@ -533,7 +533,7 @@ describe('ProductChatComponent, book-aware (chatbot phase B)', () => {
 
     it('reads no book status: nothing is fetched at all', () => {
       openDrawer();
-      http.expectNone(r => r.url.includes('/summary'));
+      expect(http.match(r => r.url.includes('/summary')).length).withContext('book status reads').toBe(0);
     });
 
     it('keeps phase A\'s grounding promise verbatim', () => {
@@ -814,8 +814,8 @@ describe('ProductChatComponent, book-aware (chatbot phase B)', () => {
       component.chooseChapter(clarify, { id: 'c-two', order: 1, title: 'Two' });
       fixture.detectChanges();
 
-      // No request at all: the guard refuses before `ask` can put book A's chapter on a book B request.
-      http.expectNone('/api/product-chat');
+      // The guard refuses before `ask` can put book A's chapter on a book B request.
+      expect(http.match('/api/product-chat').length).withContext('chat requests after the stale tap').toBe(0);
     });
 
     it('re-reads the briefs status once the book its language belongs to arrives', () => {

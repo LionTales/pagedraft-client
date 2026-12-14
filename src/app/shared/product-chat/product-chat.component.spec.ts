@@ -366,7 +366,9 @@ describe('ProductChatComponent (chatbot phase A)', () => {
       ask('first');
       component.draft = 'second';
       component.submit();
-      http.expectOne('/api/product-chat').flush(groundedAnswer());
+      const sent = http.match('/api/product-chat');
+      expect(sent.length).withContext('chat requests while the first is in flight').toBe(1);
+      sent.forEach(req => req.flush(groundedAnswer()));
     });
 
     it('the in-flight row is NOT an assistant answer: it carries no citation', () => {

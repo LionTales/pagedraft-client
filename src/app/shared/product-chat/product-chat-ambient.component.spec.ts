@@ -593,7 +593,7 @@ describe('ProductChatComponent, ambient chapter (chatbot phase B, a2)', () => {
     it('reads no book status at all', () => {
       openDrawer();
       openChapter(BOOK_A, CHAPTERS[0]);
-      http.expectNone(r => r.url.includes('/summary'));
+      expect(http.match(r => r.url.includes('/summary')).length).withContext('book status reads').toBe(0);
     });
   });
 });
