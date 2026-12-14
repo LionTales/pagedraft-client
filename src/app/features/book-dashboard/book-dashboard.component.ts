@@ -1125,9 +1125,9 @@ export class BookDashboardComponent implements OnInit, OnChanges, OnDestroy, Aft
 
   /**
    * How long corrections keep being applied after a focus request. A CEILING, NOT A DELAY: nothing waits
-   * for it, since the scroll lands off the height signal whenever content arrives, so this number cannot
-   * decide whether a chip works. It only bounds the re-asserting, so a later layout change (the author
-   * unfolding a section) does not pull them back to a surface asked for in another context.
+   * for it; the scroll lands off the height signal as content arrives, but content that arrives after the
+   * ceiling gets no correction, so a slow cold deep link can end misaligned. It bounds the re-asserting so
+   * a later layout change (the author unfolding a section) does not pull them back to that surface.
    */
   private static readonly FOCUS_SETTLE_CEILING_MS = 2500;
 

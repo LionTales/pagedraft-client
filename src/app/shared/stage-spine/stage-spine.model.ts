@@ -278,25 +278,16 @@ export function deriveStageSpine(signals: StageSpineSignals): StageStatus[] {
 }
 
 /**
- * WHAT A WHOLE-BOOK BUILD HAS TO READ, from the only two counts that answer it.
- *
- *   'unknown'     - one of the two counts has not landed. Nothing may be refused on an absent fact.
- *   'no-chapters' - the book has no chapter rows at all.
- *   'no-text'     - rows exist and not one of them carries a word.
- *   'has-text'    - at least one chapter carries text, so a build has something to read.
- *
- * The second count is the CALLER's: the whole-book builds pass `chaptersWithText`, stage 5 passes
- * `chaptersExportable`, because the exporter's precondition is "is there a renderable document" (see
- * {@link deriveExport}). One function, not a comparison spelled per caller, so the spine's stages and the
- * dashboard's build rows give one answer on one screen.
- *
- * `no-text` IS REFUSED, NOT WARNED ABOUT: the server answers it as a total no-op. Both per-chapter builders
- * short-circuit on empty text before any model call (`ChapterBriefService.LoadOrBuildChapterBriefAsync`,
- * `AnalysisContextService.LoadOrBuildChapterStyleProfileAsync`) and the briefs rollup persists nothing, so a
- * permitted build would run a progress bar and leave the row where it started. The prerequisite is walkable
- * (write in a chapter, or import a manuscript), so `blocked` keeps both halves of its contract.
- *
- * THE ORDER OF THE NULL CHECKS IS LOAD-BEARING: with no rows there is no text question, and
+ * What a whole-book build has to read, from the two counts that answer it:
+ *   'unknown'     - a count has not landed; nothing may be refused on an absent fact.
+ *   'no-chapters' - the book has no chapter rows.
+ *   'no-text'     - rows exist and none carries a word.
+ *   'has-text'    - at least one chapter carries text.
+ * The second count is the caller's: whole-book builds pass `chaptersWithText`, stage 5 passes
+ * `chaptersExportable` ({@link deriveExport}). One function, so the spine and the dashboard's build rows
+ * answer alike. `no-text` is refused, not warned about: the server answers it as a total no-op (the
+ * per-chapter builders short-circuit on empty text and the briefs rollup persists nothing).
+ * The order of the null checks is load-bearing: with no rows there is no text question, and
  * `chaptersWithText === null` is its own answer, never coalesced to zero.
  */
 export type BuildInputs = 'unknown' | 'no-chapters' | 'no-text' | 'has-text';
@@ -347,22 +338,14 @@ function blockedOnExportableContent(base: StageStatus): StageStatus {
 }
 
 /**
- * Stage 1, Import. From the chapter list (inside a book) or `chapterCount` / `chaptersWithTextCount`
- * (on the books list) - the same two numbers either way.
- *
- *   chapterCount === null     -> unknown. The list has not landed.
- *   chapterCount === 0        -> not-started, and the action is to import. No text is possible with no
- *                                rows, so this answer needs no second number.
- *   chaptersWithText === null -> unknown. Rows exist and whether any of them carries text is NOT KNOWN.
+ * Stage 1, Import, from the chapter list or the books list's `chapterCount` / `chaptersWithTextCount`:
+ *   chapterCount === null     -> unknown.
+ *   chapterCount === 0        -> not-started, and the action is to import.
+ *   chaptersWithText === null -> unknown: whether any row carries text is NOT KNOWN.
  *   chaptersWithText > 0      -> ready.
- *   chapters but no text yet  -> not-started, with a DIFFERENT sentence: something exists, nothing usable.
- *
- * The null branch is its own case, never `(chaptersWithText ?? 0) > 0`: that would read an ABSENT fact as
- * "zero chapters carry text" and render "none of them has any text yet" from a payload that said nothing
- * ({@link StageSpineSignals}: null means NOT KNOWN YET, never empty).
- *
- * There is deliberately NO `running`. Import is a fire-and-forget POST pair with no persisted job, so
- * there is nothing to report and none may be invented.
+ *   chapters but no text yet  -> not-started, with a different sentence.
+ * The null branch is its own case, never `(chaptersWithText ?? 0) > 0`, which would render "none of them
+ * has any text yet" from a payload that said nothing. No `running`: Import has no persisted job.
  */
 function deriveImport(chapterCount: number | null, chaptersWithText: number | null): StageStatus {
   const base = emptyStatus('import');
@@ -455,25 +438,17 @@ function behindReasonsForBriefs(summary: BookSummaryStatusDto): BehindReason[] {
 }
 
 /**
- * Stage 3, Developmental review. From `BookReviewStatusDto`.
- *
- *   no chapters              -> blocked by IMPORT, offering the import. See the walkability rule below.
- *   activeBuildJobId != null -> running.
- *   no chapter carries text  -> blocked by IMPORT too, on the shared predicate ({@link buildInputsFor}): the
- *                               briefs this stage needs cannot be built from empty chapters either.
- *   !hasBriefs               -> blocked BY THE BOOK BRIEFS, and the row offers building them. The product's
- *                               one hard prerequisite: a review build with no briefs spends zero model calls
- *                               and comes back `briefsMissing`.
+ * Stage 3, Developmental review, from `BookReviewStatusDto`:
+ *   no chapters              -> blocked by Import, offering the import.
+ *   a build is running       -> running (this client's build, or `activeBuildJobId`).
+ *   no chapter carries text  -> blocked by Import ({@link buildInputsFor}).
+ *   !hasBriefs               -> blocked by the briefs, offering to build them: a review build with no
+ *                               briefs spends zero model calls and comes back `briefsMissing`.
  *   !hasReview               -> not-started.
- *   !ready                   -> behind, naming `staleVsBriefs` / `builtWithDifferentModel` as the reason(s).
- *   ready                    -> ready. TRUSTS `review.ready` and never re-derives it from the booleans
- *                               above, as `deriveBriefs` trusts `summary.ready`; the API's
- *                               `BookReviewStatusDto` doc says the client does exactly this.
- *
- * THE WALKABILITY RULE FOR `blocked`: name the prerequisite AND offer a fix the user can actually walk.
- * With no chapters (or no text) the briefs row is itself blocked by Import, so naming the briefs would offer
- * a second, contradictory action that lands on a row that cannot build. This stage names Import instead,
- * and names the briefs once they are the real prerequisite: chapters with text exist and `hasBriefs` is false.
+ *   !ready                   -> behind, naming `staleVsBriefs` / `builtWithDifferentModel`.
+ *   ready                    -> ready. Trusts `review.ready` and never re-derives it.
+ * A blocked row must offer a fix the user can walk: with no chapters or no text the briefs row is itself
+ * blocked by Import, so this stage names Import, and names the briefs only once chapters with text exist.
  */
 function deriveReview(
   review: BookReviewStatusDto | null,
@@ -574,29 +549,18 @@ function deriveChapterPasses(
 }
 
 /**
- * Stage 5, Export. Gated on stage 1's chapter count and the exporter's own count, and independent of 2, 3
- * and 4: it consumes nothing they make.
- *
+ * Stage 5, Export, gated on stage 1's chapter count and the exporter's own count, never on 2, 3 or 4:
  *   no export screen in this build -> unavailable ({@link EXPORT_SURFACE_AVAILABLE}).
  *   chapterCount unknown           -> unknown.
- *   no chapters                    -> blocked by Import: the server's own 409 (`noChapters`), said before
- *                                     the click.
- *   chaptersExportable unknown     -> unknown; `ready` would be a guess. Permanent on the books list, which
- *                                     does not carry the count ({@link StageSpineSignals.chaptersExportable}).
- *   chapters, none exportable      -> blocked ON CONTENT, not on a stage ({@link blockedOnExportableContent}),
- *                                     with NO action: the server's second 409 (`nothingWritten`).
- *   otherwise                      -> ready, and the action opens the export screen. `ready` means only that
- *                                     there is something to download, never that the author is finished.
- *
- * It reads the EXPORTER's count, not stage 1's `chaptersWithText`: `WordCount > 0` and "the stored SFDT
- * holds a renderable block" differ on a book imported and not yet opened in the editor, and this stage's
- * all-or-nothing claim must agree with the export endpoint. `BookDetailDto.exportableChapterCount` comes
- * from `BookExportService.CountExportableChaptersAsync`, which calls the rule the endpoints use
- * (`RenderableUnitsOf`), not their helper `ResolveUnitsFor`. `BookExportServiceTests.cs` holds the two
- * together, not construction: a filter added inside `ResolveUnitsFor`, or a conversion failure that leaves
- * an export with zero buffers, would reopen the drift silently.
- *
- * `blocked` rather than `not-started`: nothing about export is ever the user's own unstarted work.
+ *   no chapters                    -> blocked by Import: the server's 409 `noChapters`, said before the click.
+ *   chaptersExportable unknown     -> unknown; permanent on the books list, which lacks the count.
+ *   chapters, none exportable      -> blocked on content ({@link blockedOnExportableContent}), no action:
+ *                                     the server's second 409, `nothingWritten`.
+ *   otherwise                      -> ready: something to download, never "the author is finished".
+ * It reads the exporter's count, not `chaptersWithText`; they differ on a book imported and not yet opened
+ * in the editor. `BookExportService.CountExportableChaptersAsync` calls the endpoints' rule
+ * (`RenderableUnitsOf`, not `ResolveUnitsFor`); only `BookExportServiceTests.cs` keeps the two in step.
+ * `blocked` rather than `not-started`: nothing about export is the user's own unstarted work.
  */
 function deriveExport(
   surfaceAvailable: boolean,

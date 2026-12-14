@@ -94,15 +94,10 @@ function readoutPercentsIn(root: HTMLElement): SurfaceTriple {
 }
 
 /**
- * The completed/total chunk COUNTS each surface is currently showing, normalized to `completed/total`.
- *
- * The treatments differ on purpose (the dialog spells out a localized sentence, "הגהה: 3 מתוך 10
- * הושלמו"; the two compact surfaces show a bare "3/10"): a smaller treatment is fine, a DIFFERENT NUMBER
- * is not. So this pulls the two integers out of whatever each surface renders and compares the PAIR.
- * Comparing rendered strings would either force one treatment on all three or assert nothing.
- *
- * Module-scope on purpose: the per-KIND fence at the bottom of this file must ask with the SAME
- * extractor, or the two fences could disagree about what "shows a count" means.
+ * The completed/total chunk COUNTS each surface shows, normalized to `completed/total`. The dialog
+ * renders a localized sentence ("הגהה: 3 מתוך 10 הושלמו") and the compact surfaces a bare "3/10", so
+ * this compares the two integers, not the strings. Module-scope so the per-KIND fence below uses the
+ * SAME extractor.
  */
 function countsPairsIn(root: HTMLElement): SurfaceTriple {
   const pair = (sel: string) => {
@@ -337,24 +332,13 @@ describe('three-surface parity over ONE registry job (Wave 1d c2)', () => {
 });
 
 /**
- * The fence asked of a run that is on NONE of the three surfaces, which the other two blocks cannot see.
+ * A sub-threshold (single-chunk) analysis takes the SYNC route: no `job-started` event, so no
+ * `JobRegistryService.track()` call, no Activity Center row and no in-page indicator; the run dialog is
+ * its only surface, with a close and no minimize.
  *
- * A sub-threshold (single-chunk) analysis takes the SYNC route: one blocking `/analyze` request, a
- * result persisted with a NULL JobId, no `job-started` event, and therefore no
- * `JobRegistryService.track()` call. It has NO Activity Center row and NO in-page indicator; the run
- * dialog is its only surface.
- *
- * That is a decision (see `AnalysisRunDialogComponent.minimize`): tracking sync runs behind a
- * client-minted synthetic id was rejected because such a run cannot be reattached after a refresh and
- * has no server-side job to follow, while the Activity Center is app-level chrome whose promise is
- * that its rows can be followed. The assertions are about the ABSENCE of surfaces.
- *
- * Limits: this host drives `JobRegistryService` ITSELF and does not mount `AnalysisPanelComponent`, so a
- * production change that mints a synthetic id keeps the registry-fed assertions (`.ac-row`,
- * `.jpi-track`) green. The real production guard here is the dialog: `.rd-close` present and
- * `.rd-minimize` absent fail if `canMinimize` is widened to state (a). The panel side is guarded in
- * `analysis-panel.component.spec.ts` ("this panel never writes the registry for a run") and the
- * orchestration service spec; a reversal has to turn BOTH red.
+ * This host drives `JobRegistryService` itself and does not mount `AnalysisPanelComponent`, so it does
+ * not test that production never writes the registry for a sync run: `analysis-panel.component.spec.ts`
+ * does. Its production guard is the dialog: `.rd-minimize` absent fails if `canMinimize` widens to (a).
  */
 describe('a SYNC run is on none of the three surfaces (c02)', () => {
   let fixture: ComponentFixture<ThreeSurfaceHostComponent>;
@@ -449,17 +433,10 @@ describe('a SYNC run is on none of the three surfaces (c02)', () => {
 });
 
 /**
- * The same fence, asked PER KIND.
- *
- * `totalChunks` is one wire field with a different UNIT per producer: text chunks of the chapter for
- * `proofread`, the book's CHAPTERS for `summary` and `style-baseline`, and for `review` map-reduce
- * WINDOWS plus one synthesis pass plus a variable number of continuity passes (a legacy branch reports
- * DIMENSIONS into the same field). None of the three surfaces renders a unit label, so a bare `3/9` on a
- * review build reads as chapters and is wrong.
- *
- * The registry owns the decision (`showsChunkCounts` / `CHUNK_COUNT_KINDS`) and all three surfaces ask
- * it. ONE registry emission, three surfaces, asserted per kind: the two compact surfaces must not
- * diverge from each other or from the dialog when the answer differs by kind.
+ * `totalChunks` has a different unit per producer and no surface renders a unit label, so the
+ * registry's `showsChunkCounts` (`CHUNK_COUNT_KINDS`) decides which kinds show a bare count; `review`,
+ * whose denominator counts map-reduce windows plus passes, does not. ONE registry emission per kind, and
+ * all three surfaces must agree on it.
  */
 describe('the bare chunk COUNTS are scoped by job KIND (c02)', () => {
   let fixture: ComponentFixture<ThreeSurfaceHostComponent>;

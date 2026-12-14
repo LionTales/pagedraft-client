@@ -270,7 +270,8 @@ export class ActivityCenterComponent implements OnDestroy {
    * "X minutes ago" does not freeze at finalize time.
    *
    * One row per RUN: a whole-book proofread's per-chapter children fold into the run's own row
-   * ({@link topLevelJobs}), which carries the run's chapter counts and percent.
+   * ({@link topLevelJobs}), which carries the run's chapter counts and percent. A child still running
+   * under a parent that already ended keeps a row of its own.
    */
   readonly jobs$ = combineLatest([
     this.registry.jobs$,

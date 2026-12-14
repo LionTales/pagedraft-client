@@ -356,18 +356,13 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * Whether the Detect affordance is offered: only for an English book, since {@link langKey} maps every
-   * other language to 'he'. For Hebrew, no deployed server can check it: upstream LanguageTool ships no Hebrew module, no image or compose file in either repo
-   * starts one, and `appsettings.Production.json` has no `LanguageEngine` section. That is a fact about
-   * the deployment, not the language. A Hebrew chapter has four outcomes and only two are empty: a
-   * server that accepts `language=he` returns real issues; a `400` whose `language=auto` retry succeeds
-   * returns that run's matches with `unavailable: true` and no code; a `400` whose retry fails returns
-   * `[]` with `hebrew-unsupported`; off / unreachable / timed out returns `[]` with its own code. Key this
-   * on the server's `languageToolCode` (the GET already returns it) in the same change that deploys a
-   * Hebrew-capable server, not before: until then it is neither observable nor verifiable.
-   *
-   * The axis is the BOOK's language (`bookLanguage`, bound from `book.language`), not the chapter's text:
-   * an English book whose chapter holds Hebrew keeps the button, and `hebrew-unsupported` banners there.
+   * Whether Detect is offered: only for an English book ({@link langKey} maps every other language to 'he').
+   * No deployed server checks Hebrew: LanguageTool ships no Hebrew module, nothing here starts one, and
+   * `appsettings.Production.json` has no `LanguageEngine` section. A Hebrew chapter has four outcomes, two
+   * empty: real issues (a server accepting `language=he`); a `400` whose `language=auto` retry succeeds
+   * (its matches, `unavailable: true`, no code); a failed retry (`[]`, `hebrew-unsupported`); off,
+   * unreachable or timed out (`[]`, own code). Key this on `languageToolCode` only in the change that deploys
+   * a Hebrew-capable server. The axis is the BOOK's language: an English book holding Hebrew keeps the button.
    */
   get canDetect(): boolean {
     return this.langKey !== 'he';
@@ -490,15 +485,12 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
     /(?:does\s+not|doesn.?t|cannot|can\s*not|can.?t|no)\s+support\s+hebrew/i;
 
   /**
-   * Is this absence the EXPECTED one on this book, the one {@link detectUnsupportedNote} already states?
-   * This is the whole suppression rule. Do not key it on `!canDetect` alone: that swallows a real outage
-   * (off, unreachable, timed out) on a Hebrew book behind a wrong "does not support Hebrew".
-   * Three clauses, in order:
-   *  1. `canDetect` true (an English book): nothing is expected, so every reason banners, including
-   *     `hebrew-unsupported` for a chapter that holds Hebrew text.
-   *  2. A code present and not `hebrew-unsupported`: a real, named reason, which banners.
-   *  3. No code: only the legacy Hebrew-unsupported sentence counts. Anything else, an absent message
-   *     included, is an outage; an over-reported outage is visible, a swallowed one is not.
+   * Is this absence the expected one, which {@link detectUnsupportedNote} already states? The whole
+   * suppression rule; keying it on `!canDetect` alone would hide a real outage on a Hebrew book. In order:
+   *  1. `canDetect` (an English book): nothing is expected; every reason banners.
+   *  2. A code other than `hebrew-unsupported`: a real reason, which banners.
+   *  3. No code: only the legacy Hebrew-unsupported sentence counts; anything else, an absent message
+   *     included, is an outage.
    */
   private isExpectedAbsence(code: unknown, message: unknown): boolean {
     if (this.canDetect) return false;
@@ -520,20 +512,14 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   requestErrorMessage: string | null = null;
 
   /**
-   * Which empty-state line renders, as ONE total function of {he, en} x {not-yet-detected,
-   * detected-clean} x {no banner, unavailable banner, request-error banner}, so "exactly one statement
-   * per cell, or none" is a property of the code and two contradictory statements in one cell are
-   * impossible. The order IS the rule:
-   *  1. `none` - a banner is speaking, and it is the only statement in its cell. Both banners say the text
-   *     was NOT checked, so no line about the text sits under either: not the clean claim, not the prompt
-   *     (it would invite a second press while the failure is on screen), not the capability note (it
-   *     would tell the reader an outage on a Hebrew book is expected and not worth retrying). The banner
-   *     outranks the note because an outage is about THIS request and is the one the reader can act on.
-   *  2. `unsupported` - the checker cannot work on this book, so the capability note stands in for the
-   *     missing button. The `hebrew-unsupported` response sets no banner, so it lands here.
-   *  3. `clean` / `prompt` - the checker ran and found nothing, or has not run yet.
-   * `detected-with-issues` never reaches here: the template renders the issue list whenever
-   * `issues.length > 0`.
+   * Which empty-state line renders: one total function of language x detected x banner, so a cell holds
+   * one statement or none. The order is the rule:
+   *  1. `none`: a banner speaks. Both banners say the text was NOT checked, so no clean claim, prompt or
+   *     capability note sits under either; the banner outranks the note because the reader can act on it.
+   *  2. `unsupported`: the checker cannot work on this book (`hebrew-unsupported` sets no banner, so it
+   *     lands here).
+   *  3. `clean` / `prompt`: the checker ran and found nothing, or has not run yet.
+   * With issues, the template renders the list instead.
    */
   get emptyStateLine(): 'unsupported' | 'prompt' | 'clean' | 'none' {
     if (this.requestErrorMessage || this.serviceUnavailableMessage) return 'none';
@@ -665,13 +651,10 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
   }
 
   /**
-   * Deliberately NOT gated on {@link canDetect}, unlike {@link detectIssues}: it runs on every mount and
-   * chapter switch, so a Hebrew book still asks the server to detect for a feature the UI hides. That is
-   * the price of the outage signal. `detectIssues` refuses to run when `!canDetect`, so on a Hebrew book
-   * this GET is the only issue fetch, and the only path that can show a Hebrew reader either banner: the
-   * `requestErrorMessage` banner when the request fails, and the `serviceUnavailableMessage` banner when
-   * the server reports the checker off, unreachable or timed out. Gating it silences both. Gate it only
-   * with a redesign of `canDetect` that decides where the outage signal lives.
+   * Not gated on {@link canDetect}, unlike {@link detectIssues}: on a Hebrew book this GET (which runs
+   * detection server-side) is the only issue fetch, so the only path that can show either banner (request
+   * failed; checker off, unreachable or timed out). Gate it only with a redesign of `canDetect` that
+   * decides where the outage signal lives.
    */
   loadIssues(): void {
     if (!this.bookId || !this.chapterId) return;

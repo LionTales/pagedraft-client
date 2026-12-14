@@ -1,26 +1,17 @@
 /**
- * AnalysisRunDialogComponent spec. Covers the contract:
- *  - hidden when not open
- *  - (a) STARTING: indeterminate bar, no aria-valuenow, status text from the raw stream, NO minimize
- *  - (a) -> (b) on 'job-started' + the registry resolving the job; minimize appears
- *  - (b) percent + message TRACK the registry (not the raw 'progress' events, which are ignored)
- *  - (b) determinate markup mirrors the Activity Center's aria contract
- *  - (b) -> (c) purely off the registry reporting a terminal status
- *  - (a) -> (c) off sync-result / error when no job was ever started
- *  - the sync-embedded result.jobId is NEVER handed to the registry (the false-FAILED trap)
- *  - terminal resolves EXACTLY ONCE (a later raw event cannot flip it)
- *  - (c) with NO percent renders an inert bar, not the pulsing indeterminate one, and is not a
- *    progressbar at all; (a)/(b) with no percent still pulse
- *  - minimize emits its seam and closes; close in (a)/(c) does NOT emit minimize; no cancel exists
- *  - MODALITY: the card is a centred modal in (a)/(b) - backdrop, inert background, focus trap,
- *    aria-modal="true" - and DROPS all of it at (c), where it stays up as a dismissible notice
- *  - Escape is bound on the overlay CONTAINER: while modal it covers every Escape the user can make
- *    (focus is trapped inside), and in the non-modal state (c) it still fires only from inside the
- *    dialog
- *  - RTL (Hebrew book) and LTR (English book) both render, with he/en label parity and no em-dash
+ * AnalysisRunDialogComponent states: (a) STARTING, (b) TRACKED, (c) TERMINAL.
+ *  - (a): indeterminate bar, no aria-valuenow, status text from the raw stream, no minimize.
+ *  - (a) -> (b) on 'job-started' plus a registry row for that id; (b) takes percent and message from
+ *    the registry (raw 'progress' events are ignored) and offers minimize.
+ *  - (b) -> (c) only on a registry terminal status; (a) -> (c) off the run's own stream. The
+ *    sync-embedded result.jobId is never handed to the registry.
+ *  - (c) latches once; the only later move is the run's own result or error retracting a start-budget
+ *    expiry. (c) with no percent is a static bar, not a progressbar.
+ *  - Modal (backdrop, inert background, focus trap, aria-modal) in (a)/(b); a dismissible notice in (c).
+ *  - RTL (Hebrew) and LTR (English) render with he/en label parity and no em-dash.
  *
- * Uses a BehaviorSubject-backed JobRegistryService stub whose jobById$ mirrors the real selector; the
- * real root service (and its HTTP-backed deps) is NOT injected.
+ * The JobRegistryService stub below is BehaviorSubject-backed; the real root service and its HTTP deps
+ * are not injected.
  */
 import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -557,20 +548,11 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // A captured jobId the registry never resolves. "An id was captured" and "the registry owns this run"
-  // are two DIFFERENT facts: 'job-started' is fanned out to the host (which makes this dialog capture
-  // the id) whether or not the run reached the registry, because the jobRegistry.track(...) publish in
-  // AnalysisRunOrchestrationService sits behind a guard that can decline. By then the start budget is
-  // already spent (provesServerAnswered returns true for 'job-started', upstream of every subscriber), so
-  // a declined track() would leave the card modal and indeterminate with no timer and every terminal
-  // latch off.
-  //
-  // The fence is `registryOwnsRun` (jobId AND a tracked job, i.e. state (b) itself), so the run's own
-  // stream resolves the card exactly as it does before any id is captured.
-  //
-  // The registry stub is never given a job for JOB-ORPHAN, so jobById$ keeps emitting null: the shape of
-  // a declined track(). `events$` is a Subject held OPEN across the assertions, so state (a) is asserted
-  // mid-flight rather than collapsed inside a synchronous of().
+  // 'job-started' reaches this dialog whether or not AnalysisRunOrchestrationService.publishJobToRegistry
+  // published the job (it declines without a bookId), and that event already ended the start budget. The
+  // fence is `registryOwnsRun` (an id AND a tracked job), so the run's own stream still resolves the card.
+  // The stub never holds a job for JOB-ORPHAN, so jobById$ emits null: the shape of a declined publish.
+  // `events$` is a Subject held OPEN, so state (a) is asserted mid-flight rather than inside a sync of().
   describe('a captured jobId the registry never resolves (c03)', () => {
     /** Reach the defect state: the id IS captured, and no registry row ever appears for it. */
     function startedButUntracked(): void {
@@ -935,21 +917,12 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // Escape is scoped to the DIALOG, on the overlay container. A document-level Escape listener would
-  // claim the key while the user works in the Syncfusion editor behind the card (Syncfusion uses Escape
-  // for its own dismiss gestures), closing or, in state (b), MINIMIZING a card that never had focus.
-  //
-  // The binding is on the overlay CONTAINER (`tabindex="-1"`), not `.rd-card`: focus-on-open lands on
-  // the container, outside `.rd-card`, so a `.rd-card` binding would drop the FIRST Escape of every
-  // modal run. The scope is still structural: keydown BUBBLES, so the handler runs only when focus is
-  // inside this dialog, and while modal that is every Escape the user can generate (the focus trap).
-  //
-  // In state (c) the modality is gone and a live editor sits behind a non-blocking card, so the
-  // outside-focus cases below assert the handler stays silent there.
-  //
-  // These specs drive the real DOM path: they focus an element and dispatch a bubbling KeyboardEvent
-  // from it. The inside-focus and outside-focus cases share `pressEscape`, so a broken dispatch would
-  // fail the inside cases rather than silently greening the outside ones.
+  // Escape is bound on the overlay CONTAINER (`tabindex="-1"`), not on the document (Syncfusion uses
+  // Escape for its own dismiss gestures) and not on `.rd-card` (focus-on-open lands on the container,
+  // outside the card). keydown bubbles, so the handler fires only while focus is inside this dialog; in
+  // state (c) focus can be in the editor, and the outside-focus cases assert the handler stays silent.
+  // Inside and outside cases share `pressEscape`, a real bubbling KeyboardEvent from a focused element,
+  // so a broken dispatch fails the inside cases rather than greening the outside ones.
   describe('Escape is scoped to the dialog (c04, re-scoped by c03)', () => {
     let outsider: HTMLButtonElement;
 
@@ -1603,7 +1576,6 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
         .withContext('precondition: the card is reporting that the run never started')
         .toBe(runString('he', 'runStartTimedOut', { type: 'הגהה' }));
 
-      // The run answers, late but successfully.
       analyze$.next({
         id: 'res-1',
         chapterId: 'ch-1',

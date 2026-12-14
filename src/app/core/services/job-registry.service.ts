@@ -42,7 +42,8 @@ import { BookProofreadService } from './book-proofread.service';
  * active-analysis-jobs endpoint, persisted artifacts), not a durable job store or a queue. All progress
  * is HTTP-polled through AnalysisProgressService; SignalR carries only chapter and scene events.
  *  - Stale guard: a poll emission for a job no longer tracked, or already finalized, is dropped, and a
- *    reattach never re-polls a job the server finalized, so a lingering backend entry can never loop.
+ *    reattach never re-polls a job the server finalized while its terminal entry is retained (an entry
+ *    `evictOverCap` removed can be tracked and polled again).
  *  - Single-finalize: a job reaches a terminal state EXACTLY ONCE, even if the poll re-emits it or
  *    reattach re-discovers it; except a job the CLIENT lost (`endedBy: 'poll-error'`), which a later
  *    `track` of the same id resumes.
@@ -121,11 +122,9 @@ export class JobRegistryService {
       this.patchJob(jobId, { ...this.mergeMeta(meta), updatedAt: nowIso() });
       return;
     }
-    // EXCEPT a job this client LOST: its poll ran out of reads (see POLL_TRANSIENT_ERROR_BUDGET), so
-    // the 'failed' it carries is the client's, not the server's. Whoever tracks it again has just been told
-    // by the backend that it is still in flight (a status read's active id, a reattach, child discovery),
-    // so resume ONE poll for it, keeping its history (startedAt, counts, clock). The poll's next answer
-    // settles it either way: a server terminal, a 404 (server-ended, never resumed), or another loss.
+    // EXCEPT a job this client LOST (poll out of reads, POLL_TRANSIENT_ERROR_BUDGET): its 'failed' is the
+    // client's, and a re-track means the backend says it is still in flight. Resume ONE poll, keeping
+    // startedAt, counts and clock; its next answer settles it (a 404 ends it for good).
     if (existing && isTerminal(existing.status) && existing.endedBy === 'poll-error') {
       this.patchJob(jobId, { ...this.mergeMeta(meta), status: 'running', endedBy: undefined, updatedAt: nowIso() });
       this.startPoll(kind, bookId, jobId);
@@ -158,11 +157,9 @@ export class JobRegistryService {
       percent: clampPercent(meta.initialPercent ?? null),
       completedChunks: null,
       totalChunks: null,
-      // The throughput clock is stamped HERE, once per job, never per component or surface: a dialog
-      // re-opened after a minimize must measure how long the RUN has gone, not how long its view existed.
-      // A REATTACHED job gets no baseline (see TrackMeta.reattached): `startedAt` is only when this client
-      // noticed it, and would make the time-remaining estimate confidently wrong. Its clock opens at the
-      // first observed poll instead.
+      // The throughput clock is stamped HERE, once per job, never per surface, so it measures the RUN. A
+      // REATTACHED job gets no baseline: its `startedAt` is only when this client noticed it, so its clock
+      // opens at the first poll that reports a chunk count instead.
       chunkClock: meta.reattached ? EMPTY_CHUNK_CLOCK : startChunkClock(startedAt),
       message: meta.message ?? '',
       startedAt,
@@ -268,7 +265,7 @@ export class JobRegistryService {
   // child created mid-run (the dashboard's running marks would stay dark and the open chapter's panel
   // would never see its child go terminal), so each poll tick of a parent re-reads the book's active
   // chapter jobs and tracks them. `track` is idempotent per id, which makes that safe: a tracked child is
-  // a metadata merge, a finished one is never resurrected. One read in flight per parent at a time.
+  // a metadata merge, a finished one still retained is not resurrected. One read in flight per parent.
 
   /** Parent job ids whose child-discovery read is in flight right now. */
   private readonly childDiscoveryInFlight = new Set<string>();
@@ -306,15 +303,13 @@ export class JobRegistryService {
   }
 
   /**
-   * Observe ONE SPECIFIC tracked job by id, or null if it is not tracked (yet).
+   * Observe ONE SPECIFIC tracked job by id, for a surface that must follow exactly the run it started
+   * (the analysis run dialog). {@link jobByKindForBook$} is unfit: two concurrent runs of one kind for one
+   * book (a chapter and a scene Proofread) collide on it.
    *
-   * For a surface that must follow exactly the job its own run started, such as the analysis run dialog.
-   * {@link jobByKindForBook$} is unfit for that: two concurrent runs of one kind for one book (a chapter
-   * and a scene Proofread) collide on it, and the surface would render the other run's progress.
-   *
-   * Emits `null`, not an error, for an unknown id, so a caller can subscribe BEFORE `track` upserts the
-   * job. `distinctUntilChanged` dedupes the steady `null`; every `patchJob` rebuilds the job object, so
-   * real updates always emit.
+   * Emits `null`, not an error, for an id not tracked (yet), so a caller can subscribe BEFORE `track`
+   * upserts the job. `distinctUntilChanged` dedupes the steady `null`; every `patchJob` rebuilds the job
+   * object, so real updates always emit.
    */
   jobById$(jobId: string): Observable<TrackedJob | null> {
     return this.jobs$.pipe(

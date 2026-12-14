@@ -1652,7 +1652,8 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   private loadChapterContent(chapterId: string): void {
-    // Every exit of the load settles the held phrase, this one included; a throw while opening the document leaves it armed.
+    // Every exit below settles the held phrase except a throw from `open()` inside the try, which skips
+    // the settle and leaves the phrase armed for a later open of this chapter.
     if (!this.bookId || !this.docEditor) {
       this.settlePendingExcerptNavigation(chapterId, false);
       return;

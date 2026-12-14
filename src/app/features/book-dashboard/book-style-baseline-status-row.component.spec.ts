@@ -407,8 +407,8 @@ describe('BookStyleBaselineStatusRowComponent (w5 MOVE-1 + MOVE-2)', () => {
   });
 
   /**
-   * w8 native sweep (`src/docs/HEBREW_NATIVE_REVIEW.md`, changes 11 and 12). Two owner decisions that a
-   * later copy edit could quietly undo, so they are pinned rather than left to the diff:
+   * Two owner decisions (`src/docs/HEBREW_NATIVE_REVIEW.md`, changes 11 and 12) that a later copy edit
+   * could quietly undo, so they are pinned rather than left to the diff:
    *
    *  - the Hebrew action labels are GERUNDS, matching the stage spine's `בניית…` / `בנייה מחדש של…`.
    *    They used to be imperatives (`בנה עכשיו`, `רענן`), which is a second button voice on one page.

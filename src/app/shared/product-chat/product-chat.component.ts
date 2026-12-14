@@ -72,24 +72,17 @@ export type {
 /**
  * The product assistant, Show: the assistant tab body of the app dock. Answers questions about PageDraft
  * from the shipped guides, and inside a book from that book's artifacts, with a citation on every
- * answer. {@link AppDockComponent} owns the launcher, the drawer, the tab strip (Show's name, from
- * `drawerTitle`, and face) and the close and widen controls, so this renders no header of its own;
- * `roleAssistant` and the empty-state greeting come from the same string map, so names cannot disagree.
+ * answer. {@link AppDockComponent} owns the launcher, drawer, tab strip and window controls.
  *
  * Stays MOUNTED whether or not its tab shows ({@link AppOverlayService.isTabShowing$} gates only the
- * DOM): the transcript lives in this instance, and unmounting would discard the author's conversation.
- * Chrome is Hebrew-default (`appLang`, as in `ActivityCenterComponent`); each answer's direction comes
- * from the server's `language` field and is never re-detected here.
+ * DOM): the transcript lives in this instance. Chrome is Hebrew-default (`appLang`); each answer's
+ * direction comes from the server's `language` field and is never re-detected here.
  *
  * The client SENDS the history window ({@link historyForServer}); {@link conversationId} only threads
- * the server's write. A resume rebuilds the same entry types, so it sends the window an unbroken session
- * would. The book id comes from the route ({@link BookContextService}) and the open chapter from
- * {@link AmbientChapterService}; a chapter tapped on a clarify chip outranks the open one. A book switch
- * keeps the transcript, draws a {@link BookMarkerEntry}, and stops sending the other book's turns.
- *
- * Past the ~700-line ceiling, waived: `entries`, `pending` and the `reset$` unsubscribe are one invariant
- * and stay in one file. No streaming (the citation exists only once the answer completes) and no quota
- * vocabulary (no metering backend exists).
+ * the server's write. A chapter tapped on a clarify chip outranks the open one
+ * ({@link AmbientChapterService}). A book switch keeps the transcript, draws a {@link BookMarkerEntry},
+ * and stops sending the other book's turns. No streaming: the citation exists only once the answer
+ * completes. Past the ~700-line ceiling, waived: `entries`, `pending` and `reset$` are one invariant.
  */
 @Component({
   selector: 'app-product-chat',
@@ -609,8 +602,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   /**
    * ARM "start new"; the first click changes nothing. The second step exists because starting new
    * EMPTIES THE WINDOW: the next question is answered with no memory of what came before, and an author
-   * who did not mean that gets a confusingly amnesiac answer. Nothing is lost (the old conversation
-   * stays listed), so the confirmation asks about a change of thread, not a destruction.
+   * who did not mean that gets a confusingly amnesiac answer. Starting new deletes no stored conversation
+   * (history keeps what was persisted and not deleted), so the confirmation asks about a change of
+   * thread, not a destruction.
    *
    * Refused while a request is in flight, so the armed state cannot be waiting when the answer lands.
    */
@@ -631,14 +625,12 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * Start a new conversation: empty the transcript on screen and stop threading the old one. This is
-   * the ONE way to start fresh. Dropping {@link conversationId} makes the next question mint a new
-   * conversation server-side, so the old one stays listed and nothing is destroyed.
+   * Start a new conversation, the ONE way to start fresh: empty the transcript on screen and drop
+   * {@link conversationId}, so the next question mints a new conversation server-side. Nothing stored
+   * is deleted, but an exchange that was never persisted has no copy left once the transcript is emptied.
    *
-   * Public and safe on its own terms, though the UI reaches it only through the two-step confirmation:
-   * `reset$` cancels anything in flight before the transcript is replaced, so the previous
-   * conversation's answer cannot be appended and its id cannot be adopted. See {@link reset$}.
-   *
+   * Safe on its own, though the UI reaches it only through the two-step confirmation: `reset$` cancels
+   * anything in flight first, so the old conversation's answer cannot be appended nor its id adopted.
    * The composer's text is left alone: it is what the author is about to say.
    */
   startNewConversation(): void {
@@ -767,16 +759,13 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The author answered a clarifying question by tapping a chapter.
+   * The author answered a clarifying question by tapping a chapter. Re-asks the SAME sentence, untouched,
+   * with the chosen chapter as the ambient key: appending "(chapter 3)" would take the server's
+   * explicit-number path, where a 1-based label against the 0-based order can resolve to two chapters.
    *
-   * Re-asks the SAME sentence, untouched, with the chosen chapter as the ambient key. Appending
-   * "(chapter 3)" instead would go through the server's explicit-number path, where a 1-based label
-   * against the 0-based order is ambiguous and can resolve to two chapters; the id resolves exactly one.
-   *
-   * Refused once the book has moved on: the chips outlive their book and `ask` sends the book open now,
-   * so a stale chip would put book A's chapter id on a request about book B, where the server falls back
-   * to the ORDER and grounds the answer in the wrong chapter. The template hides the chips too; both
-   * sides enforce it so one wire change cannot undo it.
+   * Refused once the book has moved on: `ask` sends the book open now, so a stale chip would put book
+   * A's chapter id on a request about book B, where the server falls back to the ORDER and grounds the
+   * answer in the wrong chapter. The template hides stale chips too; keep both guards.
    */
   chooseChapter(
     clarify: { question: string; bookId: string | null },
@@ -979,11 +968,9 @@ export class ProductChatComponent implements AfterViewChecked, OnDestroy {
   }
 
   /**
-   * The transcript as the server should see it: real turns only.
-   *
-   * Faults are excluded: a fail-safe is the assistant declining to speak, and replaying it as an
-   * `assistant` turn would condition the next answer on words it never said. The service then caps how
-   * many turns go on the wire, and the server applies the window it actually reads.
+   * The transcript as the server should see it: real turns only. Faults are excluded: a fail-safe is
+   * the assistant declining to speak, and replaying it as an `assistant` turn would condition the next
+   * answer on words it never said. The service then caps how many turns go on the wire.
    *
    * A resumed conversation reaches this as ordinary `entries` (see `conversation-hydration.ts`), so it
    * produces the window an unbroken session would have sent, which the byte-identity pin asserts. Any

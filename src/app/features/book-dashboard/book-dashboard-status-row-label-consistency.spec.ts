@@ -1,14 +1,10 @@
 /**
- * w8 native sweep follow-up. The GERUND-not-imperative decision (`src/docs/HEBREW_NATIVE_REVIEW.md`, change 11)
- * landed on `book-style-baseline-status-row.component.ts` only; its two siblings on the SAME dashboard
- * screen (`book-review-status-row`, `book-summary-status-row`) still spoke the old imperative until this
- * pass, so `רענון` rendered directly beside `רענן`. Green per-component specs did not catch it because
- * each row asserts only its OWN copy - nothing pinned that the three rows must agree with each other.
- *
- * This suite is that seam: it drives the three status-row components directly (no rendering - the label
- * maps are pure functions of `bookLanguage`) and asserts they answer the SAME word for the SAME
- * build-action, in both languages, so a future copy edit applied to one row cannot silently drift apart
- * from its siblings again.
+ * The three status rows on the dashboard (`book-style-baseline-status-row`, `book-review-status-row`,
+ * `book-summary-status-row`) must speak the SAME Hebrew action labels, all gerunds
+ * (`src/docs/HEBREW_NATIVE_REVIEW.md`, change 11), or `רענון` renders beside `רענן`. Each row's own spec
+ * asserts only its own copy, so this suite pins the agreement: it drives the three components directly
+ * (no rendering - the label maps are pure functions of `bookLanguage`) and asserts they answer the SAME
+ * word for the SAME build-action, in both languages.
  */
 import { TestBed } from '@angular/core/testing';
 import { NEVER } from 'rxjs';

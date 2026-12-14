@@ -302,9 +302,9 @@ describe('AppDock layout (chatbot phase A.1)', () => {
   });
 
   it('the launcher itself is what a click lands on, not the face drawn inside it', () => {
-    // Pins the launcher icon's `pointer-events: none` (app-dock.component.scss), which is load-bearing:
-    // the face fills 48 of the button's 56px, so an icon that swallowed pointer events would swallow
-    // nearly the whole control, and the click handler and accessible name are both on the BUTTON.
+    // Pins the launcher icon's `pointer-events: none` (app-dock.component.scss): the face fills 48 of the
+    // button's 56px, so without it a hit test on nearly the whole control would return the image, not
+    // the BUTTON.
     // Hit-tested at the dead centre, which is the one point the icon certainly covers.
     //
     // THE VISIBILITY LINE BELOW IS WHAT MAKES THIS TEST NON-VACUOUS, and dropping it would silently

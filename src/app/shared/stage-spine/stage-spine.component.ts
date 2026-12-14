@@ -59,40 +59,19 @@ export interface StageActionEvent {
 }
 
 /**
- * THE STAGE SPINE: five stages in canonical order (Import, Book briefs, Developmental review, Chapter
- * editing passes, Export), ONE state vocabulary, every state derived from a payload field in
- * `stage-spine.model.ts`, so nothing is presented as done unless the app computed it. Each row explains
- * itself, names its prerequisite when blocked, and offers the next action.
+ * The stage spine: five stages in canonical order, one state vocabulary, every state derived from a
+ * payload field in `stage-spine.model.ts`. Fully presentational (no services, HTTP or polling): the host
+ * assembles {@link StageSpineSignals} from payloads it already holds.
  *
- * Fully presentational: no services, no HTTP, no polling. The host assembles {@link StageSpineSignals} from
- * payloads it already holds, so mounting a spine costs no request and adds no constructor dependency to a
- * host's TestBed.
- *
- * A VERTICAL LIST, because the panel is 300 to 380px wide and three of the five names are two or more words
- * in both languages. Names wrap: no truncation, no `text-overflow`, no `title` tooltip anywhere.
- * `stage-spine.component.spec.ts` pins that at a 300px host width, in Hebrew and again in English.
- *
- * RTL, both densities: everything MIRRORS with the root `dir`, which follows the BOOK language; nothing here
- * is draggable, anchored or animated toward a corner. The compact pip rail is a plain inline flex row, so
- * canonical order is READING order. PHYSICALLY FIXED: digits (LTR glyphs), the running spinner (a rotation
- * has no direction) and the compact blocked strike (a corner-to-corner stripe is symmetric under
- * mirroring). A count in its own element gets `unicode-bidi: isolate` in the styles; a count inside an
- * `[innerHTML]` sentence (stage 1's import detail, stage 3's findings progress, stage 4's chapter
- * toggle) is wrapped by `isolateDigits` in `stage-spine.copy.ts`. Two counts rendered as
- * plain `{{ }}` text, where a `<span>` would show as text, are NOT isolated: stage 5's
- * `exportNothingWrittenDetail` and stage 2's `chapters-changed` `behindSentence`, whose count the isolated
- * `behind-magnitude` badge also carries.
- *
- * THE FILL IS THE CLAIM. A state is drawn filled in a brand tint only when the app computed something that
- * happened (`ready`, `behind`, `running`, `not-started`); `blocked`, `unavailable`, `per-chapter` and "not
- * known" come from the neutral ramp, unfilled wherever they can be, so a books-list row for a book with
- * nothing done never shows more filled pips than one with work. A compact pip has no visible label, so a
- * blocked pip is also struck through: colour alone is not an accessible signal, and the stripe keeps it
- * apart from the dashed no-signal pips. The spec holds the pip digit, the chip and the prerequisite
- * sentence to 4.5:1 and the pip edge to 3:1.
- *
- * Tokens only (`--pd-*`), no em-dash or en-dash in a user-facing string, no model or provider identity
- * (the `behind` reasons included), and Syncfusion is not touched.
+ * A vertical list for the 300-380px panel: names wrap, never truncate, no `title` tooltip (the spec pins
+ * this at 300px in both languages). RTL: everything mirrors with the root `dir` (the BOOK language).
+ * Physically fixed: digits, the running spinner and the compact blocked strike. A count in its own
+ * element gets `unicode-bidi: isolate`, one in an `[innerHTML]` sentence goes through `isolateDigits`
+ * (`stage-spine.copy.ts`); the plain-text counts of `exportNothingWrittenDetail` and `behindSentence` are not.
+ * THE FILL IS THE CLAIM: only `ready`, `behind`, `running` and `not-started` are filled in a brand tint;
+ * the rest use the unfilled neutral ramp, and a compact blocked pip is also struck through, since colour
+ * alone is not accessible. The spec holds the digit, chip and prerequisite sentence to 4.5:1 and the pip
+ * edge to 3:1. Tokens only, no em- or en-dash in user-facing text, no model or provider identity.
  */
 @Component({
   selector: 'app-stage-spine',

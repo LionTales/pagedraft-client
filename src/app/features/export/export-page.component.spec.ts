@@ -727,15 +727,10 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
 
     /**
-     * Pins the CLAIM the sentences make. The assertions above compare rendered text to the constant the
-     * component renders, which proves the wiring (this fault code, this language, this row) and says
-     * nothing about the words.
-     *
-     * <p>The wording is a rule: the exporter's test is "no renderable block", not a word count, so a
-     * chapter imported from a DOCX and never opened HAS words in it and still cannot be put in a file.
-     * `stage-spine.copy.ts` states the same thing; the two surfaces must not contradict each other over
-     * one server condition.</p>
-     *
+     * Pins the CLAIM the sentences make; the tests above compare rendered text to the same constant, which
+     * pins only the wiring. The exporter's test is "no renderable block", not a word count, so a chapter
+     * imported from a DOCX and never opened HAS words and still cannot go into a file. `stage-spine.copy.ts`
+     * makes the same claim, and the two surfaces must not contradict each other.
      * <p>The English is pinned by literal; the Hebrew is pinned only by the phrase that carries the claim,
      * because it is still `// DRAFT he` and the owner's native sweep is expected to reword around it.</p>
      */

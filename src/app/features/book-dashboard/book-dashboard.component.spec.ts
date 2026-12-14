@@ -2052,24 +2052,15 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
 });
 
 /**
- * The localized error labels must actually render, never a transport string.
+ * BookService has no catchError and the app registers no HttpInterceptor (provideHttpClient() is bare in
+ * app.config.ts), so every error reaching the handlers is an HttpErrorResponse whose `message` Angular
+ * always fills: `err.message || label` would show an English transport string in a Hebrew card.
  *
- * BookService wraps nothing in catchError and the app registers no HttpInterceptor (app.config.ts calls
- * provideHttpClient() bare), so every error reaching the handlers is an HttpErrorResponse whose `message`
- * Angular ALWAYS generates non-empty. A `err.message || label` would never reach the label and would show
- * a raw English transport string inside a Hebrew right-to-left card.
- *
- * These specs use a REAL HttpErrorResponse rather than a hand-rolled object, so the `message` under test is
- * the one Angular actually produces; a precondition on every case asserts it is populated, which keeps the
- * block from passing vacuously against an empty-message error.
- *
- * Every request is answered through a Subject held open, and no bookId/language change happens between the
- * request and the error, so the stale guard at the top of each handler PASSES and the assertions really
- * reach the message line.
- *
- * The body cases assert the label wins over the SERVER STRING too: this API has no user-presentable error
- * body (every deliberate one is `{ error: "..." }` or a bare string, English-only, none with a `message`
- * field), so the card shows the label whatever the body is and the body stays in the console.
+ * Fixtures: a REAL HttpErrorResponse, with a precondition that its `message` is populated, so no case
+ * passes against an empty message. Each request is answered through a Subject held open, with no
+ * bookId/language change before the error, so each handler's stale guard passes and the assertions reach
+ * the message line. The body cases pin the label over the server string: no error body this API sends
+ * is user-presentable.
  */
 describe('BookDashboardComponent surfaces localized error messages, not transport text (c03)', () => {
   let component: BookDashboardComponent;
@@ -2228,23 +2219,16 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
 });
 
 /**
- * THE REAL TRANSITION, not a first mount: a book whose language changes while the dashboard stays
- * mounted and both status rows already hold a loaded status.
+ * A language change while the dashboard stays mounted and both status rows hold a loaded status. Each
+ * row resets from `ngOnChanges`, inside this component's change-detection pass, and a synchronous publish
+ * would make this host replace `spineSignals`, which `<app-stage-spine>` (declared above the rows) has
+ * already been checked against. That does not throw NG0100 (`devModeEqual` treats two non-iterable
+ * objects as equal), so these cases assert that the mounted spine holds the host's current
+ * `spineSignals` and that it describes the new language.
  *
- * The hosted rows reset their context from `ngOnChanges`, which runs INSIDE this component's
- * change-detection pass. The reset nulls the row's status, the row publishes it, and this host assigns a
- * new `spineSignals` object - a binding that `<app-stage-spine>` (declared ABOVE the rows in the template)
- * has already been checked against in the same pass.
- *
- * This does NOT throw NG0100: Angular's dev-mode verification pass compares with `devModeEqual`, which
- * treats any two non-iterable objects as equal, and `spineSignals` is an object. What is observable is the
- * write itself: the mounted spine is left holding an object the host has already replaced. That is what
- * these cases assert, plus the row-level rule (in the two row specs) that the publish must land outside
- * the pass, which keeps the first primitive the host derives from a row status from becoming a hard error.
- *
- * The `===` early-return in each row's status setter keeps a FIRST MOUNT quiet (null -> null does not
- * publish). These cases load a status first, so the reset is a real value change, and then drive the
- * switch the way the editor does.
+ * Each row's status setter returns early on `===`, so a first mount (null -> null) publishes nothing.
+ * These cases load a status first, so the reset is a real value change, then switch the language the
+ * way the editor does.
  */
 describe('BookDashboardComponent survives an in-session language change with loaded row statuses (c03)', () => {
   let component: BookDashboardComponent;

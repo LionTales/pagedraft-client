@@ -454,22 +454,14 @@ export class CharacterRegisterComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * The one sentence that says what the numbers mean, one per state, in this order:
-   *   - no chapters (`coverageNoChapters`): nothing to reflect yet; the server calls this NOT complete.
-   *     Tested FIRST, because this state also has an empty ledger.
-   *   - not complete, register exists, ledger empty (covered and stale both 0) (`coveragePreLedger`): a
-   *     register built before per-chapter tracking. Without its own sentence the card reads "0 of 80"
-   *     above the characters it found. Kept inside the `!isComplete` arm so it can never take the
-   *     all-unscannable state, where "counted from here on" is a promise the server cannot keep.
-   *   - not complete otherwise (`coverageGrows`): fills in as analyses that read the register run; never
-   *     dressed up as nearly done.
-   *   - complete, something covered (`coverageComplete`): every chapter that CAN contribute has, up to the
-   *     extraction pre-pass's word cap on its current text.
-   *   - complete, nothing covered (`coverageNothingToRead`): every chapter is unscannable, so complete
-   *     means nothing to read, not a full register.
-   * The other combinations cannot occur (`CharacterRegisterCoverage.Summarize`,
-   * `CharacterRegisterService.GetAsync`): `isComplete` needs chapters and zero stale, and a never-built
-   * register has an empty ledger. Every input is a SERVER field; nothing reads `characters`.
+   * One sentence per coverage state. Branch order is load-bearing:
+   *   - no chapters (`coverageNoChapters`) is tested FIRST, because that state also has an empty ledger;
+   *   - not complete, register exists, ledger empty (`coveragePreLedger`): a register built before
+   *     per-chapter tracking. Keep it inside the `!isComplete` arm so it never takes the all-unscannable
+   *     state; then `coverageGrows` (not complete), `coverageComplete` (complete, something covered),
+   *     `coverageNothingToRead` (complete, nothing covered: every chapter is unscannable).
+   * Other combinations cannot occur (`CharacterRegisterCoverage.Summarize`): `isComplete` needs chapters
+   * and zero pending and stale. Every input is a server field; nothing reads `characters`.
    */
   get coverageStatusLabel(): string {
     const c = this.coverage;

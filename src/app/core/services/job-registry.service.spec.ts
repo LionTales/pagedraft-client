@@ -640,7 +640,6 @@ describe('JobRegistryService', () => {
       expect(jobById('chap-ok')?.kind).toBe('proofread');
     });
 
-    // Language forwarding + base-code normalization.
     describe('language forwarding + normalization', () => {
       it('forwards the given language verbatim to all three status reads', () => {
         const summary = makeSummaryStub();
@@ -671,7 +670,6 @@ describe('JobRegistryService', () => {
       });
     });
 
-    // Supersession: a rapid A->B switch must not track A's jobs.
     it('supersedes an in-flight reattach: A resolves after B and A jobs are NOT tracked', () => {
       // Book A's summary status read is held open on a Subject so it resolves AFTER B's reattach starts.
       // The Subject emits the STATUS object shape the seam maps over ({ activeBuildJobId }).

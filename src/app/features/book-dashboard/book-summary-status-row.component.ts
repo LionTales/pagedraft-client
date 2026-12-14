@@ -331,8 +331,9 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
       error: () => {
         // Drop a stale failure after the user switched books OR languages, exactly as the next handler does.
         if (this.bookId !== bookId || this.summaryLanguage !== lang) return;
-        // The status stays null (this row must not describe briefs it could not read); the error and retry
-        // render in its place. Setting the latch also publishes `statusUnreadable`, which is how the host
+        // A first read that fails leaves the status null (this row must not describe briefs it could not
+        // read) and the error and retry render in its place; a failed refresh keeps the last status read,
+        // and the retry shows only while the row's state reads `unknown`. Setting the latch also publishes `statusUnreadable`, which is how the host
         // learns the read is over and failed rather than still running.
         this.bookSummaryStatusError = true;
         this.cdr.detectChanges();
@@ -695,15 +696,13 @@ export class BookSummaryStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Build estimate sentence for the consent prompt, e.g. "~3 chapters, ~2 min". Hebrew gives both counts
-   * a singular form; English only the chapters (minutes are always "min").
+   * Build estimate sentence for the consent prompt, e.g. "~3 chapters, ~2 min".
    *
    * The chapter figure is the smaller of the server's `chaptersToBuild` and `chaptersWithText`: the server
    * counts an EMPTY chapter as needing a brief forever, though `ChapterBriefService.LoadOrBuildChapterBriefAsync`
    * never builds one from blank text. A null `chaptersWithText` (not known) leaves the server's figure.
-   * Zero chapters means zero minutes (an already-fresh rebuild is a server no-op); the one-minute floor only
-   * keeps a real small build from rounding to "~0 min". The seconds stay as the server computed them, a
-   * conservative estimate under a `~`: re-deriving them here would copy the server's formula.
+   * Zero chapters means zero minutes; otherwise minutes floor at one so a small build never reads "~0 min".
+   * The seconds stay as the server computed them: re-deriving them here would copy the server's formula.
    */
   get bookSummaryConsentEstimate(): string {
     const s = this.bookSummaryStatus;

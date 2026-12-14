@@ -616,11 +616,11 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * This panel keeps its `runSubscription` across a chapter switch (a run outlives the surface), so a
    * terminal can be HEARD BY A SURFACE THAT HAS MOVED ON. The service then holds nothing (a subscriber
    * existed), and writing `runError` directly would show a chapter A failure under chapter B, to be wiped
-   * by the next context change. So {@link recordRunErrorForOrigin} banners it now when the captured origin
-   * is on screen, and otherwise holds it here for {@link consumeUnheardRunTerminal} to claim when the
-   * reader returns, with the service slot's trigger, scoping and single-shot rule, so the two cannot both
-   * show one failure. Per-instance, because this state exists only while the instance that heard the
-   * terminal is alive. A null `runOriginChapterId` (no origin ever captured, e.g. a terminal driven
+   * by the next context change. So {@link recordRunErrorForOrigin} banners it now when the origin's chapter
+   * and scene are on screen (book and type are not compared on that path), and otherwise holds it here for
+   * {@link consumeUnheardRunTerminal}, which claims it once, only on a match of book, chapter, scene and
+   * type, as the service slot does, so the two cannot both show one failure. Per-instance, because this
+   * state exists only while the instance that heard the terminal is alive. A null `runOriginChapterId` (no origin ever captured, e.g. a terminal driven
    * straight into {@link handleRunEvent}) counts as on origin.
    */
   private heldRunErrorForOrigin: {
@@ -1790,8 +1790,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   /**
-   * Canonical language code (lowercase base code, e.g. `en-US` -> `en`) sent to every language-keyed
-   * server call (chunk thresholds, run context). It uses the reattach seam's `normalizeLang`, so a
+   * Canonical language code (lowercase base code, e.g. `en-US` -> `en`) sent with the chunk-threshold
+   * fetch and the run context; the style-baseline read uses `baselineLanguage` instead. It uses the
+   * reattach seam's `normalizeLang`, so a
    * locale-tagged bookLanguage (`He`, `en-US`) cannot diverge the chunk-threshold fetch from the run.
    */
   private get language(): string {

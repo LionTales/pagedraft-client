@@ -1,30 +1,17 @@
 /**
  * Every user-facing string the product-chat drawer can put on screen.
  *
- * Identity: the assistant is Show / שואו, named by `drawerTitle` (see the comment on its union member),
- * by `roleAssistant` on each of its turns and by `inFlight` while it works. His face renders ONCE PER
- * CHROME SURFACE: `show-tab.png` on the dock's tab, `show-header.png` on the closed dock's launcher and
- * in the chat's empty state. An in-pane header under the tab would state the same fact twice, so there
- * is none, and a fourth chrome mount is out. The one scoped exception is the transcript, where a 20px
- * `show-header.png` sits in `.pc-role` on every assistant turn, pending one included: there it is
- * SPEAKER ATTRIBUTION among alternating turns, which the single tab cannot do. It carries `alt=""` + `aria-hidden="true"` because `roleAssistant` beside it already names him, and a
- * screen reader would otherwise announce him twice per turn.
- *
- * Voice: the chrome speaks in the FIRST PERSON, as Show, so a refusal (this assistant's normal, correct
- * behaviour) reads as a promise kept, not a malfunction; the empty state carries that honesty sentence
- * before the first refusal. This layer never rewords a refusal: its text is the server's, set by the
- * system prompt. The example chips are retrieval inputs (see their keys).
- *
- * {@link ChatStringKey} is a CLOSED union and both maps are `Record<ChatStringKey, string>`, so a typo'd
- * key or a key missing in one language fails the build. The chat is APP-LEVEL chrome: its language is
- * the app's, Hebrew by default, never the book's, since the drawer opens on routes with no book.
- *
+ * Show / שואו is named by `drawerTitle`, by `roleAssistant` on each turn and by `inFlight`. His face
+ * renders once per chrome surface (`show-tab.png` on the dock's tab, `show-header.png` on the closed
+ * dock's launcher and the empty state); add no in-pane header or fourth mount. The exception is the 20px
+ * `show-header.png` in `.pc-role` on each assistant turn (speaker attribution), `alt=""` + `aria-hidden`
+ * because `roleAssistant` already names him. The chrome speaks as Show, in the first person, and never
+ * rewords a refusal: that text is the server's. {@link ChatStringKey} is closed and both maps are
+ * `Record<ChatStringKey, string>`, so a missing key fails the build. Language is the app's (Hebrew by
+ * default), never the book's: the drawer opens on routes with no book.
  * Hebrew here is DRAFT and needs native-speaker review. No em-dash in any user-facing string; both
  * are pinned by `chat-strings.spec.ts`.
- *
- * Deliberately absent: token or quota counts and a "customize the assistant" affordance (no metering
- * backend or settings surface exists to back them). History-panel strings live in `history-strings.ts`
- * and launcher/close/widen copy in `dock-strings.ts`: strings travel with the control they name.
+ * History-panel strings live in `history-strings.ts`, launcher/close/widen copy in `dock-strings.ts`.
  */
 
 import {

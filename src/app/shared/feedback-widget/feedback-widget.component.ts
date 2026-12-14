@@ -28,44 +28,19 @@ import {
 } from '../../core/i18n/feedback-strings';
 
 /**
- * THE VOTE WIDGET: a thumbs pair with an optional note, mounted on Show's answers and built so another
- * mount is one line.
- *
- * A host supplies {@link area}, {@link targetType} and {@link targetId}; everything else a vote needs
- * (voter, route, open book and chapter, UI locale) is assembled by {@link FeedbackService}. No chat
- * vocabulary belongs here: `feedback-widget-mountability.spec.ts` drives a full vote on a dummy target
- * with no chat services in the TestBed.
- *
- * A null/blank {@link targetId} renders NOTHING: an answer whose persistence write faulted has no
- * message id, so a vote on it could never be stored, and the widget is absent rather than dead. The
- * guard lives here so no host has to remember it. A FAILED answer that did persist gets the widget: a
- * thumbs-down on a refusal is signal, so nothing here looks at whether the target succeeded.
- *
- * Optimistic, but it converges to the server; it must never keep a state the server rejected:
- *  1. {@link pending} holds the optimistic value, {@link saved} the SERVER'S answer, and what renders is
- *     `pending ?? saved`, so a revert is the one assignment `pending = undefined`. `undefined` means "no
- *     optimistic value", `null` means "optimistically show NO vote" (a retract in flight).
- *  2. Every failure arm reverts and raises a NON-BLOCKING notice; nothing retries automatically.
- *  3. A GENERATION COUNTER drops stale landings: every action takes `gen = supersede()` and every callback
- *     returns when `gen !== generation`, so a slow up-vote landing after a fast down-vote cannot write the
- *     old verdict over the new one (both are successes, so `pending`/`saved` alone cannot catch it).
- *
- * The thumbs are NEVER disabled while a vote is in flight (a lock would take back what the optimistic
- * update gave), so two requests can be open at once and the counter alone settles the widget on the
- * NEWEST action. The note editor IS locked during its save ({@link savingNote}), so a double press cannot
- * let a second answer decide the field; that lock belongs to the save, so {@link supersede} releases it.
- * Cost: with no stored row yet, pressing the lit thumb cannot retract (no id to delete by) and is a
- * no-op for one round trip.
- *
- * It does NOT read a stored vote back on mount, so a reload shows an unvoted widget. The only reads of
- * stored rows are the flag-gated triage endpoints (the list has no per-target filter, the detail is keyed
- * by feedback id), and neither may be a dependency (`POST`/`DELETE` are ungated so voting works with
- * triage hidden). Re-voting is an upsert on the same key, so nothing duplicates. Closing this needs an
- * ungated read keyed on (target, voter).
- *
- * The host sets its OWN `dir` from {@link lang} and the popover uses logical inline properties, so it
- * opens off the chrome's edge even inside Show's answer bubble, whose `dir` follows the SERVER's answer
- * language.
+ * The vote widget: a thumbs pair with an optional note. A host supplies {@link area}, {@link targetType}
+ * and {@link targetId}; {@link FeedbackService} assembles the rest, and no chat vocabulary belongs here
+ * (`feedback-widget-mountability.spec.ts`). A null/blank `targetId` renders NOTHING (a vote with no
+ * message id could never be stored); a failed answer that persisted still gets the widget.
+ * Optimistic, but it never keeps a state the server rejected:
+ *  1. {@link pending} holds the optimistic value, {@link saved} the server's; what renders is `pending`
+ *     whenever it is not `undefined`, else `saved`, so a revert is `pending = undefined`. `null` means
+ *     "optimistically show NO vote" (a retract in flight) and hides a stored vote.
+ *  2. Every failure arm reverts and raises a non-blocking notice; nothing retries automatically.
+ *  3. Every action takes `gen = supersede()` and every callback returns when `gen !== generation`, so the
+ *     widget settles on the NEWEST action. Thumbs never lock in flight; a note save locks the editor.
+ * No stored vote is read back on mount, so a reload shows an unvoted widget. The host's `dir` comes from
+ * {@link lang}, so the popover opens off the chrome's edge, not the answer bubble's (`dir` = answer language).
  */
 @Component({
   selector: 'app-feedback-widget',
@@ -184,18 +159,12 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   }
 
   /**
-   * Begin a new action and CANCEL every response still in flight: bumping {@link generation} makes each
-   * open request's `gen !== this.generation` guard fire. Anything a cancelled request would have lowered
-   * must be lowered HERE, because its handlers return above their own lowering line on that very check.
-   * {@link savingNote} is such a flag: left alone, the form's disabled bindings and {@link cancelNote}'s
-   * guard would strand a dead form reading "saving".
-   *
-   * One direction only: cancelling a save makes `savingNote` false, but false does not mean no request
-   * is open on the wire; its response is dropped by the same guard.
-   *
-   * The flag is all this owns. The editor and draft belong to the superseding action: {@link vote} keeps
-   * the editor OPEN with the draft (a flip keeps the stored note), {@link retract} CLOSES it (the draft
-   * survives until its success arm clears it), {@link ngOnChanges} resets both for the new target.
+   * Begin a new action and cancel every response in flight: bumping {@link generation} fires each open
+   * request's `gen !== this.generation` guard. A flag a cancelled request would have lowered must be
+   * lowered here, since its handlers return before lowering it: {@link savingNote} is one, or the form
+   * strands reading "saving". False then does not mean no request is open; its response is dropped by
+   * the same guard. The editor and draft belong to the superseding action ({@link vote} keeps the editor
+   * open, {@link retract} closes it, {@link ngOnChanges} resets both).
    */
   private supersede(): number {
     this.savingNote = false;

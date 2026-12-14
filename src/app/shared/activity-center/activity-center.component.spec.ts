@@ -282,7 +282,7 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     });
   });
 
-  // A whole-book run is ONE row.
+  // A whole-book run is ONE row while it runs; a child outliving its ended parent gets its own.
 
   describe('whole-book proofread children (c03)', () => {
     it('folds the run\'s chapter children into the run\'s row; an unrelated job keeps its own', () => {

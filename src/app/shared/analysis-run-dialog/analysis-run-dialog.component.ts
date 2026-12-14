@@ -465,15 +465,13 @@ export class AnalysisRunDialogComponent implements OnChanges, AfterViewChecked, 
   }
 
   /**
-   * Is this run OWNED by the registry, i.e. genuinely in state (b)?
+   * Is this run OWNED by the registry, i.e. genuinely in state (b)? The ONE predicate behind the
+   * `'tracked'` arm of {@link state} and the fence on every `(a) -> (c)` arm in {@link onRunEvent}.
    *
-   * The ONE predicate behind the `'tracked'` arm of {@link state} and the fence on every `(a) -> (c)` arm
-   * in {@link onRunEvent}. Not "an id was captured": `'job-started'` reaches this dialog whether or not
-   * `AnalysisRunOrchestrationService.publishJobToRegistry` published the job (it declines without a
-   * bookId), and an id with no registry row is state (a) with the start budget already cancelled, so
-   * only the run's own stream can still resolve the card. "(b) -> (c) is the registry's call alone" is
-   * what this tests. Both conjuncts are kept (`trackedJob !== null` alone is equivalent today) so this
-   * stays the definition of state (b) if `trackedJob`'s writers change.
+   * Not "an id was captured": `'job-started'` arrives even when the orchestration service's
+   * `publishJobToRegistry` declined the job (no bookId), and an id with no registry row is state (a) with
+   * the start budget already cancelled, so only the run's own stream can still resolve the card. Keep
+   * both conjuncts, so this stays the definition of state (b) if `trackedJob`'s writers change.
    */
   private get registryOwnsRun(): boolean {
     return this.jobId !== null && this.trackedJob !== null;
@@ -521,15 +519,14 @@ export class AnalysisRunDialogComponent implements OnChanges, AfterViewChecked, 
   }
 
   /**
-   * Message. In (a) the raw `'status'` text is the only source there is (composed by
-   * `AnalysisRunOrchestrationService` in this book's language). From (b) on, the message is COMPOSED
-   * HERE from the tracked job's STATUS, by {@link runDetail}. Never render `job.message`: it is the
-   * backend's raw English prose (`Running chunk 2/10`), which is not chrome and would sit inside RTL
-   * Hebrew chrome.
+   * Message. In (a) the raw `'status'` text is the only source (composed by
+   * `AnalysisRunOrchestrationService` in this book's language). From (b) on it is COMPOSED HERE from the
+   * tracked job's STATUS, by {@link runDetail}. Never render `job.message`: it is the backend's raw
+   * English prose (`Running chunk 2/10`), which would sit inside RTL Hebrew chrome.
    *
-   * `terminal.message`, when set, wins: that path carries a CLIENT-composed localized sentence,
-   * or a `{ error }` body the API deliberately sent to explain a rejection. A registry terminal
-   * ((b) -> (c)) latches an EMPTY message on purpose (see `attachToJob`) so this composes instead.
+   * A set `terminal.message` wins: a CLIENT-composed localized sentence, or a `{ error }` body the API
+   * sent to explain a rejection. A registry terminal latches an EMPTY message (see `attachToJob`) so
+   * this composes instead.
    */
   get message(): string {
     if (this.terminal) return this.terminal.message || this.runDetail(this.terminal.status);
@@ -627,11 +624,9 @@ export class AnalysisRunDialogComponent implements OnChanges, AfterViewChecked, 
    * Minimize: the job keeps running and stays visible in the Activity Center. Emits the geometry seam
    * BEFORE hiding, so the animation owner still has a live card to measure.
    *
-   * A SYNC run cannot minimize, and tracking it behind a client-minted id to earn the gesture is
-   * rejected: it dies with a reload (an in-flight XHR) while the Activity Center promises survival; it
-   * persists with a NULL JobId, so `getActiveAnalysisJobs` can never reattach it; and `track()` would
-   * poll an id the server never minted, 404 and finalize the run as 'failed'. So `minimizeRequested`
-   * fires only from here, only in state (b). The full argument is in
+   * `minimizeRequested` fires only from here, only in state (b). A SYNC run cannot minimize, even behind
+   * a client-minted id: it dies with a reload, persists with a NULL JobId `getActiveAnalysisJobs` cannot
+   * reattach, and `track()` would 404 on the id and fail the run. See
    * `docs/FRONTEND_ARCHITECTURE_NOTES.md`, "The run dialog is modal only while the run is LIVE".
    */
   minimize(): void {
@@ -744,14 +739,12 @@ export class AnalysisRunDialogComponent implements OnChanges, AfterViewChecked, 
 
   /**
    * Engage: remember what had focus, make everything outside this dialog inert, move focus onto the
-   * overlay container, and KEEP it there. The container rather than the first button, so a screen reader
-   * announces the dialog itself (its `role`/`aria-modal`/`aria-label`) before any control, and so the
-   * very first Escape or Tab is already ours.
+   * overlay container (not the first button, so a screen reader announces the dialog itself and the
+   * first Escape or Tab is already ours), and KEEP it there.
    *
    * One `focus()` is not enough: in the editor Syncfusion takes focus back to its hidden text-target
-   * iframe, which `inert` does not reach (a nested browsing context), and from there neither key binding
-   * on `.rd-overlay` can fire. So focus is CONTAINED for as long as the modality lasts:
-   * {@link containFocusWithin} owns the listeners, this method owns only the lifetime, and
+   * iframe, which `inert` does not reach. So focus is CONTAINED while the modality lasts:
+   * {@link containFocusWithin} owns the listeners, this method only the lifetime, and
    * {@link releaseModality} stays the one idempotent teardown.
    */
   private engageModality(): void {
@@ -777,19 +770,13 @@ export class AnalysisRunDialogComponent implements OnChanges, AfterViewChecked, 
   }
 
   /**
-   * Release: remove every `inert` attribute we added, stop trapping, and give focus back.
+   * Release: remove every `inert` attribute we added, stop trapping, and give focus back. Idempotent: the
+   * `(b) -> (c)` transition (via {@link syncModality}), {@link minimize}, {@link setOpen}, `ngOnChanges`
+   * when the HOST writes `open = false`, and `ngOnDestroy` all call it.
    *
-   * Idempotent, because it has several callers: the `(b) -> (c)` transition (via
-   * {@link syncModality}, since no user gesture drives that one), {@link minimize}, {@link setOpen},
-   * `ngOnChanges` when the HOST writes `open = false`, and `ngOnDestroy`. Releasing only on dismiss
-   * would leave a live focus trap and an inert page behind a card that claims `aria-modal="false"`.
-   *
-   * ORDER IS LOAD-BEARING: the focus containment is released FIRST. It is a document-level listener that
-   * pulls focus back into the host, so a restore made while it is installed is undone by it.
-   *
-   * Focus is restored only when it is still inside this dialog, on `body`, or nowhere (`focusIsOurs`):
-   * if the user has moved focus into the document, yanking it back would be worse than not restoring.
-   * Do not widen it to restore unconditionally.
+   * ORDER IS LOAD-BEARING: release the focus containment FIRST; its document-level listener would undo
+   * the restore. Focus is restored only when it is still inside this dialog, on `body`, or nowhere
+   * (`focusIsOurs`): yanking it back from the document is worse than not restoring. Do not widen it.
    */
   private releaseModality(): void {
     if (!this.modalActive) return;
@@ -927,21 +914,14 @@ export class AnalysisRunDialogComponent implements OnChanges, AfterViewChecked, 
   }
 
   /**
-   * May this event pass the single-resolve guard and replace a PROVISIONAL terminal?
+   * May this event replace a PROVISIONAL terminal? Only a start-budget expiry is provisional: the client
+   * stopped WAITING but the run was not cancelled, so its late outcome, off this run's own stream, may
+   * replace it. Requires `!registryOwnsRun`; a terminal from a genuine server error stays permanent.
    *
-   * Only a start-budget expiry is provisional: the client composed it because it stopped WAITING, and it
-   * does not cancel the run (there is no cancel endpoint), so a late result can still arrive and the
-   * panel renders it. Without this the card would keep contradicting the panel below it, permanently.
-   * It is not a hole in "(b) -> (c) is the registry's call alone": it requires `!registryOwnsRun`, and
-   * the superseding event is this run's own outcome, off the same stream.
-   *
-   * Allowed: `sync-result` / `job-result` / `streaming-complete` (the run SUCCEEDED) and an `error`
-   * without `startBudgetExpired` (the server answered and the run FAILED). Refused: `status`
-   * (client-composed, proves nothing), `progress` (ignored everywhere here), `run-finished` (would
-   * replace the expiry's actionable copy with less), `result-dropped` (the editor's reconcile already
-   * closes a terminal card at a context switch), `job-started` (not an outcome), a second expiry.
-   * A terminal from a genuine server error stays permanent. The flag is fenced here AND in
-   * {@link retractExpiredStartBudgetTerminal}: a mutation test of the fence must remove both copies.
+   * Allowed: `sync-result` / `job-result` / `streaming-complete` (SUCCEEDED) and an `error` without
+   * `startBudgetExpired` (FAILED). Refused: `status` (proves nothing), `progress`, `run-finished` (less
+   * actionable copy), `result-dropped`, `job-started` (not an outcome) and a second expiry. The flag is
+   * also checked in {@link retractExpiredStartBudgetTerminal}.
    */
   private supersedesExpiredStartBudget(event: AnalysisRunEvent): boolean {
     if (!this.terminalIsExpiredStartBudget || this.registryOwnsRun) return false;

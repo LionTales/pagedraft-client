@@ -348,7 +348,8 @@ export class LinguisticResultComponent implements OnChanges {
     // Prefer structuredResult, but fall back to resultText: some LinguisticAnalysis results store the
     // JSON only in resultText (as LineEditParserService also handles), and the History tab does not
     // render the raw resultText blob, so without this fallback valid output would show a false
-    // "could not parse" state. parseFailed only when neither source yields valid JSON.
+    // "could not parse" state. The source is structuredResult when it is not blank, else resultText;
+    // parseFailed when that one source is not a JSON object.
     const rawJson = result.structuredResult?.trim()
       ? result.structuredResult
       : (result.resultText?.trim() ? result.resultText : '');

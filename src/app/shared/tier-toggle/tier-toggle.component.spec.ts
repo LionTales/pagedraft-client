@@ -1,20 +1,16 @@
 /**
- * The shared tier toggle. The behaviour under test is mostly what the surface REFUSES to do:
- *  - it never names a provider, a model or a version (model identity is internal IP);
- *  - it never shows four independent toggles for four analysis types that are secretly one setting;
- *  - it never commits 'thinking' without the consent step WHEN THE SERVER ASKS FOR ONE, and never renders a
- *    consent step when it does not;
- *  - it never renders a dead option without a reason;
- *  - it never repaints an older snapshot over a newer one.
+ * The shared tier toggle. Most of what is tested is what the surface REFUSES to do: name a provider, a
+ * model or a version (model identity is internal IP); show separate toggles for analysis types that are
+ * one setting; commit 'thinking' without the consent step when the server asks for one, or render that
+ * step when it does not; render a dead option without a reason; repaint an older snapshot over a newer one.
  *
- * he/en parity and RTL are asserted here rather than left to the browser gate because a missing key falls
- * back to the KEY NAME in this codebase's label() idiom, which reads like a real English string.
+ * he/en parity and RTL are asserted here because a missing key falls back to the KEY NAME in label(),
+ * which reads like a real English string.
  *
- * The suite drives the REAL `AiTierService` over `HttpTestingController`. The answer this control paints is
- * owned by the service and shared by every toggle mounted on the book, so a spy standing in for the service
- * would stub out the ordering rules under test (which answer supersedes which) and let a component that
- * paints nothing pass. The testing backend also keeps a request OPEN across assertions, the window every
- * race here lives in; `req.cancelled` is the fact that the request is no longer in flight.
+ * The suite drives the REAL `AiTierService` over `HttpTestingController`: the service owns the painted
+ * answer and shares it across every toggle on the book, so a spy would stub out the ordering rules under
+ * test (which answer supersedes which). The testing backend keeps a request OPEN across assertions, the
+ * window every race here lives in; `req.cancelled` means the request is no longer in flight.
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Component, SimpleChange } from '@angular/core';
@@ -1020,15 +1016,11 @@ describe('TierToggleComponent shared per-book state (tier-ux-rework fixes c02)',
   }
 
   /**
-   * The live shape: the book default is thinking and LinguisticAnalysis is riding it.
-   *
-   * FIXTURE FIDELITY: the sibling whose PILL has to move is an ALLOWLISTED task. `effectiveTier` is the
-   * tier that will actually ROUTE and BookReview / LineEdit are outside `AiTierPolicy.TieredTasks`: the
-   * server reads them `fast` + `taskNotEligible` whatever the book default says, so a BookReview pill
-   * cannot witness a repaint, and overriding it to `thinking` + `ready` is a payload production cannot
-   * produce. BookReview is still mounted as the second toggle where the property is about the CHANNEL, not
-   * the pill (one GET per page load, adoption, in-flight isolation, per-instance error and saving state),
-   * which is the dashboard's real pairing.
+   * The live shape: the book default is thinking and LinguisticAnalysis rides it. The pill that moves is
+   * an ALLOWLISTED task: BookReview and LineEdit are outside `AiTierPolicy.TieredTasks`, so the server
+   * reads them `fast` + `taskNotEligible` whatever the default, and a BookReview pill cannot witness a
+   * repaint. BookReview is still the second toggle where the test is about the shared CHANNEL (one GET,
+   * adoption, in-flight isolation, per-instance error and saving state): the dashboard's real pairing.
    */
   function bookOnThinking(): BookAiTierDto {
     return withTask(makeDto({ tier: 'thinking' }), 'LinguisticAnalysis', {

@@ -1,7 +1,7 @@
 # Code Review Report - client code-comments sweep
 
 ## Scope reviewed
-- Plans: workspace `.cursor/plans/_todo/client-code-comments-2026-12-13.plan.md` (kit plan `code-comments-2026-12-10`, todo c05) and its `.findings.md`.
+- Plans: workspace `.cursor/plans/_archive/client-code-comments-2026-12-13.plan.md` (kit plan `code-comments-2026-12-10`, todo c05) and its `.findings.md`.
 - Pending files: 58 modified, 0 untracked, 0 commits ahead of `origin/master` 5613b9a; pagedraft-client only.
 - Feature purpose: bring the 54 most comment-heavy files (plus 4 pointer fixes) to `.claude/rules/code-comments.md`: comments state the rule, not the history. Comments only.
 - Lenses: matched by path, loaded, not applicable (no code line changed): `ai-llm` (forced by the overlay), `crud-billing-concurrency`, `fe-optimistic-async`, `fe-rendered-output`. Skipped: `android-compose`, `be-heuristic-classifier`, `build-release-packaging`, `catalog-config`, `tooling-cli`. Overlay lenses applied: pagedraft-client (items 1-9 have no surface in a comment-only diff).
@@ -36,7 +36,7 @@ None.
    The sample's rate (7 in about 424 blocks) suggests about 1-2% of the sweep's rewritten blocks still carry a wrong claim; the full second read did not reach zero.
 
 ## P3 - Nit / polish
-1. **Over-budget comment blocks** (shrunk by the sweep, still over the rule's budget; `check` does not flag them because they did not grow). Follow-up todo `fe-f06`:
+1. **Over-budget comment blocks** (shrunk by the sweep, still over the rule's budget; `check` does not flag them because they did not grow). Trimmed in this PR after CodeRabbit's first review raised the same class; the trimming passes corrected 5 more false claims on the way:
    - product-chat.component.ts: class header 72-93 (20 lines); `startNewConversation` 633-643, `chooseChapter` 769-780, `historyForServer` 981-991.
    - issue-panel.component.ts: `canDetect` 358-371 (one line about 170 chars), `emptyStateLine` 522-537, `isExpectedAbsence` 492-502.
    - stage-spine.model.ts: `deriveExport` 576-600, `buildInputsFor` 280-301, `deriveReview` 457-477, `deriveImport` 349-366.
@@ -76,4 +76,7 @@ Not required: no render-asserting test and no CI-only input added.
 **Must-fix (P0):** none.
 **Should-fix (P1):** none.
 **Worth scheduling (P2):** done in this review.
-**Nit (P3):** follow-up todo `fe-f06` (over-budget blocks); marker-line ids wait on the owner.
+**Nit (P3):** over-budget blocks trimmed in this PR; marker-line ids wait on the owner.
+
+## CodeRabbit round 1
+27 review-body items: 12 false or overstated claims fixed (run-error origin predicates, the language getter's consumers, the job registry's terminal suppression while retained, linguistic parse source, focus-settle ceiling, status-read failure, the throw that leaves the excerpt phrase armed, the feedback widget's `pending` rule, the dock icon's hit-test purpose, row folding for a live child, start-new conversation loss); 4 history items fixed; 10 length items trimmed; 3 declined: the `DRAFT` lines in `stage-spine.copy.ts` and `export-kinds.ts` (frozen marker lines) and the issue-panel spec's known-gap labels (they tell a fixer which matrix rows must flip).

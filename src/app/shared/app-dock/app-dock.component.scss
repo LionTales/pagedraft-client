@@ -1,14 +1,11 @@
 /*
  * App dock styles. Uses --pd-* design tokens throughout.
  *
- * HOSTING EDGE (rationale in app-dock.component.ts):
- *   Launcher: BOTTOM inline-start corner. Drawer: the inline-START edge.
- *   inline-start is the PHYSICAL RIGHT in Hebrew (the app default) and the physical LEFT in English.
- *   Sides are logical properties, resolved from the host's `dir`. A transform or a physical glyph has no
- *   logical form, so each needs its own `:host([dir='rtl'])` twin (the closed drawer, the expand arrow).
- *
- *   There is deliberately NO top-corner control: the top inline-start corner is where the drawer's own
- *   header sits, and a control there covers the tab's name.
+ * HOSTING EDGE (rationale in app-dock.component.ts): launcher at the BOTTOM inline-start corner, drawer
+ * on the inline-START edge (physical right in Hebrew, the default; left in English). Sides are logical
+ * properties resolved from the host's `dir`; a transform or a physical glyph has no logical form, so each
+ * needs a `:host([dir='rtl'])` twin (the closed drawer, the expand arrow). No top-corner control: the
+ * drawer's own header sits there, and a control would cover the tab's name.
  *
  * Z RUNGS:
  *   backdrop  --pd-z-overlay        (100)
@@ -63,8 +60,8 @@
 
 .dock-launcher-icon {
   /* 48px drawn from a 144px source (3x), so it stays crisp on a 2x/3x display. `pointer-events: none`
-     keeps every pointer event on the BUTTON, which carries the click handler and the accessible name;
-     the image would otherwise intercept the middle of the control. How much of this box the face
+     makes a hit test anywhere on the icon return the BUTTON, not the image (a click on the image
+     would still bubble to the button, but the hit-test target would be the image). How much of this box the face
      fills is the asset's padding, set in tools/regen-show-icons.ps1, not here. */
   width: 48px;
   height: 48px;
@@ -73,13 +70,10 @@
   flex: 0 0 auto;
   pointer-events: none;
 
-  /* IDLE TRANSPARENCY: a fixed control permanently over the manuscript steps back at rest; hover or
-     focus brings it fully forward. No drawer-open rule is needed: the launcher is not rendered then
-     (the template's `@if (!isOpen)`). Opacity only, so the hit target never moves. 0.5 is the floor: by
-     0.45 the face's eyes and mouth dissolve into the white surface, and this face IS the affordance.
-
-     The 0.5 jump to hover runs on `--pd-dur-base` (200ms) so it reads as a fade, not a flash; the
-     button's lift and tint stay on `--pd-dur-fast` as a separate layer, settling in sequence. */
+  /* IDLE TRANSPARENCY: steps back at rest, hover or focus brings it forward (no drawer-open rule: the
+     launcher is not rendered then). Opacity only, so the hit target never moves. 0.5 is the floor: by
+     0.45 the face's features dissolve into the surface. The fade runs on `--pd-dur-base`, apart from the
+     button's `--pd-dur-fast` lift and tint. */
   opacity: 0.5;
   transition: opacity var(--pd-dur-base) var(--pd-ease);
 }
@@ -90,28 +84,17 @@
 }
 
 /*
- * THE PAGE FLIP: Show's book turns one of its pages every few seconds. The art is a raster PNG with no
- * addressable parts, so tools/regen-show-icons.ps1 BAKES the frames into a 7-frame horizontal strip
- * (`show-flip-sprite.png`, 1008x144) stepped through here. Frame 0 is the same composite as
- * `show-header.png`, so the overlay resting on frame 0 is indistinguishable from the plain icon. Tilt and
- * shading live in the script and the PNG; this file owns only the count, geometry and timing, so a
- * change to the frame COUNT must move `background-size`, the keyframe stops and their offsets together.
+ * THE PAGE FLIP: tools/regen-show-icons.ps1 bakes the frames into a 7-frame horizontal strip
+ * (`show-flip-sprite.png`, 1008x144); frame 0 matches `show-header.png`, so the overlay at rest looks like
+ * the plain icon. This file owns only the count, geometry and timing: a change to the frame COUNT must
+ * move `background-size`, the keyframe stops and their offsets together.
  *
- * An ::after, not the <img>: an <img> takes no pseudo-element or background sprite, and a second
- * translucent face over the first would composite above the idle 0.5. So under `no-preference` the <img>
- * is `visibility: hidden` (not `display: none`: it keeps its box, so the geometry dock-layout.spec.ts
- * measures does not change) and this layer draws instead. Under `reduce`, or in an engine that does not
- * know the media feature, none of this applies and the plain <img> renders.
- *
- * Accepted cost: the two assets can 404 independently, and a failed sprite leaves a motion-allowing
- * browser a faceless launcher (button, ring, badge and accessible name unaffected). Drawing both layers
- * at 0.5 instead would composite to 0.75 and turn every flip into a brightness pulse.
- *
- * `elementFromPoint` never returns a pseudo-element, and `pointer-events: none` says so anyway.
- * `inset: 0` + `margin: auto` centres the layer without naming a physical side.
- *
- * Not applied to the tab: at 20px the turning leaf is a single pixel changing value, which reads as
- * flicker, and the tab only shows while the author is reading the panel beside it.
+ * Under `no-preference` the <img> is `visibility: hidden` (not `display: none`: it keeps the box
+ * dock-layout.spec.ts measures) and this ::after draws the face; under `reduce`, or in an engine without
+ * the media feature, the plain <img> renders. The two assets 404 independently, so a failed sprite leaves
+ * a motion-allowing browser a faceless launcher. Do not draw both layers at 0.5 as a fallback: they
+ * composite to 0.75 and turn every flip into a brightness pulse.
+ * Not applied to the 20px tab, where the turning leaf is a one-pixel flicker.
  */
 @media (prefers-reduced-motion: no-preference) {
   .dock-launcher-icon {
