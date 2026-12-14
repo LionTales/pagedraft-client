@@ -142,30 +142,12 @@ describe('the startable-vs-known split (w7 / Q5)', () => {
 });
 
 /**
- * ── w6 (Q9-C): label-map parity and the on-surface relationship statement ────────────────────────
- *
- * A sibling of the w7 split above, not a child of it: these pin the rename's label-map hygiene and the
- * "what does Chapter recap relate to" copy, neither of which is about which types are startable. (A
- * `describe` closing brace once sat in this file such that everything below ran INSIDE 'the
- * startable-vs-known split (w7 / Q5)', which meant a `--grep "startable-vs-known"` run silently pulled in
- * FIVE w6/Q9-C test cases that describe's own doc comment says nothing about - the parity case plus the
- * four in 'the on-surface relationship statement' - finding C2. Revert-verified: with the old nesting
- * restored and that describe focused via `fdescribe`, 8 tests ran under it instead of the 3 that belong
- * there. (Recounted 2026-08-14: this note first said "six assertions" and "the 4 that belong there";
- * the w7 describe holds THREE cases of its own and the block below contributes FIVE, which is the 8.))
+ * The "what does Chapter recap relate to" copy. A sibling of the startable-vs-known split above, not a
+ * child of it, so a run filtered to that split's name runs only its own three cases. The label maps'
+ * key parity and non-blank values are pinned by the `ANALYSIS_TYPE_LABELS` row of
+ * `core/i18n/string-tables.spec.ts`.
  */
-describe('label maps and the relationship statement (w6 / Q9-C)', () => {
-  /** he/en parity, and no key in one map that the other lacks. */
-  it('keeps the two label maps at parity', () => {
-    expect(Object.keys(ANALYSIS_TYPE_LABELS.he).sort()).toEqual(Object.keys(ANALYSIS_TYPE_LABELS.en).sort());
-    for (const key of Object.keys(ANALYSIS_TYPE_LABELS.he)) {
-      expect(ANALYSIS_TYPE_LABELS.he[key].length).withContext(`he ${key}`).toBeGreaterThan(0);
-      expect(ANALYSIS_TYPE_LABELS.en[key].length).withContext(`en ${key}`).toBeGreaterThan(0);
-    }
-  });
-
-  // ── The relationship statement, Q9-C's second half ─────────────────────────────────────────────
-
+describe('the Chapter recap copy', () => {
   describe('the on-surface relationship statement', () => {
     const sentences = [
       { where: 'pass.he', value: CHAPTER_RECAP_RELATIONSHIP.pass.he },

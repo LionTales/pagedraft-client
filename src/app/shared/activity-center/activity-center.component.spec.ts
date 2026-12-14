@@ -20,7 +20,7 @@ import { By } from '@angular/platform-browser';
 import { BehaviorSubject } from 'rxjs';
 import { provideRouter } from '@angular/router';
 
-import { ActivityCenterComponent, LABELS_HE, LABELS_EN } from './activity-center.component';
+import { ActivityCenterComponent } from './activity-center.component';
 import { ALL_JOB_KINDS, JobRegistryService, TrackedJob } from '../../core/services/job-registry.service';
 import { AppOverlayService } from '../../core/services/app-overlay.service';
 import { formatRelativeTime } from '../../core/utils/relative-time';
@@ -367,11 +367,6 @@ describe('ActivityCenterComponent (rf-f01)', () => {
   // ── he/en label parity ───────────────────────────────────────────────────────
 
   describe('he/en label parity', () => {
-    it('should have identical key sets in LABELS_HE and LABELS_EN (drift guard)', () => {
-      // If a new label is added to one map but not the other this test catches it immediately.
-      expect(Object.keys(LABELS_HE).sort()).toEqual(Object.keys(LABELS_EN).sort());
-    });
-
     it('should return the Hebrew panel title for the Hebrew app language', () => {
       // Component is Hebrew-default
       expect(component.label('panelTitle')).toBe('מרכז פעילות');

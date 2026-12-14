@@ -6,18 +6,12 @@ import {
 } from './show-pointer-strings';
 
 /**
- * Wave 3 / w7 (Q5): the strings of the "ask Show about your book" pointer.
+ * The strings of the "ask Show about your book" pointer.
  *
  * The pointer stands at two addresses (the book dashboard and the chapter analysis panel) and both read
- * from this one file, so a drift between the two slots is impossible by construction rather than by
- * assertion. What IS asserted here is the shape of the file itself: he/en parity, non-empty content, the
- * standing no-em-dash rule, and the one property the whole pointer exists for, that both languages name
- * the assistant so an author can find it again tomorrow.
- *
- * The key union is closed and both maps are `Record<ShowPointerStringKey, string>`, so a key present in
- * one language and missing from the other is a COMPILE error, not a test failure. The parity test below
- * is still worth having: it catches a key that was added to both maps with an empty or whitespace value,
- * which the type system accepts.
+ * from this one file. The invariants every string table holds are in `string-tables.spec.ts`; this file
+ * pins the property the pointer exists for, that both languages name the assistant so an author can find
+ * it again tomorrow, and the accessor.
  */
 describe('the Show pointer strings (w7)', () => {
   /** Derived from the Hebrew map rather than restated, so a new key cannot skip these checks. */
@@ -25,32 +19,6 @@ describe('the Show pointer strings (w7)', () => {
 
   it('sweeps a non-empty key set, so nothing below can pass vacuously', () => {
     expect(KEYS.length).toBeGreaterThanOrEqual(5);
-  });
-
-  it('holds the same keys in both languages, each with real content', () => {
-    expect(Object.keys(SHOW_POINTER_STRINGS_HE).sort()).toEqual(Object.keys(SHOW_POINTER_STRINGS_EN).sort());
-
-    for (const key of KEYS) {
-      expect(SHOW_POINTER_STRINGS_HE[key].trim().length).withContext(`he ${key}`).toBeGreaterThan(0);
-      expect(SHOW_POINTER_STRINGS_EN[key].trim().length).withContext(`en ${key}`).toBeGreaterThan(0);
-    }
-  });
-
-  it('is really translated, not the same literal twice', () => {
-    for (const key of KEYS) {
-      expect(SHOW_POINTER_STRINGS_HE[key])
-        .withContext(`${key} is identical in both maps, so one language was never written`)
-        .not.toBe(SHOW_POINTER_STRINGS_EN[key]);
-    }
-  });
-
-  it('carries no em-dash and no en-dash in any language', () => {
-    for (const key of KEYS) {
-      for (const map of [SHOW_POINTER_STRINGS_HE, SHOW_POINTER_STRINGS_EN]) {
-        expect(map[key]).withContext(`${key} carries an em-dash`).not.toContain('—');
-        expect(map[key]).withContext(`${key} carries an en-dash`).not.toContain('–');
-      }
-    }
   });
 
   it('names the assistant in both languages, which is the point of pointing at it', () => {

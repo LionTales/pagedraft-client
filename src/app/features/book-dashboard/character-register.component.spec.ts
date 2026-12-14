@@ -1,15 +1,14 @@
 /**
- * character-register-editing c2: CharacterRegisterComponent spec.
- *
- * Covers what the todo enumerates:
+ * CharacterRegisterComponent:
  *  - every edit path (add, suppress, restore, edit gender, edit aliases, plus the two confirm-as-is paths);
- *  - the confirmed-vs-extracted rendering (the feature: text badges, not colour alone);
+ *  - the confirmed-vs-extracted rendering (text badges, not colour alone);
  *  - the never-built empty state (the server's hasRegister:false 200), kept distinct from "built and empty";
- *  - the coverage line (automatic-coverage c01): the SERVER's counts, the four states it can report,
- *    and that no number on it can be produced from the character list;
+ *  - the coverage line: the SERVER's counts, the four states it can report, and that no number on it can
+ *    be produced from the character list;
  *  - save-failure reconciliation (a rejected batch writes NOTHING, so the optimistic patch must roll back);
  *  - the server's answer winning over the client's optimistic guess even when they disagree;
- *  - RTL (Hebrew book) and LTR (English book), and he/en label parity with no em-dash.
+ *  - RTL (Hebrew book) and LTR (English book).
+ * The label maps' invariants (parity, no em-dash, placeholders) are in `core/i18n/string-tables.spec.ts`.
  *
  * The in-flight window is observed with a held-open Subject, never a synchronous of().
  */
@@ -21,7 +20,6 @@ import {
   CHARACTER_REGISTER_LABELS_EN,
   CHARACTER_REGISTER_LABELS_HE,
   CharacterRegisterComponent,
-  CharacterRegisterLabelKey,
 } from './character-register.component';
 import { CharacterRegisterService } from '../../core/services/character-register.service';
 import {
@@ -1216,39 +1214,6 @@ describe('CharacterRegisterComponent (character-register-editing c2)', () => {
 
     expect(component.langKey).toBe('he');
     expect(component.dir).toBe('rtl');
-  });
-
-  it('keeps he/en label parity and uses no em-dash in any user-facing string', () => {
-    const heKeys = Object.keys(CHARACTER_REGISTER_LABELS_HE).sort();
-    const enKeys = Object.keys(CHARACTER_REGISTER_LABELS_EN).sort();
-    expect(heKeys).toEqual(enKeys);
-
-    for (const key of heKeys as CharacterRegisterLabelKey[]) {
-      expect(CHARACTER_REGISTER_LABELS_HE[key].length).toBeGreaterThan(0);
-      expect(CHARACTER_REGISTER_LABELS_EN[key].length).toBeGreaterThan(0);
-      expect(CHARACTER_REGISTER_LABELS_HE[key]).not.toContain('—');
-      expect(CHARACTER_REGISTER_LABELS_EN[key]).not.toContain('—');
-    }
-  });
-
-  it('keeps he/en PLACEHOLDER parity, so no language silently drops a number', () => {
-    // Label parity above proves both records hold the same KEYS. It cannot see that the Hebrew
-    // `coverageCounts` still carries {covered} and {total}: a translation that dropped one would keep
-    // its key, stay non-empty, pass every check above, and render a sentence with a number missing.
-    const placeholders = (s: string) => (s.match(/\{(\w+)\}/g) ?? []).sort();
-
-    for (const key of Object.keys(CHARACTER_REGISTER_LABELS_HE) as CharacterRegisterLabelKey[]) {
-      expect(placeholders(CHARACTER_REGISTER_LABELS_HE[key]))
-        .withContext(`placeholder mismatch on "${key}"`)
-        .toEqual(placeholders(CHARACTER_REGISTER_LABELS_EN[key]));
-    }
-
-    // Non-vacuity: at least one key really does carry placeholders, so the loop above is not
-    // comparing empty arrays for every single key.
-    expect(placeholders(CHARACTER_REGISTER_LABELS_HE.coverageCounts)).toEqual([
-      '{covered}',
-      '{total}',
-    ]);
   });
 
   it('localizes a non-standard stored gender by echoing it rather than blanking it', () => {

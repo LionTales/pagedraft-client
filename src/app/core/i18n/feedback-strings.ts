@@ -16,7 +16,7 @@
  *
  * Hebrew here is DRAFT and needs native-speaker review (recorded in `src/docs/HEBREW_NATIVE_REVIEW.md`,
  * "the Show C2 group"). No em-dash in any user-facing string; both are pinned by
- * `feedback-strings.spec.ts`.
+ * `string-tables.spec.ts`.
  *
  * ── One vocabulary rule this file enforces by construction ────────────────────────────────────────
  * The STATUS TOKENS on the wire (`New`, `Triaged`, `ConfirmedBug`, `Dismissed`, `Fixed`) are never shown

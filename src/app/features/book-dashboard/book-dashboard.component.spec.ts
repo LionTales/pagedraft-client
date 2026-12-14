@@ -13,7 +13,6 @@ import { BehaviorSubject, NEVER, Observable, Subject, of } from 'rxjs';
 import { BookProfileDto } from '../../core/models/book';
 import {
   BookDashboardComponent,
-  DASHBOARD_LABELS_EN,
   DASHBOARD_LABELS_HE,
   DashboardLabelKey,
 } from './book-dashboard.component';
@@ -1681,8 +1680,8 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
 
   /**
    * Derived from the real Hebrew map, so a key added to the maps is covered by the per-key suites below
-   * without anyone editing this file. The list is only as complete as DASHBOARD_LABELS_HE itself; the
-   * set-equality suite below is what ties the English map to it at runtime.
+   * without anyone editing this file. The list is only as complete as DASHBOARD_LABELS_HE itself;
+   * `core/i18n/string-tables.spec.ts` ties the English map to it.
    */
   const ALL_KEYS = Object.keys(DASHBOARD_LABELS_HE) as DashboardLabelKey[];
 
@@ -1690,20 +1689,6 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
 
   it('derives a non-empty key list (an empty derivation would pass every per-key loop vacuously)', () => {
     expect(ALL_KEYS.length).withContext('Object.keys(DASHBOARD_LABELS_HE) must not be empty').toBeGreaterThan(0);
-  });
-
-  it('holds the same key set in both language maps, in both directions', () => {
-    const heKeys = Object.keys(DASHBOARD_LABELS_HE);
-    const enKeys = Object.keys(DASHBOARD_LABELS_EN);
-    const missingFromEn = heKeys.filter((k) => !enKeys.includes(k));
-    const missingFromHe = enKeys.filter((k) => !heKeys.includes(k));
-
-    expect(missingFromEn)
-      .withContext(`keys in the Hebrew map with no English counterpart: ${missingFromEn.join(', ')}`)
-      .toEqual([]);
-    expect(missingFromHe)
-      .withContext(`keys in the English map with no Hebrew counterpart: ${missingFromHe.join(', ')}`)
-      .toEqual([]);
   });
 
   it('resolves every label in both languages, with no key falling back to the other language', () => {

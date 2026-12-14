@@ -1,16 +1,12 @@
 /**
- * c02: the run-string map is the single source of every user-facing analysis-run string, so its
- * INVARIANTS are pinned here rather than left to review.
- *
- * These are map-level assertions on purpose, and they are deliberately NOT the whole of c02's test
- * coverage: a map can be perfectly localized and still never be read by the surface that shows the
- * text, which is exactly the defect this todo fixed. The rendered-DOM counterpart lives in
- * `shared/analysis-run-dialog/run-chrome-i18n.spec.ts`.
+ * The run-string map is the single source of every user-facing analysis-run string. Its accessors and
+ * formatters are pinned here; the invariants every string table holds are in `string-tables.spec.ts`.
+ * A map can be perfectly localized and still never be read by the surface that shows the text, so the
+ * rendered-DOM counterpart lives in `shared/analysis-run-dialog/run-chrome-i18n.spec.ts`.
  */
 import {
   RUN_STRINGS_EN,
   RUN_STRINGS_HE,
-  RunStringKey,
   analysisTypeLabelFor,
   formatEtaLabel,
   formatRunDurationLabel,
@@ -19,45 +15,6 @@ import {
 } from './run-strings';
 
 describe('run-strings (c02)', () => {
-  describe('he/en parity', () => {
-    it('both maps carry the SAME key set', () => {
-      expect(Object.keys(RUN_STRINGS_HE).sort()).toEqual(Object.keys(RUN_STRINGS_EN).sort());
-    });
-
-    it('no value is empty in either language', () => {
-      const blank = [...Object.entries(RUN_STRINGS_HE), ...Object.entries(RUN_STRINGS_EN)]
-        .filter(([, v]) => !v.trim())
-        .map(([k]) => k);
-      expect(blank).toEqual([]);
-    });
-
-    it('no user-facing string contains an em-dash', () => {
-      const offenders = [...Object.entries(RUN_STRINGS_HE), ...Object.entries(RUN_STRINGS_EN)]
-        .filter(([, v]) => v.includes('—'))
-        .map(([k]) => k);
-      expect(offenders)
-        .withContext('the page conventions forbid the em-dash in user-facing text')
-        .toEqual([]);
-    });
-
-    it('every Hebrew value carries the SAME placeholders as its English twin', () => {
-      const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
-      const mismatched = (Object.keys(RUN_STRINGS_HE) as RunStringKey[])
-        .filter(k => placeholders(RUN_STRINGS_HE[k]).join() !== placeholders(RUN_STRINGS_EN[k]).join());
-      expect(mismatched)
-        .withContext('a placeholder present in one language and not the other renders a hole in that language')
-        .toEqual([]);
-    });
-
-    it('the Hebrew strings really ARE Hebrew (no untranslated English left in the map)', () => {
-      // Latin letters are the tell. Digits, punctuation and placeholders are fine, so the placeholder
-      // names are stripped before the check.
-      const untranslated = (Object.keys(RUN_STRINGS_HE) as RunStringKey[])
-        .filter(k => /[A-Za-z]/.test(RUN_STRINGS_HE[k].replace(/\{\w+\}/g, '')));
-      expect(untranslated).toEqual([]);
-    });
-  });
-
   describe('runChromeLang', () => {
     it('is English ONLY for an explicitly English tag', () => {
       expect(runChromeLang('en')).toBe('en');
@@ -169,18 +126,22 @@ describe('run-strings (c02)', () => {
         expect(formatRunDurationLabel('he', 120_000)).toBe('2 דקות');
       });
 
+      it('2 minutes 1 second: the seconds part singular after a plural minutes part', () => {
+        expect(formatRunDurationLabel('en', 121_000)).toBe('2m 1s');
+        expect(formatRunDurationLabel('he', 121_000)).toBe('2 דקות ושנייה');
+      });
+
       it('no bucket renders a plural noun immediately after a bare "1"', () => {
-        // Sweep every second in the first two minutes: whenever the rendered Hebrew string starts with
-        // a literal "1 " (a bare digit-one followed by a space), the noun after it must NOT be the
-        // plural "דקות" / "שניות" - it must have gone through a singular key instead.
+        // No Hebrew label, at any position, puts a bare 1 (one not preceded by a digit) before the
+        // plural "דקות" / "שניות".
+        const offenders: string[] = [];
         for (let s = 0; s <= 150; s++) {
           const label = formatRunDurationLabel('he', s * 1000);
-          if (/^1 /.test(label)) {
-            expect(label)
-              .withContext(`${s}s -> "${label}"`)
-              .not.toMatch(/^1 (דקות|שניות)/);
+          if (/(?<!\d)1 (דקות|שניות)/.test(label)) {
+            offenders.push(`${s}s -> "${label}"`);
           }
         }
+        expect(offenders).toEqual([]);
       });
     });
   });

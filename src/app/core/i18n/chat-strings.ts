@@ -10,7 +10,7 @@
  * `Record<ChatStringKey, string>`, so a missing key fails the build. Language is the app's (Hebrew by
  * default), never the book's: the drawer opens on routes with no book.
  * Hebrew here is DRAFT and needs native-speaker review. No em-dash in any user-facing string; both
- * are pinned by `chat-strings.spec.ts`.
+ * are pinned by `string-tables.spec.ts`.
  * History-panel strings live in `history-strings.ts`, launcher/close/widen copy in `dock-strings.ts`.
  */
 

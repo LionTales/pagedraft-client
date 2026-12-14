@@ -1,49 +1,19 @@
 /**
- * history-strings invariants (Show C1, c2).
- *
- * Map-level assertions, on the same pattern as `chat-strings.spec.ts` and for the same reason: a map
- * can be perfectly localized and never be read by the surface that renders it, so the rendered-DOM
- * counterpart lives in `shared/product-chat/conversation-history.component.spec.ts`.
+ * What the history-strings wording and accessors promise. The invariants every string table holds are
+ * in `string-tables.spec.ts`. A map can be perfectly localized and never be read by the surface that
+ * renders it, so the rendered-DOM counterpart lives in
+ * `shared/product-chat/conversation-history.component.spec.ts`.
  */
 import {
   HISTORY_STRINGS_EN,
   HISTORY_STRINGS_HE,
-  HistoryStringKey,
   conversationBookBadge,
   historyString,
 } from './history-strings';
 import { CHAT_STRINGS_HE } from './chat-strings';
 
 describe('history-strings (Show C1)', () => {
-  describe('he/en parity', () => {
-    it('both maps carry the SAME key set', () => {
-      expect(Object.keys(HISTORY_STRINGS_HE).sort()).toEqual(Object.keys(HISTORY_STRINGS_EN).sort());
-      // Non-vacuity: an empty pair of maps would satisfy every claim in this describe.
-      expect(Object.keys(HISTORY_STRINGS_HE).length).toBeGreaterThan(20);
-    });
-
-    it('no value is empty in either language', () => {
-      const blank = [...Object.entries(HISTORY_STRINGS_HE), ...Object.entries(HISTORY_STRINGS_EN)]
-        .filter(([, v]) => !v.trim())
-        .map(([k]) => k);
-      expect(blank).toEqual([]);
-    });
-
-    it('no user-facing string contains an em-dash', () => {
-      const offenders = [...Object.entries(HISTORY_STRINGS_HE), ...Object.entries(HISTORY_STRINGS_EN)]
-        .filter(([, v]) => v.includes('—'))
-        .map(([k]) => k);
-      expect(offenders)
-        .withContext('the page conventions forbid the em-dash in user-facing text')
-        .toEqual([]);
-    });
-
-    it('the Hebrew strings really ARE Hebrew (no untranslated English left in the map)', () => {
-      const untranslated = (Object.keys(HISTORY_STRINGS_HE) as HistoryStringKey[])
-        .filter(k => /[A-Za-z]/.test(HISTORY_STRINGS_HE[k]));
-      expect(untranslated).toEqual([]);
-    });
-
+  describe('the vocabulary', () => {
     it('carries NO string for a capability that still does not exist (quota, customization)', () => {
       // C1 shipped history, so the persistence vocabulary is now true and is no longer banned anywhere.
       // A token/quota readout still needs a usage-metering backend that does not exist, and a string

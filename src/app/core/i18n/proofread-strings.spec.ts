@@ -1,52 +1,16 @@
 /**
- * f2: the proofread-string map is the single source of every user-facing string of the whole-book
- * proofread row, so its INVARIANTS are pinned here (same shape as run-strings.spec.ts).
+ * The proofread-string map is the single source of every user-facing string of the whole-book proofread
+ * row. Its accessors are pinned here; the invariants every string table holds are in
+ * `string-tables.spec.ts`.
  */
 import {
   PROOFREAD_STRINGS_EN,
   PROOFREAD_STRINGS_HE,
-  ProofreadStringKey,
   proofreadCountString,
   proofreadString,
 } from './proofread-strings';
 
 describe('proofread-strings (f2)', () => {
-  describe('he/en parity', () => {
-    it('both maps carry the SAME key set', () => {
-      expect(Object.keys(PROOFREAD_STRINGS_HE).sort()).toEqual(Object.keys(PROOFREAD_STRINGS_EN).sort());
-    });
-
-    it('no value is empty in either language', () => {
-      const blank = [...Object.entries(PROOFREAD_STRINGS_HE), ...Object.entries(PROOFREAD_STRINGS_EN)]
-        .filter(([, v]) => !v.trim())
-        .map(([k]) => k);
-      expect(blank).toEqual([]);
-    });
-
-    it('no user-facing string contains an em-dash', () => {
-      const offenders = [...Object.entries(PROOFREAD_STRINGS_HE), ...Object.entries(PROOFREAD_STRINGS_EN)]
-        .filter(([, v]) => v.includes('—'))
-        .map(([k]) => k);
-      expect(offenders)
-        .withContext('the page conventions forbid the em-dash in user-facing text')
-        .toEqual([]);
-    });
-
-    it('every Hebrew value carries the SAME placeholders as its English twin', () => {
-      const placeholders = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort();
-      const mismatched = (Object.keys(PROOFREAD_STRINGS_HE) as ProofreadStringKey[])
-        .filter(k => placeholders(PROOFREAD_STRINGS_HE[k]).join() !== placeholders(PROOFREAD_STRINGS_EN[k]).join());
-      expect(mismatched).toEqual([]);
-    });
-
-    it('the Hebrew strings really ARE Hebrew (no untranslated English left in the map)', () => {
-      // 'DOCX' is a file-format name that stays Latin in Hebrew copy; placeholders are stripped too.
-      const untranslated = (Object.keys(PROOFREAD_STRINGS_HE) as ProofreadStringKey[])
-        .filter(k => /[A-Za-z]/.test(PROOFREAD_STRINGS_HE[k].replace(/\{\w+\}/g, '').replace(/DOCX/g, '')));
-      expect(untranslated).toEqual([]);
-    });
-  });
-
   describe('proofreadString interpolation', () => {
     it('substitutes every named placeholder in both languages', () => {
       expect(proofreadString('en', 'running', { done: 3, total: 10 })).toBe('Proofreading: 3 of 10 chapters');
