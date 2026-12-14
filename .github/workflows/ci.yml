@@ -26,4 +26,7 @@ jobs:
         run: npm ci
 
       - name: Run tests
+        # The karma bundle of the whole spec suite can outgrow Node's default ~2 GB heap.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: npx ng test --no-watch --browsers=ChromeHeadless
