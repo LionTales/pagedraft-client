@@ -143,9 +143,8 @@ describe('JobRegistryService', () => {
       expect(n.percent).toBe(100);
     });
 
-    // c04. The counts were already being read here to DERIVE the percent and then thrown away, which is
-    // why the only way to put "3 of 10" on screen used to be parsing it back out of the backend's
-    // English prose. They now come back out alongside it.
+    // The counts are returned alongside the percent derived from them, so no surface parses "3 of 10"
+    // back out of the backend's English prose.
     it('normalizeProgress carries the RAW chunk counts, not just the derived percent', () => {
       const n = normalizeProgress(progress({ totalChunks: 10, completedChunks: 3 }));
       expect(n.percent).toBe(30);
@@ -171,9 +170,8 @@ describe('JobRegistryService', () => {
     });
   });
 
-  // ── c04: the chunk counts and the per-JOB throughput clock ──────────────────────────────────────
-  //
-  // The registry is the SINGLE OWNER of both, exactly as it already is of the percent. These specs pin
+  // The chunk counts and the per-JOB throughput clock. The registry is the SINGLE OWNER of both, as it is
+  // of the percent. These specs pin
   // the ownership at the source; `three-surface-parity.spec.ts` pins that the surfaces all read it.
   describe('chunk counts + throughput clock (c04)', () => {
     it('a poll puts the real counts on the tracked job', () => {
@@ -495,8 +493,8 @@ describe('JobRegistryService', () => {
     });
 
     it('reattaches a scene-scoped job with the scene label, not the chapter default', () => {
-      // Bug: analysisJobToSource ignored scope and always used defaultScopeLabel('proofread') ('פרק'),
-      // so a scene job reattached (or refreshed) as a chapter. It must mirror the live job-started label.
+      // analysisJobToSource must honour scope, not always use defaultScopeLabel('proofread') ('פרק'), or a
+      // scene job reattached (or refreshed) would read as a chapter. It must mirror the live job-started label.
       configure({
         analysis: makeAnalysisStub([
           activeJob({ jobId: 'scene-1', scope: 'Scene', chapterId: 'ch-1', sceneId: 'sc-1' }),
@@ -507,9 +505,9 @@ describe('JobRegistryService', () => {
     });
 
     it('a1: carries the sceneId onto the reattached job, not just into its label', () => {
-      // The DTO has always carried it and `analysisJobToSource` dropped it, so a reattached scene job
-      // reached the registry as a chapter job. The analysis panel's "is a run in flight for what I am
-      // showing?" is scene-precise, so that made a scene run disable a chapter panel's analyze button.
+      // The DTO carries the scene id and `analysisJobToSource` must keep it: the analysis panel's "is a
+      // run in flight for what I am showing?" is scene-precise, so a reattached scene job read as a
+      // chapter job would disable a chapter panel's analyze button.
       configure({
         analysis: makeAnalysisStub([
           activeJob({ jobId: 'scene-scope', scope: 'Scene', chapterId: 'ch-1', sceneId: 'sc-1' }),
@@ -549,7 +547,7 @@ describe('JobRegistryService', () => {
     });
 
     it('maps a reattached estimatedCompletionPercent of 0 to null (indeterminate, not determinate 0%)', () => {
-      // The rf-b01 DTO uses 0 to mean "not yet chunked / unknown" (no negative sentinel), so a just-
+      // The DTO uses 0 to mean "not yet chunked / unknown" (no negative sentinel), so a just-
       // reattached job must show the indeterminate bar, not a determinate 0%.
       configure({ analysis: makeAnalysisStub([activeJob({ jobId: 'chap-0', estimatedCompletionPercent: 0 })]) });
       service.reattach('book-A', 'he');
@@ -566,7 +564,7 @@ describe('JobRegistryService', () => {
     });
 
     it('titles a reattached LineEdit job with the line-edit labels, not the proofread default', () => {
-      // rf-c01: LineEdit and Proofread share the one `proofread` kind, so the title must come from the
+      // LineEdit and Proofread share the one `proofread` kind, so the title must come from the
       // job's analysisType. A LineEdit job must NOT read as proofreading.
       configure({ analysis: makeAnalysisStub([activeJob({ jobId: 'le-1', analysisType: 'LineEdit' })]) });
       service.reattach('book-A', 'he');
@@ -642,7 +640,7 @@ describe('JobRegistryService', () => {
       expect(jobById('chap-ok')?.kind).toBe('proofread');
     });
 
-    // ── language forwarding + base-code normalization (Phase 4c-3) ─────────────────────────────────
+    // Language forwarding + base-code normalization.
     describe('language forwarding + normalization', () => {
       it('forwards the given language verbatim to all three status reads', () => {
         const summary = makeSummaryStub();
@@ -673,7 +671,7 @@ describe('JobRegistryService', () => {
       });
     });
 
-    // ── supersession: a rapid A->B switch must not track A's jobs (Phase 4d-10a) ────────────────────
+    // Supersession: a rapid A->B switch must not track A's jobs.
     it('supersedes an in-flight reattach: A resolves after B and A jobs are NOT tracked', () => {
       // Book A's summary status read is held open on a Subject so it resolves AFTER B's reattach starts.
       // The Subject emits the STATUS object shape the seam maps over ({ activeBuildJobId }).
@@ -846,8 +844,7 @@ describe('JobRegistryService', () => {
   describe('book-proofread child discovery and outcome counts (c6)', () => {
     it('discovers each CHILD chapter job the server creates mid-run, on the parent poll ticks', () => {
       // The server creates one Chapter-scope child per chapter, one at a time. Reattach only runs on book
-      // load, so without discovery the second chapter's child was never tracked and stage 4 / the panel
-      // never saw it.
+      // load, so without discovery the second chapter's child would never be tracked.
       const analysis = makeAnalysisStub([]);
       configure({ analysis });
       service.track('book-proofread', 'book-A', 'BP1');
@@ -945,7 +942,7 @@ describe('JobRegistryService', () => {
     });
 
     it('does NOT collide on two concurrent jobs of the same kind for the same book', async () => {
-      // This is exactly why jobByKindForBook$ was unfit for the run dialog: it resolves one job per
+      // This is why jobByKindForBook$ is unfit for the run dialog: it resolves one job per
       // (book, kind), so a chapter run and a scene run started back to back share a slot.
       configure();
       service.track('proofread', 'book-A', 'CHAPTER-JOB', { chapterId: 'ch-1', scopeLabel: 'פרק' });
@@ -988,7 +985,7 @@ describe('JobRegistryService', () => {
   });
 
   /**
-   * c02. `totalChunks` is ONE wire field with a different UNIT per producer, and no surface labels it.
+   * `totalChunks` is ONE wire field with a different UNIT per producer, and no surface labels it.
    * This is the registry-level pin of the decision; `three-surface-parity.spec.ts` pins that all three
    * surfaces actually ask THIS predicate rather than re-testing `totalChunks !== null` locally.
    */
@@ -1021,7 +1018,7 @@ describe('JobRegistryService', () => {
   });
 
   /**
-   * a1: the ONE definition of "this job belongs to the analysis unit on screen".
+   * The ONE definition of "this job belongs to the analysis unit on screen".
    *
    * The analysis panel derives its whole "a run is in flight here" state from this, for an instance that
    * did not start the run and holds no field describing it, so every term is load-bearing: drop the scene
@@ -1066,32 +1063,20 @@ describe('JobRegistryService', () => {
   });
 
   /**
-   * THE JobKind COMPLETENESS ORACLE (wave3-spine fixes c08, finding 33).
+   * THE JobKind COMPLETENESS ORACLE. A literal `JobKind[]` list asserted against itself is not
+   * falsifiable: TypeScript accepts a list of any length as `JobKind[]`, so a new union member would not
+   * fail it.
    *
-   * What used to live here was non-falsifiable. It read:
-   *
-   *     const kinds: JobKind[] = ['summary', 'review', 'proofread', 'style-baseline'];
-   *     expect(kinds.length).toBe(4);
-   *     expect(kinds).not.toContain('whole-book-analysis' as unknown as JobKind);
-   *
-   * under a comment claiming "assigning the literal list to JobKind[] ... fails to compile if a member is
-   * added". TypeScript gives no such guarantee: a 4-element literal is a perfectly good `JobKind[]` for a
-   * union of any size, so a fifth member could land and this stayed green. Both assertions were about a
-   * literal constructed two lines above, so neither could ever fail for any reason at all.
-   *
-   * The replacement follows the completeness-oracle rule: ONE SIDE MUST BE DISCOVERED. The discovered side
-   * is {@link ALL_JOB_KINDS}, whose members come from `DEFAULT_TITLES`, a `Record<JobKind, ...>` that
-   * TypeScript really does reject when a member is missing. The hand-authored side is `KIND_DECISIONS`
-   * below: what this suite has decided about each kind. A new member therefore appears in the discovered
-   * list on its own and goes RED here until someone decides it - which is the guarantee the old comment
-   * only asserted.
+   * ONE SIDE MUST BE DISCOVERED. The discovered side is {@link ALL_JOB_KINDS}, whose members come from
+   * `DEFAULT_TITLES`, a `Record<JobKind, ...>` that TypeScript rejects when a member is missing. The
+   * hand-authored side is `KIND_DECISIONS` below: what this suite has decided about each kind. A new
+   * member appears in the discovered list on its own and goes RED here until someone decides it.
    */
   describe('the JobKind union: every member is served, and every member has been decided', () => {
     /**
      * The HAND-AUTHORED side: one row per kind this suite has reasoned about. Deliberately keyed by
      * `string`, not by `JobKind` - a `Record<JobKind, ...>` here would make TypeScript fill the gap at
-     * compile time and the runtime assertion below would become vacuous again, which is the exact failure
-     * this block exists to undo.
+     * compile time and the runtime assertion below would become vacuous.
      */
     const KIND_DECISIONS: Record<string, { chunkCounts: boolean; chapterScoped: boolean }> = {
       'summary': { chunkCounts: true, chapterScoped: false },
@@ -1124,7 +1109,7 @@ describe('JobRegistryService', () => {
         const job = tracked.find((j) => j.kind === kind);
         expect(job).withContext(`no producer path for kind "${kind}"`).toBeDefined();
         // A kind with no title / no scope label reaches the Activity Center as a blank row, which is the
-        // "dead vocabulary" defect w5 removed `whole-book-analysis` for.
+        // "dead vocabulary" of a kind nothing produces.
         expect((job?.titleHe ?? '').trim()).withContext(`${kind} he title`).not.toBe('');
         expect((job?.titleEn ?? '').trim()).withContext(`${kind} en title`).not.toBe('');
         expect((job?.scopeLabel ?? '').trim()).withContext(`${kind} scope label`).not.toBe('');

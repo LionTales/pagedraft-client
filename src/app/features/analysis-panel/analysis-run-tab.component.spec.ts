@@ -13,10 +13,6 @@ import {
 } from '../../core/models/analysis';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 function makeLinguisticResult(
   structuredResult: string | null,
   overrides: Partial<AnalysisResultDto> = {}
@@ -87,10 +83,6 @@ function makeBaselineStatus(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Suite
-// ---------------------------------------------------------------------------
-
 describe('AnalysisRunTabComponent', () => {
   let component: AnalysisRunTabComponent;
   let fixture: ComponentFixture<AnalysisRunTabComponent>;
@@ -101,14 +93,14 @@ describe('AnalysisRunTabComponent', () => {
       providers: [
         // Linguistic results never parse as Line Edit; stub keeps the test isolated.
         { provide: LineEditParserService, useValue: { getLineEdit: () => null } },
-        // tier-ux-rework c3: the run tab now hosts the per-edit-type tier toggle, which injects AiTierService
-        // (-> HttpClient). Without this stub every test in this suite fails with a NullInjector error naming
-        // HttpClient rather than the child that introduced it.
+        // The run tab hosts the per-edit-type tier toggle, which injects AiTierService (-> HttpClient).
+        // Without this stub every test in this suite fails with a NullInjector error naming HttpClient
+        // rather than the child that introduced it.
         {
           provide: AiTierService,
           useValue: {
-            // `watch` is the shared per-book answer channel (tier-ux-rework fixes c02): the toggle subscribes
-            // to it on every mount, so a stub without it fails this suite with a TypeError from a child.
+            // `watch` is the shared per-book answer channel: the toggle subscribes to it on every mount,
+            // so a stub without it fails this suite with a TypeError from a child.
             watch: () => NEVER,
             refresh: () => NEVER,
             get: () => NEVER,
@@ -127,10 +119,6 @@ describe('AnalysisRunTabComponent', () => {
   function query(selector: string) {
     return fixture.debugElement.query(By.css(selector));
   }
-
-  // =========================================================================
-  // tier-ux-rework c3: the per-edit-type tier toggle lives on the run surface
-  // =========================================================================
 
   describe('per-edit-type tier toggle', () => {
     it('mounts one toggle bound to the book and to the CURRENTLY selected analysis type', () => {
@@ -163,10 +151,9 @@ describe('AnalysisRunTabComponent', () => {
     });
 
     /**
-     * tier-ux-rework fixes c04. This tab RENDERS the style-baseline status row (with its cross-model
-     * staleness warning) but the analysis panel above OWNS the fetch and its supersession guard, so the tab's
-     * only job on a tier change is to pass the event up. A tab that swallowed it would leave the warning
-     * rendered right below the toggle stale until a manual page reload.
+     * The analysis panel above owns the style-baseline fetch and its supersession guard, so the tab's
+     * only job on a tier change is to pass the event up. A tab that swallowed it would leave the
+     * deviations pointer below the toggle stale until a manual page reload.
      */
     it('passes the toggle\'s tierChanged up to the panel that owns the baseline fetch', () => {
       component.bookId = 'book-1';
@@ -181,10 +168,6 @@ describe('AnalysisRunTabComponent', () => {
       expect(bubbled).withContext('one toggle event, one tab event').toBe(1);
     });
   });
-
-  // =========================================================================
-  // Regression: a completed LinguisticAnalysis must not also show "no run yet"
-  // =========================================================================
 
   describe('completed LinguisticAnalysis run', () => {
     const structured = JSON.stringify({
@@ -205,11 +188,8 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // Regression: a completed LiteraryAnalysis routes to app-literary-result and
-  // NEVER dumps the raw resultText JSON through the generic runDisplayText block.
-  // =========================================================================
-
+  // A completed LiteraryAnalysis routes to app-literary-result and never dumps the raw resultText JSON
+  // through the generic runDisplayText block.
   describe('completed LiteraryAnalysis run', () => {
     const literaryJson = JSON.stringify({
       themes: [{ name: 'Isolation', description: 'Loneliness.', significance: 'major' }],
@@ -296,10 +276,6 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // The empty state still shows when nothing has run
-  // =========================================================================
-
   describe('no run yet', () => {
     it('shows the "no analysis run yet" message when there is no result or stream', () => {
       component.latestResult = null;
@@ -349,8 +325,8 @@ describe('AnalysisRunTabComponent', () => {
 
       const note = query('[data-testid="no-run-yet-linguistic-note"]');
       expect(note).not.toBeNull();
-      // w5: the artifact's user-facing name changed with its move ("style baseline" was engineering
-      // vocabulary), and the note now also says WHERE it is built, since it is no longer built here.
+      // The note uses the user-facing name ("the book's writing style", not "style baseline") and says
+      // WHERE it is built, since it is not built on this surface.
       expect(note.nativeElement.textContent).toContain('סגנון הכתיבה של הספר');
       expect(note.nativeElement.textContent).toContain('בלוח הספר');
       expect(note.nativeElement.getAttribute('dir')).toBe('rtl');
@@ -379,11 +355,8 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // While a linguistic run is still streaming, neither the dedicated block
-  // nor the empty-state message should appear (live text owns the view).
-  // =========================================================================
-
+  // While a linguistic run is still streaming, neither the dedicated block nor the empty-state message
+  // appears (live text owns the view).
   describe('streaming linguistic run', () => {
     it('does not show the dedicated linguistic view or the "no run yet" message mid-stream', () => {
       component.latestResult = null;
@@ -395,12 +368,8 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // Free-text (Custom / Summarize) result: rendered as Markdown, NOT plain text.
-  // The literal ** / * markers must not survive on screen, and the structured
-  // branches (Linguistic / Literary / Proofread) must be unaffected.
-  // =========================================================================
-
+  // A free-text (Custom / Summarize) result renders as Markdown, so literal ** / * markers do not survive
+  // on screen, and the structured branches (Linguistic / Literary / Proofread) are unaffected.
   describe('free-text (Custom) Markdown result', () => {
     function makeCustomResult(resultText: string, overrides: Partial<AnalysisResultDto> = {}): AnalysisResultDto {
       return {
@@ -481,10 +450,6 @@ describe('AnalysisRunTabComponent', () => {
       expect(query('.suggestions-block')).not.toBeNull();
     });
   });
-
-  // =========================================================================
-  // Consistency suggestions: Run tab wiring
-  // =========================================================================
 
   describe('consistency suggestions in Run tab', () => {
     const consistencySuggestion: AnalysisSuggestion = {
@@ -571,13 +536,8 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // Proofread Run-tab states: the four mutually-exclusive completed-run states.
-  // Each shows exactly one message, never a "looks clean" alongside a warning (or vice versa), and never
-  // the model that produced the result: these headers used to print it, which is what put
-  // "(Ollama:gemma4:12b)" on a user's screen.
-  // =========================================================================
-
+  // The mutually-exclusive completed-run states each show exactly one message, never a "looks clean"
+  // alongside a warning (or vice versa), and never the model that produced the result.
   describe('Proofread Run-tab states', () => {
     const oneSuggestion: AnalysisSuggestion = {
       id: 'p-1',
@@ -592,7 +552,6 @@ describe('AnalysisRunTabComponent', () => {
       return fixture.debugElement.queryAll(By.css('.suggestions-block app-suggestion-card'));
     }
 
-    // ---- State 1: UNRELIABLE + has suggestions (PROBLEM 2) ----------------
     it('UNRELIABLE + has suggestions: warning renders, cards do NOT, NO model name in header', () => {
       component.bookLanguage = 'en';
       component.latestResult = makeProofreadResult({
@@ -625,7 +584,6 @@ describe('AnalysisRunTabComponent', () => {
       expect(header.textContent).not.toContain('(');
     });
 
-    // ---- State 1b: UNRELIABLE + no suggestions ---------------------------
     it('UNRELIABLE + no suggestions: warning renders, "looks clean" does NOT, NO model name in header', () => {
       component.latestResult = makeProofreadResult({
         proofreadResultUnreliable: true,
@@ -649,7 +607,6 @@ describe('AnalysisRunTabComponent', () => {
       expect(header.textContent).not.toContain('(');
     });
 
-    // ---- State 2: RELIABLE + has suggestions (PROBLEM 1 regression) -------
     it('RELIABLE + has suggestions: cards render, warning does NOT, NO model name in header', () => {
       component.latestResult = makeProofreadResult({
         proofreadResultUnreliable: false,
@@ -677,12 +634,10 @@ describe('AnalysisRunTabComponent', () => {
       expect(header.textContent).not.toContain('(');
     });
 
-    // ---- c05: an English book renders the ENGLISH analysis-type label in the
-    //          rendered header, NOT the Hebrew label. This is the end-to-end
-    //          guard that the host-threaded bookLanguage='en' reaches the header
-    //          (analysisTypeLabel -> chromeLang). The State 2 test above proves
-    //          the same header defaults to Hebrew ('הגהה') when bookLanguage is
-    //          absent, so together they pin both branches of the language switch.
+    // An English book renders the English type label in the header, not the Hebrew one: the end-to-end
+    // guard that the host-threaded bookLanguage='en' reaches it (analysisTypeLabel -> chromeLang). The
+    // test above proves the header defaults to Hebrew ('הגהה') when bookLanguage is absent, so together
+    // they pin both branches of the language switch.
     it('c05: RELIABLE proofread header shows the ENGLISH type label (not Hebrew) for an English book', () => {
       component.bookLanguage = 'en';
       component.latestResult = makeProofreadResult({
@@ -720,7 +675,6 @@ describe('AnalysisRunTabComponent', () => {
       expect(header.nativeElement.textContent).not.toContain(ANALYSIS_TYPE_LABELS['he']['LineEdit']); // 'עריכת שורה'
     });
 
-    // ---- State 3: RELIABLE + no suggestions ------------------------------
     it('RELIABLE + no suggestions: "looks clean" renders, warning does NOT, NO model name in header', () => {
       component.bookLanguage = 'en';
       component.latestResult = makeProofreadResult({
@@ -757,7 +711,6 @@ describe('AnalysisRunTabComponent', () => {
       expect(query('.proofread-length-hint')).toBeNull();
     });
 
-    // ---- State 4: FINALIZING (streaming just finished, loadHistory in flight) ----
     it('FINALIZING + no suggestions: "looks clean" is suppressed and a finalizing hint shows instead', () => {
       // Synthetic streaming row: no suggestions, no reliability flag yet. Without the finalizing guard this
       // would wrongly render "No changes needed" even though the run may still surface edits / a warning.
@@ -788,16 +741,10 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // The book-wide writing style, as this per-chapter surface may still speak about it
-  // =========================================================================
-
-  // Wave 3 / w5 (MOVE-1 + MOVE-2 + the D13 retarget). `describe('style baseline status row')` LIVED HERE
-  // and covered a row that no longer exists on this per-chapter surface: the status row, its build and
-  // refresh actions, its consent gate, its estimate, its paid-tier note and its cross-model warning all
-  // moved to the book dashboard, and that coverage moved WITH them (see
-  // `book-style-baseline-status-row.component.spec.ts`). What remains here is the cross-scope POINTER the
-  // audit deliberately keeps, and the guarantee that nothing on a chapter surface can start a book build.
+  // The style-baseline status row, its build and refresh actions, consent gate, estimate, paid-tier note
+  // and cross-model warning live on the book dashboard (covered in
+  // `book-style-baseline-status-row.component.spec.ts`). This per-chapter surface keeps only the
+  // cross-scope pointer, and nothing on it may start a book build.
   describe('w5: the writing-style build is gone from the Run tab; the deviations pointer is retargeted', () => {
     beforeEach(() => {
       component.selectedAnalysisType = 'LinguisticAnalysis';
@@ -901,10 +848,6 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // f01 he/en parity: proofread + line-edit cards receive [lang] from chromeLang
-  // =========================================================================
-
   describe('f01: proofread suggestion-card renders Hebrew labels for a Hebrew book', () => {
     const proofreadSuggestion: AnalysisSuggestion = {
       id: 'pf-1',
@@ -963,13 +906,9 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // f01 label parity: Run-tab must produce the SAME Hebrew label as the shared
-  // ANALYSIS_TYPE_LABELS map for every analysis type. Regression guard against
-  // a drifted local copy returning 'ניתוח לשוני' / 'ניתוח ספרותי' instead of
-  // the canonical short forms 'לשוני' / 'ספרותי'.
-  // =========================================================================
-
+  // The Run tab must produce the same label as the shared ANALYSIS_TYPE_LABELS map for every analysis
+  // type, so a drifted local copy returning 'ניתוח לשוני' / 'ניתוח ספרותי' instead of the canonical short
+  // forms 'לשוני' / 'ספרותי' fails.
   describe('f01 label parity: analysisTypeLabel matches ANALYSIS_TYPE_LABELS for he and en', () => {
     beforeEach(() => {
       // No result needed; we only exercise the pure helper method.
@@ -1009,11 +948,8 @@ describe('AnalysisRunTabComponent', () => {
   });
 
   /**
-   * IP PIN. The result heading used to render the model beside the analysis name, so a finished run showed
-   * e.g. "ספרותי (Ollama:gemma4:12b)". Which model ran is internal IP: the server no longer sends
-   * `modelName` at all, and no heading may reintroduce it from any other source. This replaces the old
-   * `visibleModelName` suite, whose whole job was hiding ONE sentinel ("chunked") while letting every real
-   * model name through - the wrong shape of guard for the decision that has since been taken.
+   * Which model ran is internal IP: the server sends no `modelName`, and no result heading may render a
+   * model beside the analysis name (e.g. "ספרותי (Ollama:gemma4:12b)") from any other source.
    */
   describe('result headings never expose model identity', () => {
     const MODEL_STRINGS = [
@@ -1028,8 +964,8 @@ describe('AnalysisRunTabComponent', () => {
       it(`renders no model parenthetical when a result carries "${model}"`, () => {
         component.bookLanguage = 'he';
         component.selectedAnalysisType = 'Proofread';
-        // Cast through any: `modelName` is deliberately gone from AnalysisResultDto. Setting it anyway is
-        // the point - even if a stale server or a cached payload still carried it, nothing may render it.
+        // Cast through any: `modelName` is gone from AnalysisResultDto. Setting it anyway proves nothing
+        // renders it even if a stale server or a cached payload still carries it.
         component.latestResult = {
           analysisType: 'Proofread',
           type: 'Proofread',
@@ -1056,10 +992,6 @@ describe('AnalysisRunTabComponent', () => {
     });
   });
 
-  // =========================================================================
-  // Wave 3 / w6 (Q9-C): the renamed pass states its scope ON THIS SURFACE
-  // =========================================================================
-
   describe('the chapter recap scope statement', () => {
     function selectPass(type: string, lang: string): void {
       component.bookId = 'book-1';
@@ -1069,9 +1001,9 @@ describe('AnalysisRunTabComponent', () => {
     }
 
     /**
-     * BEFORE the run, not only after it. The question this sentence answers ("did running this build my
-     * book briefs?") is at its worst when the author is about to press Run, so the note is bound to the
-     * picked pass rather than to a finished result.
+     * Before the run, not only after it: the sentence answers "did running this build my book briefs?",
+     * which matters most as the author is about to press Run, so it is bound to the picked pass rather
+     * than to a finished result.
      */
     it('renders the statement whenever the recap pass is picked, with no run yet', () => {
       selectPass('Summarization', 'he');

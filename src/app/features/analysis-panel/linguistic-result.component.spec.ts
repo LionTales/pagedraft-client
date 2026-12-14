@@ -3,9 +3,6 @@ import { By } from '@angular/platform-browser';
 import { LinguisticResultComponent } from './linguistic-result.component';
 import { AnalysisResultDto } from '../../core/models/analysis';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeLinguisticResult(
   structuredResult: string | null,
@@ -31,9 +28,6 @@ function makeLinguisticResult(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Suite
-// ---------------------------------------------------------------------------
 
 describe('LinguisticResultComponent', () => {
   let component: LinguisticResultComponent;
@@ -54,9 +48,6 @@ describe('LinguisticResultComponent', () => {
     fixture.detectChanges();
   }
 
-  // =========================================================================
-  // Computed metrics section (previously computed + persisted but never shown)
-  // =========================================================================
   describe('computed metrics section', () => {
     const METRICS_JSON = JSON.stringify({
       syntaxMetrics: { sentenceCount: 104, averageSentenceLength: 8.2, complexSentences: 32 },
@@ -141,9 +132,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 1. parseFailed: invalid JSON
-  // =========================================================================
 
   describe('parseFailed branch', () => {
     it('renders parse-error and raw-toggle when structuredResult is invalid JSON', () => {
@@ -164,9 +152,6 @@ describe('LinguisticResultComponent', () => {
       expect(consistency).toBeNull();
     });
 
-    // -------------------------------------------------------------------------
-    // 2. parseFailed: null structuredResult
-    // -------------------------------------------------------------------------
 
     it('renders parse-error and raw-toggle when structuredResult is null', () => {
       setResult(makeLinguisticResult(null));
@@ -187,9 +172,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 3. emptyStructured + hasRawText
-  // =========================================================================
 
   describe('emptyStructured + hasRawText branch', () => {
     const RAW_TEXT = 'This is a non-trivial raw response longer than twenty characters.';
@@ -221,9 +203,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 3a. emptyStructured suppressed when consistency suggestions are present
-  // =========================================================================
 
   describe('emptyStructured suppressed by consistency suggestions', () => {
     const RAW_TEXT = 'This is a non-trivial raw response longer than twenty characters.';
@@ -269,9 +248,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 3b. "no consistency issues found" empty-state
-  // =========================================================================
 
   describe('no-consistency-issues empty-state', () => {
     const structured = JSON.stringify({ deviations: [], consistencyIssues: [] });
@@ -365,9 +341,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 3c. "consistency issues detected but not locatable" empty-state
-  // =========================================================================
 
   describe('consistency-undetectable empty-state', () => {
     // structuredResult carries a non-empty consistencyIssues array, but suggestions (anchored cards)
@@ -410,9 +383,9 @@ describe('LinguisticResultComponent', () => {
     });
 
     it('does NOT render the contradictory linguistic-empty-note even with a long resultText', () => {
-      // Regression: the JSON carries consistencyIssues (so consistencyUndetectable is shown) AND the
-      // resultText is long enough to satisfy hasRawText. emptyStructured must stay false so the
-      // "no structured content" empty-note does not render alongside the undetectable message.
+      // The JSON carries consistencyIssues (so consistencyUndetectable is shown) AND the resultText is
+      // long enough to satisfy hasRawText. emptyStructured must stay false so the "no structured
+      // content" empty-note does not render alongside the undetectable message.
       const RAW_TEXT = 'This is a non-trivial raw response longer than twenty characters.';
       setResult(makeLinguisticResult(structuredWithIssues, { resultText: RAW_TEXT, suggestions: [] }));
 
@@ -423,9 +396,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 4. deviation comparison phrases - reference depends on scope
-  // =========================================================================
 
   describe('deviation comparison phrases', () => {
     // Helper: extract the .deviation-values text of the first deviation row.
@@ -496,9 +466,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 4a. Deviations section title is reference-aware (chapter vs book)
-  // =========================================================================
 
   describe('deviations title is reference-aware', () => {
     const structured = JSON.stringify({ deviations: [], consistencyIssues: [] });
@@ -532,9 +499,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 4b. Scope/sceneId change must bust the cached view (regression)
-  // =========================================================================
 
   describe('scope change busts the cached view (regression)', () => {
     // The cached view is keyed by the inputs buildLinguisticView reads. scope + sceneId pick the
@@ -583,9 +547,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 5. Non-LinguisticAnalysis result: view is absent
-  // =========================================================================
 
   describe('non-LinguisticAnalysis result', () => {
     it('does NOT render [data-testid="linguistic-view"] for a Proofread result', () => {
@@ -635,15 +596,12 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 5a. Non-object JSON payloads must not crash change detection
-  // =========================================================================
 
   describe('non-object JSON payloads', () => {
     for (const payload of ['null', '123', '"just a string"', 'true', '[]']) {
       it(`treats JSON \`${payload}\` as a parse failure without throwing`, () => {
-        // Reproduces the crash: detectChanges() evaluates the `view` getter, which used to read
-        // parsed.summary off a non-object (e.g. null) and throw.
+        // detectChanges() evaluates the `view` getter, which reads parsed.summary and must not throw
+        // on a non-object (e.g. null).
         expect(() => setResult(makeLinguisticResult(payload))).not.toThrow();
         expect(() => component.view).not.toThrow();
 
@@ -654,9 +612,6 @@ describe('LinguisticResultComponent', () => {
     }
   });
 
-  // =========================================================================
-  // 5b. resultText fallback when structuredResult is absent
-  // =========================================================================
 
   describe('resultText fallback', () => {
     // consistencyIssues are no longer rendered by this shared view (they are navigable suggestion
@@ -691,9 +646,6 @@ describe('LinguisticResultComponent', () => {
     });
   });
 
-  // =========================================================================
-  // 6. Result language drives text direction (RTL default, LTR for English)
-  // =========================================================================
 
   describe('result language drives text direction', () => {
     const structured = JSON.stringify({ deviations: [], consistencyIssues: [] });

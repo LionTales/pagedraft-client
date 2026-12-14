@@ -1,5 +1,5 @@
 /**
- * w8 native sweep follow-up. The GERUND-not-imperative decision (docs/HEBREW_NATIVE_REVIEW.md #11)
+ * w8 native sweep follow-up. The GERUND-not-imperative decision (`src/docs/HEBREW_NATIVE_REVIEW.md`, change 11)
  * landed on `book-style-baseline-status-row.component.ts` only; its two siblings on the SAME dashboard
  * screen (`book-review-status-row`, `book-summary-status-row`) still spoke the old imperative until this
  * pass, so `רענון` rendered directly beside `רענן`. Green per-component specs did not catch it because

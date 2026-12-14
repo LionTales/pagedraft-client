@@ -302,12 +302,10 @@ describe('AppDock layout (chatbot phase A.1)', () => {
   });
 
   it('the launcher itself is what a click lands on, not the face drawn inside it', () => {
-    // f2b added this because the comment in app-dock.component.scss claimed it already existed. It did
-    // not: the only `elementFromPoint` contract in this file was the drawer TAB's, and the launcher's
-    // `pointer-events: none` was load-bearing but unpinned. It matters more at f2b's sizes than it did
-    // before - the face now fills 48 of the button's 56px, so an icon that swallowed pointer events
-    // would swallow nearly the whole control, and the click handler and accessible name are both on
-    // the BUTTON. Hit-tested at the dead centre, which is the one point the icon certainly covers.
+    // Pins the launcher icon's `pointer-events: none` (app-dock.component.scss), which is load-bearing:
+    // the face fills 48 of the button's 56px, so an icon that swallowed pointer events would swallow
+    // nearly the whole control, and the click handler and accessible name are both on the BUTTON.
+    // Hit-tested at the dead centre, which is the one point the icon certainly covers.
     //
     // THE VISIBILITY LINE BELOW IS WHAT MAKES THIS TEST NON-VACUOUS, and dropping it would silently
     // gut the spec. Karma's headless Chrome reports `prefers-reduced-motion: no-preference`, so the

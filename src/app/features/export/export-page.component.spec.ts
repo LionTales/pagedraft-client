@@ -1,15 +1,11 @@
 /**
- * Wave 3 / w4 - the export screen.
- *
- * BOTH DOCUMENT PATHS ARE EXERCISED THROUGH THE UI HERE, not just at the wire (`export.service.spec.ts`
- * covers that half). Book-level export and single-chapter export are separate paths that have drifted
- * before, and this screen is the first surface that exposes both, so each of them is driven from a real
- * click: the right call with the right ids, the same running affordance, the same save, and error copy that
+ * The export screen. BOTH DOCUMENT PATHS ARE DRIVEN FROM A REAL CLICK here (`export.service.spec.ts`
+ * covers the wire): book-level and single-chapter export are separate paths that drift, so each is
+ * checked for the right call and ids, the same running affordance, the same save, and error copy that
  * differs only where the paths genuinely differ (a 404 on a chapter is not a 404 on a book).
  *
- * The service is stubbed - this suite is about the screen, and the transfer has its own suite - but the stub
- * records what it was asked for, so a screen that called the book endpoint for the chapter kind would fail
- * here rather than pass quietly.
+ * The service is stubbed but records what it was asked for, so a screen that called the book endpoint
+ * for the chapter kind fails here.
  */
 import { ApplicationRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -52,11 +48,9 @@ function chapter(order: number, overrides: Partial<ChapterSummaryDto> = {}): Cha
 function book(
   language: string,
   chapters: ChapterSummaryDto[],
-  // NULL means "this server sent no count at all", conceptually distinct from zero - though not a state
-  // the current API can actually produce (see the "NAMED, NOT LIVE" note on the test that exercises it
-  // below); it stays a real, useful defensive fallback. It has to be spelled as null rather than as
-  // `undefined`, because passing `undefined` to an optional parameter re-triggers its default and would
-  // silently seed "all of them".
+  // NULL means "this server sent no count at all", distinct from zero (a defensive fallback; see the
+  // "NAMED, NOT LIVE" note on the test that exercises it). It must be spelled null, not `undefined`:
+  // `undefined` re-triggers the parameter default and would silently seed "all of them".
   exportable: number | null = chapters.length,
 ): BookDetailDto {
   const exportableChapterCount = exportable ?? undefined;
@@ -69,9 +63,8 @@ function book(
     updatedAt: '2026-08-01T10:00:00Z',
     aiTier: 'fast',
     chapters,
-    // The EXPORTER's own count (w8 / F2). It defaults to "all of them" so the existing cases read as the
-    // written books they were always meant to be, and the cases that care pass it explicitly - including
-    // `undefined`, which is a server that does not send it.
+    // The EXPORTER's own count. It defaults to "all of them" so ordinary cases read as written books;
+    // cases that care pass it explicitly, including `null` for a server that does not send it.
     exportableChapterCount,
   };
 }
@@ -84,7 +77,7 @@ function file(name: string, skipped: ExportSkipReport | null = { count: 0, chapt
   return { blob: new Blob(['x']), fileName: name, skipped };
 }
 
-/** c8: a proofread status read whose only interesting field here is the flagged-chapter list. */
+/** A proofread status read whose only interesting field here is the flagged-chapter list. */
 function proofreadStatusDto(unreliableChapters: BookProofreadUnreliableChapter[]): BookProofreadStatusDto {
   return {
     activeJobId: null, chaptersWithText: 3, chaptersWithActiveProofread: 3, chaptersStale: 0, lastRunAt: null,
@@ -106,9 +99,9 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
   /** Every id the screen asked `BookService.getById` for, in order - what proves a reload actually fired. */
   let bookRequests: string[];
   /**
-   * The route's `bookId` param, as a held-open `BehaviorSubject` rather than a fixed `snapshot`: Finding 15
-   * is exactly this - a same-route navigation changes this value without the route or the component being
-   * recreated, and the fix is a `params` subscription that reacts to it.
+   * The route's `bookId` param, as a held-open `BehaviorSubject` rather than a fixed `snapshot`: a
+   * same-route navigation changes this value without recreating the route or the component, and the
+   * component must react through a `params` subscription.
    */
   let paramsSubject: BehaviorSubject<{ bookId: string | null }>;
   let activeJobs$: BehaviorSubject<TrackedJob[]>;
@@ -125,7 +118,7 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
   let chapterFiles: Subject<ExportedFile>;
   let bookResponse: () => Observable<ExportedFile>;
   let chapterResponse: () => Observable<ExportedFile>;
-  /** c8: what the proofread status read answers (default: nothing flagged), and every read made. */
+  /** What the proofread status read answers (default: nothing flagged), and every read made. */
   let proofreadStatus: () => Observable<BookProofreadStatusDto>;
   let statusReads: string[];
 
@@ -221,8 +214,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     fixture.detectChanges();
   }
 
-  // ── The list of kinds ────────────────────────────────────────────────────────────────────────────
-
   describe('the list of export kinds', () => {
     it('renders one row per kind in the catalog, not two hardcoded buttons', () => {
       loadBook();
@@ -238,8 +229,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
       expect(component.selectedChapterId).toBe('ch-0');
     });
   });
-
-  // ── BOTH DOCUMENT PATHS, driven from the UI ─────────────────────────────────────────────────────
 
   describe('the book path', () => {
     it('calls the book export for this book and saves the file the server named', () => {
@@ -366,8 +355,7 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── c8: results flagged unreliable are asked about BEFORE an annotated export ───────────────────────
-
+  // Results flagged unreliable are asked about BEFORE an annotated export.
   describe('c8: the unreliable-results choice on the annotated kinds', () => {
     const FLAGGED_FIRST: BookProofreadUnreliableChapter = { chapterId: 'ch-0', title: 'אילון', order: 0 };
     const FLAGGED_THIRD: BookProofreadUnreliableChapter = { chapterId: 'ch-2', title: 'Third', order: 2 };
@@ -443,7 +431,7 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
       expect(saved.length).toBe(1);
       expect(el('export-annotations-book-docx-proofread')!.textContent!.trim()).toBe('14 הצעות כשינויים מסומנים, 3 הצעות לא אותרו');
       expect(el('export-unreliable-skipped-book-docx-proofread')).toBeNull();
-      // c02: a 0 count after "Export everything" is not a Skip that skipped nothing.
+      // A 0 count after "Export everything" is not a Skip that skipped nothing.
       expect(el('export-unreliable-nothing-skipped-book-docx-proofread')).toBeNull();
     });
 
@@ -646,8 +634,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── Honest errors ────────────────────────────────────────────────────────────────────────────────
-
   describe('failures', () => {
     function failWith(failure: ExportFailure, path: 'book' | 'chapter'): void {
       if (path === 'book') bookResponse = () => throwError(() => failure);
@@ -706,8 +692,8 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
 
     /**
-     * The server's SECOND 409 token. The book kind and the chapter kind get different sentences on purpose:
-     * a whole book with no writing in it can be filled by an import, a single empty chapter cannot.
+     * The book kind and the chapter kind get different sentences for the 409 `nothingWritten` token on
+     * purpose: a whole book with no writing in it can be filled by an import, a single empty chapter cannot.
      */
     it('says the file would have been empty when the BOOK path answers 409 nothingWritten', () => {
       loadBook();
@@ -741,19 +727,14 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
 
     /**
-     * final-r01. THE SENTENCES ABOVE ARE PINNED TO THEMSELVES, so this pins the CLAIM they make.
+     * Pins the CLAIM the sentences make. The assertions above compare rendered text to the constant the
+     * component renders, which proves the wiring (this fault code, this language, this row) and says
+     * nothing about the words.
      *
-     * <p>Every assertion above compares the rendered text to the very constant the component renders
-     * (`toBe(EXPORT_ERRORS.nothingWrittenBook.he)`), which is the `f(x) == f(x)` shape this plan removed
-     * from the API's own strip suite. It is the right assertion for the WIRING - it proves this fault code,
-     * in this language, reaches this row - and it says nothing at all about the words. Measured: reverting
-     * both sentences to "The book has chapters, but nothing has been written in them yet" left the whole
-     * export spec green at 49 SUCCESS.</p>
-     *
-     * <p>That wording is not a style preference. The exporter's test is "no renderable block", not a word
-     * count, so a chapter imported from a DOCX and never opened HAS the author's words in it and still
-     * cannot be put in a file. `stage-spine.copy.ts` states the same thing one viewport away, and the two
-     * surfaces contradicting each other over one server condition is the finding (D7) this todo fixed.</p>
+     * <p>The wording is a rule: the exporter's test is "no renderable block", not a word count, so a
+     * chapter imported from a DOCX and never opened HAS words in it and still cannot be put in a file.
+     * `stage-spine.copy.ts` states the same thing; the two surfaces must not contradict each other over
+     * one server condition.</p>
      *
      * <p>The English is pinned by literal; the Hebrew is pinned only by the phrase that carries the claim,
      * because it is still `// DRAFT he` and the owner's native sweep is expected to reword around it.</p>
@@ -793,11 +774,9 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── What the downloaded file does NOT contain (be-c02's client half) ────────────────────────────
-  //
-  // The exporter leaves out a chapter with nothing written in it. Told nothing, an author who finds a gap
-  // in their own manuscript cannot tell a skip from data loss, so a successful download names what it left
-  // out - from the SERVER's headers, never from a client-side guess at which chapters look empty.
+  // The exporter leaves out a chapter with nothing written in it. A successful download names what it
+  // left out, from the SERVER's headers and never from a client-side guess at which chapters look empty,
+  // so an author cannot mistake a skip for data loss.
 
   describe('chapters left out of a downloaded file', () => {
     it('says nothing extra when the server reports a complete file', () => {
@@ -851,8 +830,8 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
 
     /**
-     * THE ABSENT HEADER. It means "an old server, or a proxy that stripped it", which is not "nothing was
-     * skipped" - so the screen says it does not know rather than implying a complete manuscript.
+     * An absent header means "an old server, or a proxy that stripped it", not "nothing was skipped", so
+     * the screen says it does not know rather than implying a complete manuscript.
      */
     it('says it was not told, rather than nothing, when the skip report is absent', () => {
       loadBook();
@@ -896,8 +875,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── The preconditions the screen can state before anything is pressed ───────────────────────────
-
   describe('a book with nothing in it', () => {
     it('says so once, disables both kinds, and points at import', () => {
       loadBook('he', []);
@@ -934,8 +911,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── Language and direction: book-scoped, both ways ──────────────────────────────────────────────
-
   describe('book-scoped language', () => {
     it('renders Hebrew right to left for a Hebrew book', () => {
       loadBook('he');
@@ -963,11 +938,9 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── Teardown: an in-flight export must not touch a dead component (Finding 14) ──────────────────
-  //
-  // Both regression tests use a held-open `Subject` and fire it AFTER the teardown, deliberately: a
-  // synchronous mock (`of()`/`throwError()`) resolves before teardown can matter and would pass whether or
-  // not the subscription is actually closed, which is the exact vacuity shape this fix must not repeat.
+  // An in-flight export must not touch a dead component. Both tests hold a `Subject` open and fire it
+  // AFTER the teardown: a synchronous mock (`of()`/`throwError()`) resolves before teardown matters and
+  // would pass whether or not the subscription is closed.
 
   describe('teardown of an in-flight export', () => {
     it('does not save a file that lands after the component is destroyed', () => {
@@ -989,8 +962,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
       expect(() => chapterFiles.error({ status: 500, reason: null })).not.toThrow();
     });
   });
-
-  // ── A same-route bookId change must not leak the previous book (Finding 15) ─────────────────────
 
   describe('the downloaded file name (f02)', () => {
     it('renders the name with a COMPUTED unicode-bidi of plaintext, so a Hebrew name is not reversed', () => {
@@ -1075,8 +1046,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── The file must be on disk before the screen says so (Finding 37) ─────────────────────────────
-
   describe('a save that fails after the file already left the wire', () => {
     it('does not claim the file downloaded when saveAs throws, and shows an honest error instead', () => {
       loadBook();
@@ -1094,8 +1063,6 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
   });
 
-  // ── A deleted book must not be blamed on the chapter (Finding 38) ───────────────────────────────
-
   describe('a 404 on the chapter path that could be the book, not the chapter', () => {
     it('does not promise that picking another chapter will fix it', () => {
       loadBook();
@@ -1104,13 +1071,10 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
 
       const message = el('export-error-chapter-docx')!.textContent!.trim();
       expect(message).toBe(EXPORT_ERRORS.chapterNotFound.he);
-      // The old copy told the author to "pick another chapter", which cannot help when the whole book is
-      // what is gone - the message must at least raise that possibility.
+      // "Pick another chapter" cannot help when the whole book is gone: the message must raise that.
       expect(message).toContain('הספר');
     });
   });
-
-  // ── The spine on this screen ────────────────────────────────────────────────────────────────────
 
   describe('the compact spine', () => {
     it('reads stage 5 as ready on a book with chapters, on the screen that does the exporting', () => {
@@ -1128,10 +1092,9 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
 
     /**
-     * THE STATE THE LIVE GATE FOUND (w8 / F2), on the very screen that spends the request: three chapters
-     * with word counts, and nothing in any of them that the exporter could render. The spine read
-     * `ייצוא: מוכן` while `GET /api/document/export/book/{id}` answered 409 `nothingWritten`. It reads the
-     * server's own count now, so this screen cannot promise what its own button will refuse.
+     * Three chapters with word counts and nothing the exporter could render: `GET
+     * /api/document/export/book/{id}` answers 409 `nothingWritten`, so the spine must read the server's
+     * own count and not promise what this screen's button will refuse.
      */
     it('does not read stage 5 as ready when the server says no chapter can be exported', () => {
       loadBook('he', [chapter(0), chapter(1), chapter(2)], 0);
@@ -1142,22 +1105,17 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
     });
 
     /**
-     * An older server sends no count at all. Not known is not the same as nothing, and neither is ready.
+     * Not known is not the same as nothing, and neither is ready.
      *
-     * NAMED, NOT LIVE: `BookDetailDto.ExportableChapterCount` on the API is a non-nullable `int` with no
-     * `JsonIgnoreCondition`, and `BookExportService` has exactly one construction site for it, so it
-     * always serialises against this API - no deployed server actually omits it. This test exercises the
-     * defensive fallback (the optional client field, the `?? null` at every read site) rather than a
-     * state a real payload can produce. Keeping the fallback is still correct defensive coding; this note
-     * is here so the branch is not mistaken for live coverage.
+     * NAMED, NOT LIVE: `BookDetailDto.ExportableChapterCount` on the API is a non-nullable `int`, so it
+     * is always serialised and no deployed server omits it. This exercises the defensive fallback (the
+     * optional client field, the `?? null` at every read site), not a state a real payload produces.
      */
     it('reads stage 5 as not known when the payload carries no exportable count', () => {
       loadBook('he', [chapter(0), chapter(1), chapter(2)], null);
       expect(el('spine-compact-pip-export')!.dataset['state']).toBe('unknown');
     });
   });
-
-  // ── The standing copy constraints ───────────────────────────────────────────────────────────────
 
   describe('copy constraints', () => {
     /** Every string this screen can render, in one language. */
@@ -1204,8 +1162,7 @@ describe('ExportPageComponent (Wave 3 / w4)', () => {
   });
 });
 
-// ── c6: `?kind=` brings one kind's row forward (the dashboard's whole-book proofread download) ──────
-
+// `?kind=` brings one kind's row forward (the dashboard's whole-book proofread download).
 describe('ExportPageComponent ?kind= focus (c6)', () => {
   async function build(query: Record<string, string>): Promise<ComponentFixture<ExportPageComponent>> {
     await TestBed.configureTestingModule({

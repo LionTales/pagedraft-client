@@ -1,13 +1,10 @@
 /**
- * c06: IssuePanelComponent he/en chrome parity.
- *
- * The panel is the "Edit help -> Language" subnav under the redesigned IA. It was fully hardcoded
- * English; this spec pins the localized chrome so a Hebrew book (default) renders Hebrew and an
- * English book renders English.
+ * IssuePanelComponent he/en chrome parity. The panel is the "Edit help -> Language" subnav; this spec
+ * pins the localized chrome so a Hebrew book (default) renders Hebrew and an English book renders English.
  *
  * Covers:
- *  - default (no bookLanguage) renders Hebrew chrome (h3 'בעיות שפה', the rewrite button, empty state);
- *    NOTE: b2 removed the Hebrew DETECT button entirely - see the second describe block in this file;
+ *  - default (no bookLanguage) renders Hebrew chrome (h3 'בעיות שפה', and the rewrite button);
+ *    the Hebrew DETECT button does not exist - see the second describe block in this file;
  *  - bookLanguage='en' renders the English chrome ('Language Issues', 'Detect Issues', the empty prompt);
  *  - the langKey getter resolves 'he' by default and 'en' only for an English book;
  *  - the count chips localize (Hebrew has no trailing English 's');
@@ -52,8 +49,6 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
     return fixture.debugElement.query(By.css(selector));
   }
 
-  // ── langKey getter ─────────────────────────────────────────────────────────
-
   describe('langKey getter', () => {
     it('defaults to he when bookLanguage is null', () => {
       expect(component.langKey).toBe('he');
@@ -75,8 +70,6 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
     });
   });
 
-  // ── Default (Hebrew) chrome ─────────────────────────────────────────────────
-
   describe('default chrome (no bookLanguage => Hebrew)', () => {
     beforeEach(() => {
       fixture.detectChanges();
@@ -87,18 +80,14 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
       expect(h3.nativeElement.textContent.trim()).toBe('בעיות שפה');
     });
 
-    // b2: the Hebrew detect button is GONE (see the b2 block at the bottom of this file). What used to
-    // be asserted here - the button's Hebrew label and the "press Detect" empty-state line - are now
-    // English-only surfaces, so those two cases moved to the English block below and the Hebrew case is
-    // the note that replaced them.
+    // The Hebrew detect button and the "press Detect" line are English-only surfaces (see the second
+    // describe block in this file); the Hebrew case is the note that replaces them.
     it('renders no detect button, only the rewrite button', () => {
       const buttons = fixture.debugElement.queryAll(By.css('.header-actions button'));
       expect(buttons.length).toBe(1);
       expect(buttons[0].nativeElement.textContent.trim()).toBe('שכתב');
     });
   });
-
-  // ── English chrome ──────────────────────────────────────────────────────────
 
   describe('English chrome (bookLanguage = en)', () => {
     beforeEach(() => {
@@ -123,8 +112,6 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
       );
     });
   });
-
-  // ── Count chips localize (no trailing English 's' on Hebrew) ────────────────
 
   describe('count chips', () => {
     it('errorChipLabel uses natural Hebrew plural with no trailing s', () => {
@@ -153,10 +140,8 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
     });
   });
 
-  // ── Async detect: held-open Subject keeps the pending window real ───────────
-
   describe('detect pending window (held-open Subject)', () => {
-    // b2: driven on an ENGLISH book, because a Hebrew book no longer has a detect button to press.
+    // Driven on an ENGLISH book: a Hebrew book has no detect button to press.
     it('shows the localized "Detecting..." label while the detect call is in flight, then settles', () => {
       const detect$ = new Subject<LanguageEngineResult>();
       serviceStub.detectIssues.and.returnValue(detect$);
@@ -184,7 +169,7 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
     });
 
     // The Hebrew arms of the detect labels are kept for the day a Hebrew checker exists (see the
-    // comment at their site), so pin them at the getter even though the template cannot reach them.
+    // docblock on `detectLabel`), so pin them at the getter even though the template cannot reach them.
     it('keeps the Hebrew detect labels available on the getters', () => {
       component.bookLanguage = 'he';
       expect(component.detectLabel).toBe('אתר בעיות');
@@ -192,14 +177,12 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
     });
   });
 
-  // ── Logic untouched: detect wiring still drives the service ─────────────────
-
   it('detectIssues delegates to the service with bookId + chapterId (logic preserved)', () => {
     const detect$ = new Subject<LanguageEngineResult>();
     serviceStub.detectIssues.and.returnValue(detect$);
     component.bookId = 'book-9';
     component.chapterId = 'chap-9';
-    component.bookLanguage = 'en'; // b2: detect is gated on a non-Hebrew book.
+    component.bookLanguage = 'en'; // detect is gated on a non-Hebrew book.
     fixture.detectChanges();
 
     component.detectIssues();
@@ -208,23 +191,19 @@ describe('IssuePanelComponent (c06 he/en parity)', () => {
 });
 
 /**
- * b2 (bug 3, client half): Hebrew hides the dead feature, and every remaining message is localized.
- *
- * WHY THE BUTTON GOES AWAY. `LanguageToolEngine`'s Hebrew branch returns `Issues = []` with a
- * service-unavailable reason BY DESIGN - no Hebrew LanguageTool server is deployed - so on a Hebrew book
- * the button ran, found nothing, and then explained itself in the SERVER's English sentence, which the
- * panel rendered verbatim over its own correctly-localized fallback. This block pins the replacement:
+ * Hebrew hides the dead feature, and every remaining message is localized. No Hebrew LanguageTool
+ * server is deployed, so a Hebrew chapter mostly comes back empty with a service-unavailable reason
+ * (see `canDetect` for the four outcomes), and the panel must never render the SERVER's English
+ * sentence. Pins:
  *
  *  - a Hebrew book renders no detect button and one localized note in its place;
  *  - an English book still gets the button;
  *  - each of the API's four `languageToolCode` values maps to localized copy in BOTH languages;
- *  - a LEGACY payload (message only, no code - i.e. an API that predates the code field) falls back to
- *    the localized fallback and never renders the server's English;
+ *  - a LEGACY payload (message only, no code) falls back to the localized fallback and never renders
+ *    the server's English;
  *  - an HTTP failure raises its own banner instead of a console line;
- *  - the unavailable banner is suppressed for the EXPECTED absence on a Hebrew book, because that one
- *    reason is already stated once by the note. c13 narrowed this from "suppressed entirely for a
- *    Hebrew book", which swallowed every other reason too; the c13 block at the bottom of this file
- *    owns the rest of that cross product.
+ *  - the unavailable banner is suppressed for the EXPECTED absence on a Hebrew book, because the note
+ *    already states that one reason; the last block of this file owns the rest of that cross product.
  */
 describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
   let component: IssuePanelComponent;
@@ -271,8 +250,6 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
     fixture.detectChanges();
   }
 
-  // ── 1. A Hebrew book hides the button and shows the note ───────────────────
-
   describe('Hebrew book (the default)', () => {
     beforeEach(() => {
       component.bookLanguage = 'he';
@@ -307,7 +284,7 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
       expect(component.isDetecting).toBe(false);
     });
 
-    // ── The unavailable banner is suppressed for the EXPECTED absence (c13 narrowed this) ─────
+    // The unavailable banner is suppressed for the EXPECTED absence only.
     it('suppresses the unavailable banner for the expected Hebrew-unsupported absence', () => {
       const load$ = new Subject<IssuesResponse>();
       serviceStub.getIssues.and.returnValue(load$);
@@ -330,8 +307,6 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
     });
   });
 
-  // ── 2. An English book keeps the button ───────────────────────────────────
-
   describe('English book', () => {
     beforeEach(() => {
       component.bookLanguage = 'en';
@@ -346,8 +321,6 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
       expect(el().querySelector('.detect-unsupported-note')).toBeNull();
     });
   });
-
-  // ── 3. Each code maps in both languages ───────────────────────────────────
 
   describe('languageToolCode -> localized copy', () => {
     const CASES: { code: string; he: string; en: string }[] = [
@@ -400,8 +373,7 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
       );
     });
 
-    // Found by the browser gate, not by a spec: the clean line was rendering directly under the
-    // unavailable banner, so the panel said "no issues" about text nothing had checked.
+    // A clean line under the unavailable banner would say "no issues" about text nothing had checked.
     it('does not claim the text is clean while the checker is unavailable', () => {
       component.bookLanguage = 'en';
       detectWith({ languageToolUnavailable: true, languageToolCode: 'unavailable' });
@@ -418,8 +390,6 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
       expect(el().querySelector('.service-unavailable-banner')).toBeNull();
     });
   });
-
-  // ── 4. A legacy (message-only) payload falls back, and never renders the English ──
 
   describe('legacy payload (message only, no code)', () => {
     it('falls back to the localized fallback on detect and does not render the server sentence', () => {
@@ -455,8 +425,6 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
     });
   });
 
-  // ── 5. An HTTP failure banners instead of writing a console line ──────────
-
   describe('HTTP failure', () => {
     it('banners a failed detect in the book language, and stops the spinner', () => {
       const detect$ = new Subject<LanguageEngineResult>();
@@ -477,10 +445,9 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
       expect(text('.request-error-banner .banner-text')).toBe(
         'The language check failed. Please try again.'
       );
-      // f01/f10: this cell used to assert `component.hasDetected === false`, which the INITIAL FIELD
-      // VALUE satisfies - the error handler never touched the flag, so the assertion could not fail for
-      // the reason its name claims, and that is why the clean-line-under-the-error-banner cell shipped.
-      // Assert the RENDERED state instead: the banner is the panel's only statement about the text.
+      // Assert the RENDERED state, not `component.hasDetected === false`: the initial field value
+      // satisfies that, so it cannot fail for the reason the name claims. The banner is the panel's only
+      // statement about the text.
       expect(el().textContent).not.toContain('No issues detected');
       expect(el().querySelector('.no-issues-clean')).toBeNull();
       expect(el().querySelector('.detect-prompt')).toBeNull();
@@ -516,35 +483,26 @@ describe('IssuePanelComponent (b2: Hebrew gate + localized reasons)', () => {
 });
 
 /**
- * f01: THE WHOLE EMPTY-STATE CROSS PRODUCT, materialized.
- *
- * The panel's empty state is a cross product of three axes and the code used to decide it with three
- * independent *ngIf conjunctions, so a cell could render two contradictory statements at once and no
- * spec named the cell. One such cell was found by the browser gate (the clean line under the
- * UNAVAILABLE banner) and closed one cell at a time; the REQUEST-ERROR twin was still open, which is
- * how a one-cell fix always ends. This block enumerates all 18 cells:
+ * The whole empty-state cross product, materialized. The empty state is decided by one getter
+ * (`emptyStateLine`) over three axes, and this block enumerates all 18 cells:
  *
  *   {he, en} x {not-yet-detected, detected-clean, detected-with-issues}
  *           x {no banner, unavailable banner, request-error banner}
  *
  * and asserts the EXACT set of statements each one renders. A statement is anything the panel says
- * about the text or the checker: either banner, either empty-state line, or the issue list itself.
+ * about the text or the checker: either banner, the capability note, the prompt, the clean claim, or the
+ * issue list itself.
  *
- * TWO CELLS ARE PINNED AS KNOWN GAPS rather than as intent; both are reported with the todo and both
- * are owned elsewhere:
- *  - `he` + request-error-banner renders the Hebrew capability note AND a banner that says "you can try
- *    again" next to a panel with no Detect button to press. The banner is only reachable on a Hebrew
- *    book because `loadIssues` is ungated there (f12 owns the gate, c13 owns the suppression scope).
- *  - detected-with-issues + unavailable-banner renders a real issue list under "the checker is not
+ * TWO PATTERNS ARE PINNED AS KNOWN GAPS rather than as intent (the table marks each row):
+ *  - `he` + request-error-banner (three cells): the banner says "you can try again" next to a panel with no Detect
+ *    button to press. It is reachable on a Hebrew book because `loadIssues` is ungated there.
+ *  - detected-with-issues + unavailable-banner (two cells, he and en): a real issue list under "the checker is not
  *    available". That is the API's fifth ServiceUnavailable path (the auto-retry-success branch, which
  *    sets the flag WITH a non-empty issue list and no code); the client cannot tell it apart from a
- *    genuine outage until the API assigns it a code (be-c02).
+ *    genuine outage until the API assigns it a code.
  *
- * THE `he` + unavailable-banner ROWS ARE NO LONGER HYPOTHETICAL. They were pinned here at field level
- * while `applyUnavailable` suppressed on `!canDetect`, i.e. while no response could reach them; c13
- * rescoped that suppression to the expected absence, so a Hebrew book with a switched-off, unreachable
- * or timing-out checker now reaches them THROUGH THE FLOW. The rows below did not change - the c13 block
- * at the bottom of this file drives the same cells from a real response instead.
+ * The `he` + unavailable-banner rows are pinned at field level here; the last block of this file drives
+ * the same cells from a real response.
  */
 describe('IssuePanelComponent (f01: the empty-state cross product)', () => {
   let component: IssuePanelComponent;
@@ -603,43 +561,36 @@ describe('IssuePanelComponent (f01: the empty-state cross product)', () => {
   }
 
   const TABLE: { lang: 'he' | 'en'; detect: DetectAxis; banner: BannerAxis; expect: string[] }[] = [
-    // ── Hebrew: the checker cannot run, so the capability note is the standing statement. ──────────
+    // Hebrew: the checker cannot run, so the capability note is the standing statement.
     { lang: 'he', detect: 'not-yet-detected',    banner: 'no-banner',             expect: ['unsupported-note'] },
     { lang: 'he', detect: 'detected-clean',      banner: 'no-banner',             expect: ['unsupported-note'] },
     { lang: 'he', detect: 'detected-with-issues', banner: 'no-banner',            expect: ['issue-list'] },
-    // final-r03: THESE FOUR EXPECTATIONS MOVED, because they pinned the defect as correct. Each used to
-    // expect a banner AND the capability note in one cell - two statements, which is the exact thing
-    // `emptyStateLine`'s docblock says it exists to make impossible, written into the table as intent.
-    // That is why the suite was green over it and why the browser pass did not catch it either: c13 made
-    // these cells reachable and the table was extended to describe what they DID rather than what the
-    // rule says they should. A banner is the only statement in its cell, so the note gives way to it.
-    //
-    // THE COST, NAMED RATHER THAN DISCOVERED: a Hebrew reader who first opens the panel during an outage
-    // now sees only the outage, and does not learn on that turn that Hebrew is unsupported at all. That
-    // is the right way round - the outage is the actionable, transient fact and the note is standing, so
-    // it returns as soon as the banner clears - but it IS a real loss and it is the pole to watch if this
-    // is ever revisited. Both poles are pinned: the two cells below with no banner still expect the note.
+    // These cells' expectations are written from `emptyStateLine`'s docblock (one statement per state),
+    // not from what the code renders: a banner is the only statement in its cell, so the capability
+    // note gives way to it. The cost: a Hebrew reader who first opens the panel during an outage sees
+    // only the outage, and learns that Hebrew is unsupported once the banner clears (the outage is the
+    // actionable, transient fact). The two cells above with no banner still expect the note.
     { lang: 'he', detect: 'not-yet-detected',    banner: 'unavailable-banner',    expect: ['unavailable-banner'] },
     { lang: 'he', detect: 'detected-clean',      banner: 'unavailable-banner',    expect: ['unavailable-banner'] },
     { lang: 'he', detect: 'detected-with-issues', banner: 'unavailable-banner',   expect: ['unavailable-banner', 'issue-list'] },
-    // The former "KNOWN GAP" row ("you can try again" with no button to press): the note is gone for the
-    // same reason, and the gap itself is unchanged and still owned by f12/c13.
+    // KNOWN GAP: the banner says "you can try again" with no Detect button to press; the note gives way
+    // to the banner for the same reason.
     { lang: 'he', detect: 'not-yet-detected',    banner: 'request-error-banner',  expect: ['request-error-banner'] },
     { lang: 'he', detect: 'detected-clean',      banner: 'request-error-banner',  expect: ['request-error-banner'] },
     { lang: 'he', detect: 'detected-with-issues', banner: 'request-error-banner', expect: ['request-error-banner', 'issue-list'] },
 
-    // ── English: the ordinary three empty states, and a banner silences all of them. ───────────────
+    // English: the ordinary three empty states, and a banner silences the prompt and the clean claim (not the issue list).
     { lang: 'en', detect: 'not-yet-detected',    banner: 'no-banner',             expect: ['prompt'] },
     { lang: 'en', detect: 'detected-clean',      banner: 'no-banner',             expect: ['clean-claim'] },
     { lang: 'en', detect: 'detected-with-issues', banner: 'no-banner',            expect: ['issue-list'] },
     { lang: 'en', detect: 'not-yet-detected',    banner: 'unavailable-banner',    expect: ['unavailable-banner'] },
     { lang: 'en', detect: 'detected-clean',      banner: 'unavailable-banner',    expect: ['unavailable-banner'] },
-    // KNOWN GAP (reported, owned by be-c02): the API's fifth ServiceUnavailable path.
+    // KNOWN GAP: the API's fifth ServiceUnavailable path.
     { lang: 'en', detect: 'detected-with-issues', banner: 'unavailable-banner',   expect: ['unavailable-banner', 'issue-list'] },
-    // THE CELL THIS TODO EXISTS FOR: the clean claim must not survive under the failure banner.
+    // The clean claim must not survive under the failure banner.
     { lang: 'en', detect: 'not-yet-detected',    banner: 'request-error-banner',  expect: ['request-error-banner'] },
     { lang: 'en', detect: 'detected-clean',      banner: 'request-error-banner',  expect: ['request-error-banner'] },
-    // Unreachable through the flow after f02 (a failure clears the list); pinned at field level.
+    // Unreachable through the flow (a failure clears the list); pinned at field level.
     { lang: 'en', detect: 'detected-with-issues', banner: 'request-error-banner', expect: ['request-error-banner', 'issue-list'] },
   ];
 
@@ -688,14 +639,12 @@ describe('IssuePanelComponent (f01: the empty-state cross product)', () => {
     expect(Array.from(seen).sort()).toEqual(['clean', 'none', 'prompt', 'unsupported']);
   });
 
-  // final-r03: the two poles of the banner-vs-note precedence, named. Both must hold; a fix that only
-  // satisfies one of them has moved the boundary rather than placed it. Each fails in the reverted state
-  // of the other, which is what makes the pair worth having over either half alone.
+  // The two poles of the banner-vs-note precedence. Both must hold; a fix satisfying only one has moved
+  // the boundary rather than placed it, and each fails in the reverted state of the other.
   describe('a banner outranks the Hebrew capability note, and only while it is speaking', () => {
     it('POLE A: a real outage on a Hebrew book states the outage and NOT "does not support Hebrew"', () => {
-      // The cell Bugbot found. `canDetect` is false for Hebrew, and before final-r03 that arm was tested
-      // FIRST, so the standing note printed under the outage banner and told the reader the failure was
-      // expected and not worth retrying. Reverting the getter's two lines turns this red.
+      // `canDetect` is false for Hebrew, so testing that arm FIRST would print the standing note under
+      // the outage banner and tell the reader the failure is expected and not worth retrying.
       renderCell('he', 'not-yet-detected', 'unavailable-banner');
 
       expect(component.emptyStateLine).toBe('none');
@@ -704,9 +653,9 @@ describe('IssuePanelComponent (f01: the empty-state cross product)', () => {
     });
 
     it('POLE B: with no banner speaking, a Hebrew book still gets the capability note', () => {
-      // The opposite failure, and the one a careless fix ships: suppressing the note whenever the book is
-      // Hebrew, rather than only while a banner is on screen. c13 leaves the EXPECTED absence
-      // (`hebrew-unsupported`) with no banner at all, so this is the cell that carries the note.
+      // The opposite failure: suppressing the note whenever the book is Hebrew, rather than only while a
+      // banner is on screen. The EXPECTED absence (`hebrew-unsupported`) has no banner at all, so this
+      // is the cell that carries the note.
       renderCell('he', 'not-yet-detected', 'no-banner');
 
       expect(component.emptyStateLine).toBe('unsupported');
@@ -717,13 +666,10 @@ describe('IssuePanelComponent (f01: the empty-state cross product)', () => {
 });
 
 /**
- * f02: WHAT A FAILED REQUEST LEAVES ON SCREEN, and the two error handlers agreeing about it.
- *
- * A failed re-detect used to leave the PREVIOUS issue list rendered as though it described the text now
- * in the editor - an author could click a suggestion whose offsets no longer match - and a previous
- * unavailable banner STACKED with the new failure banner, so the panel said "the checker is
- * unavailable" and "the check failed" at the same time. The rule is now one rule for both handlers:
- * clear the stale result, show only the failure banner.
+ * What a failed request leaves on screen, and the two error handlers agreeing about it: clear the stale
+ * result and show only the failure banner. A previous issue list would describe text no longer in the
+ * editor (its offsets would not match), and a previous unavailable banner would stack with the failure
+ * banner.
  */
 describe('IssuePanelComponent (f02: a failed request clears the stale result)', () => {
   let component: IssuePanelComponent;
@@ -874,7 +820,7 @@ describe('IssuePanelComponent (f02: a failed request clears the stale result)', 
     component.detectIssues();
     failing$.error({ status: 500 });
     fixture.detectChanges();
-    // While the banner stands it is the only statement (f01).
+    // While the banner stands it is the only statement.
     expect(el().querySelectorAll('.no-issues p').length).toBe(0);
 
     const retry$ = new Subject<LanguageEngineResult>();
@@ -890,16 +836,12 @@ describe('IssuePanelComponent (f02: a failed request clears the stale result)', 
 });
 
 /**
- * c03: REQUEST-KEY STALE GUARDS AND SUPERSESSION - the data-corruption path in this panel.
+ * Request-key stale guards and supersession. An issue's `startOffset`/`endOffset` index ONE chapter's
+ * text and `applySuggestion` emits them straight to the editor, so chapter A's response landing after
+ * the reader opened chapter B would apply A's range into B's document.
  *
- * An issue's `startOffset`/`endOffset` index ONE chapter's text and `applySuggestion` emits them
- * straight to the editor, so chapter A's response landing after the reader has opened chapter B does
- * not merely look wrong: pressing the suggestion applies A's range into B's document. Neither
- * subscription was keyed or torn down, and `ngOnChanges` fired a new load while the previous was still
- * in flight.
- *
- * Every case here holds the request open with a Subject across the assertions. Synchronous
- * of()/throwError() collapses the window these defects live in and passes against the unfixed code.
+ * Every case holds the request open with a Subject across the assertions: synchronous
+ * of()/throwError() collapses the window these guards live in.
  */
 describe('IssuePanelComponent (c03: request-key stale guards)', () => {
   let component: IssuePanelComponent;
@@ -1073,7 +1015,7 @@ describe('IssuePanelComponent (c03: request-key stale guards)', () => {
     expect(el().textContent).not.toContain('from-get');
   });
 
-  // ── THE LATCH: a guarded early return must never strand the spinner ─────────────────────────────
+  // A guarded early return must never strand the spinner.
 
   it('the spinner is down after a chapter switch during a detect (cancel path)', () => {
     const d$ = new Subject<LanguageEngineResult>();
@@ -1181,35 +1123,19 @@ describe('IssuePanelComponent (c03: request-key stale guards)', () => {
 });
 
 /**
- * c13: WHICH ABSENCE A HEBREW BOOK IS ALLOWED TO HIDE - findings 29 and 30, which are one defect.
+ * Which absence a Hebrew book is allowed to hide. The unavailable-banner suppression is keyed on the
+ * REASON, not on the book's language: suppress only the expected absence (the `hebrew-unsupported`
+ * code, or on a code-less legacy build a message saying the checker does not support Hebrew).
+ * Everything else banners, in Hebrew: a Hebrew author whose checker is switched off, unreachable or
+ * timing out must not be told the confident, wrong "does not support Hebrew".
  *
- * b2 keyed the unavailable-banner suppression on `!canDetect`, i.e. on the BOOK'S LANGUAGE, so a Hebrew
- * book swallowed ALL FOUR `languageToolCode` values and the code-less legacy payload alike. A Hebrew
- * author whose checker was switched off in settings, unreachable, or timing out was told only "the
- * automatic language checker does not support Hebrew" - a confident, WRONG explanation of a real outage,
- * with the outage itself invisible. The asymmetry was the tell and it was measured in the browser before
- * this block was written: the SAME response (`languageToolUnavailable: true`, `languageToolCode:
- * "unavailable"`, LanguageTool genuinely down) put a banner on the English book and nothing at all on the
- * Hebrew one.
+ * The copy cases assert THE RENDERED BANNER TEXT, not the getter: calling `unavailableCopyFor` directly
+ * cannot see that a sentence is unrenderable.
  *
- * The second half is the same defect seen from the strings: because the banner was set only when
- * `canDetect` was true, and `canDetect` is true only when `langKey === 'en'`, `entry[this.langKey]` could
- * never resolve its `he` arm. Every Hebrew sentence in `UNAVAILABLE_COPY`, and the Hebrew
- * `serviceUnavailableFallback`, was UNRENDERABLE - shipped, reviewed as DRAFT, assigned "the running app,
- * the שפה sub-tab" as its native-reading instrument, and unreachable by that instrument. The specs
- * "proved" them by calling `unavailableCopyFor` directly, which is exactly the proxy that cannot see this.
- * So every case below asserts THE RENDERED BANNER TEXT, not the getter.
- *
- * THE RULE, and it is a rule about the REASON rather than about the language: suppress only the expected
- * absence - the `hebrew-unsupported` code, or (on a code-less legacy build) a message that says the
- * checker does not support Hebrew. Everything else banners.
- *
- * ONE HEBREW STRING IS STILL UNREACHABLE ON PURPOSE and is pinned as such below:
- * `UNAVAILABLE_COPY['hebrew-unsupported'].he`. On a Hebrew book that code IS the expected absence and is
- * suppressed by design (the standing note says it once already); on an English book whose chapter holds
- * Hebrew text the same code banners, but in that book `langKey` is `en`. So its Hebrew arm renders in no
- * cell that exists today. That is a finding about the record, not a bug to fix here - see
- * HEBREW_NATIVE_REVIEW.md's language-issues group, which now says so instead of promising a screen.
+ * ONE HEBREW UNAVAILABLE-COPY STRING IS UNREACHABLE ON PURPOSE and pinned as such: `UNAVAILABLE_COPY['hebrew-unsupported'].he`.
+ * On a Hebrew book that code is suppressed (the standing note says it once already); on an English book
+ * whose chapter holds Hebrew text it banners, but in English chrome. See HEBREW_NATIVE_REVIEW.md's
+ * language-issues group.
  */
 describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)', () => {
   let component: IssuePanelComponent;
@@ -1253,17 +1179,14 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
       "The language checker (LanguageTool) isn't available right now. Make sure the LanguageTool server is running, or try again later.",
     disabled: 'The language checker is turned off in settings.',
     timeout: 'The language checker took too long to respond. Try again in a moment.',
-    /** The API's FIFTH ServiceUnavailable path: no code, and the check actually ran (be-c02 owns it). */
+    /** The API's FIFTH ServiceUnavailable path: no code, and the check actually ran. */
     autoRetrySucceeded:
       "Checked using auto-detected language (requested language isn't supported by this server).",
   };
 
   /**
-   * Drive THE ONLY REQUEST A HEBREW BOOK EVER ISSUES: the auto GET.
-   *
-   * `detectIssues` early-returns on `!canDetect`, so there is no second path to drive here and driving
-   * this one is not a convenience - it is the whole reachable surface. Held open with a Subject rather
-   * than `of()`, per this file's standing rule.
+   * Drive the only request a Hebrew book ever issues, the auto GET: `detectIssues` early-returns on
+   * `!canDetect`. Held open with a Subject rather than `of()`, per this file's standing rule.
    */
   function loadWith(lang: 'he' | 'en', payload: Omit<IssuesResponse, 'issues'> & { issues?: LanguageIssue[] }): void {
     const load$ = new Subject<IssuesResponse>();
@@ -1278,7 +1201,7 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
     fixture.detectChanges();
   }
 
-  // ── 1. Every code, on a HEBREW book, through the real GET ──────────────────────────────────────
+  // Every code, on a HEBREW book, through the real GET.
 
   const CODE_CASES: { code: string; banner: string | null; why: string }[] = [
     { code: 'hebrew-unsupported', banner: null, why: 'the EXPECTED absence: the standing note already says it' },
@@ -1292,14 +1215,10 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
       loadWith('he', { languageToolUnavailable: true, languageToolCode: c.code });
       expect(bannerText()).toBe(c.banner);
 
-      // final-r03: THIS USED TO ASSERT THE NOTE IN EVERY CELL, which is the defect written as intent.
-      // The reasoning ("the book still has no Detect button") is true and is not the question: the
-      // question is what the cell SAYS, and a banner plus the standing note says two things, the second
-      // of which ("does not support Hebrew") tells the reader the outage is expected and not worth
-      // retrying. c13 is what made these three cells reachable, and the assertion was written to
-      // describe what they did rather than what `emptyStateLine`'s one-statement rule requires.
-      // The note now stands exactly where no banner is speaking, which is the `hebrew-unsupported` cell -
-      // so this pair discriminates per code instead of asserting the same thing four times.
+      // A cell says ONE thing (`emptyStateLine`'s one-statement rule). A banner plus the standing note
+      // would say two, the second ("does not support Hebrew") telling the reader an outage is expected
+      // and not worth retrying. The note stands only where no banner speaks, the `hebrew-unsupported`
+      // cell, so this expectation discriminates per code.
       const note = el().querySelector('.detect-unsupported-note')?.textContent?.trim() ?? null;
       expect(note).toBe(c.banner === null ? HE.note : null);
 
@@ -1315,7 +1234,7 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
     expect(el().textContent).not.toContain(HE.hebrewUnsupported);
   });
 
-  // ── 2. FINDING 30: the Hebrew copy is reachable in the RENDERED UI, not only from a getter ─────
+  // The Hebrew copy must be reachable in the RENDERED UI, not only from a getter.
 
   it('the three outage sentences reach the DOM on a Hebrew book (finding 30)', () => {
     const reached: string[] = [];
@@ -1337,10 +1256,9 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
   });
 
   /**
-   * The one Hebrew string finding 30 does NOT close, pinned so the next reader does not have to
-   * re-derive it. Suppressing `hebrew-unsupported` on a Hebrew book is the intent, and an English book
-   * renders the same code's `en` arm, so no cell renders this sentence. It stays in the map for the day
-   * `be-c02` changes which axis `canDetect` reads.
+   * The one Hebrew unavailable-copy string no cell renders. Suppressing `hebrew-unsupported` on a Hebrew book is the
+   * intent, and an English book renders the same code's `en` arm. It stays in the map for the day
+   * `canDetect` reads a different axis.
    */
   it('UNAVAILABLE_COPY[hebrew-unsupported].he stays deliberately unrendered, and still exists', () => {
     component.bookLanguage = 'he';
@@ -1352,7 +1270,7 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
     expect(bannerText()).toBe('The language checker does not support Hebrew, so this text was not checked.');
   });
 
-  // ── 3. The code-less legacy payload: the MESSAGE decides, and only for the expected absence ────
+  // A code-less legacy payload: the MESSAGE decides, and only for the expected absence.
 
   it('a legacy Hebrew-unsupported message on a Hebrew book is suppressed like the code', () => {
     loadWith('he', { languageToolUnavailable: true, languageToolMessage: SERVER_EN.hebrewUnsupported });
@@ -1385,8 +1303,6 @@ describe('IssuePanelComponent (c13: suppression scoped to the EXPECTED absence)'
     });
     expect(bannerText()).toBe(HE.fallback);
   });
-
-  // ── 4. Nothing about the ordinary cells moved ─────────────────────────────────────────────────
 
   it('a clean answer clears the banner on a Hebrew book', () => {
     loadWith('he', { languageToolUnavailable: true, languageToolCode: 'timeout' });

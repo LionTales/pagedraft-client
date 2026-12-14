@@ -1,7 +1,6 @@
 /**
- * rf-f01: ActivityCenterComponent spec. Re-pointed at the dock's ACTIVITY TAB in chatbot phase A.1 (w1):
- * the bell and its badge are gone, so their coverage moved to the dock spec and everything that is
- * about this panel's CONTENT stayed here, driven through the same `panelOpen` seam as before.
+ * ActivityCenterComponent spec, for the dock's ACTIVITY TAB: this panel's CONTENT is covered here,
+ * driven through the `panelOpen` seam; the launcher and its badge are covered in the dock spec.
  *
  * Covers:
  *  - the panel shows only while the activity tab is the one showing (and nothing leaks the other way)
@@ -9,7 +8,7 @@
  *  - newest-first ordering
  *  - 'view' link present only when resultRoute is set
  *  - empty state when no jobs
- *  - host dir='rtl' when app language is Hebrew (currently hardcoded Hebrew-default)
+ *  - host dir='rtl' when app language is Hebrew (the default)
  *  - he/en label parity (asserts a couple of labels resolve in both maps)
  *  - relative time uses formatRelativeTime (asserts a formatted string, NOT a raw ISO timestamp)
  *  - relative time refresh: 60s timer drives re-render for terminal jobs (fakeAsync)
@@ -41,7 +40,7 @@ function makeJob(overrides: Partial<TrackedJob> = {}): TrackedJob {
     titleEn: 'Reviewing book',
     status: 'running',
     percent: null,
-    // c04: no chunk shape by default, so the compact "3/10" counts are absent unless a spec asks.
+    // No chunk shape by default, so the compact "3/10" counts are absent unless a spec asks.
     completedChunks: null,
     totalChunks: null,
     chunkClock: EMPTY_CHUNK_CLOCK,
@@ -99,11 +98,8 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     fixture.detectChanges();
   });
 
-  // ── Badge count ─────────────────────────────────────────────────────────────
-  //
-  // The live-count badge (and the pluralized accessible name that went with it) moved to the dock's
-  // single launcher when the two overlays were merged, because that is the affordance the author sees
-  // while this panel is closed. Its coverage moved with it, unchanged in substance, to
+  // The live-count badge and its pluralized accessible name belong to the dock's launcher, the
+  // affordance the author sees while this panel is closed; they are covered in
   // `shared/app-dock/app-dock.component.spec.ts`.
 
   // ── Panel showing / hiding ──────────────────────────────────────────────────
@@ -114,8 +110,8 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     });
 
     it('should show the panel when the activity tab is selected', () => {
-      // Driven through the shared service, which is the seam this component subscribes to: there is no
-      // bell to click any more, and the dock owns the launcher that opens this tab.
+      // Driven through the shared service, the seam this component subscribes to: the dock owns the
+      // launcher that opens this tab.
       TestBed.inject(AppOverlayService).openTab('activity');
       fixture.detectChanges();
 
@@ -286,7 +282,7 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     });
   });
 
-  // ── c03: a whole-book run is ONE row ────────────────────────────────────────
+  // A whole-book run is ONE row.
 
   describe('whole-book proofread children (c03)', () => {
     it('folds the run\'s chapter children into the run\'s row; an unrelated job keeps its own', () => {
@@ -385,9 +381,8 @@ describe('ActivityCenterComponent (rf-f01)', () => {
       const keys = [
         'panelTitle', 'emptyState', 'view',
         'running', 'pending', 'succeeded', 'failed', 'canceled',
-        // w5: `whole-book-analysis` is gone from this list because the KIND is gone. It was vocabulary
-        // for a capability nothing in the client could ever produce, which is the defect class this wave
-        // removes; a label with no producer is not parity, it is a dead label.
+        // `whole-book-analysis` is not in this list: no such KIND exists, and a label with no producer is
+        // not parity, it is a dead label.
         'summary', 'review', 'proofread', 'style-baseline',
       ];
       for (const key of keys) {
@@ -495,10 +490,9 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     });
 
     /**
-     * Wave 3 / w5, the audit's second Activity Center content fix. EVERY chapter or scene analysis rides
-     * the single `proofread` job kind, so a per-KIND icon gave an in-flight Summarize a proofreading
-     * pencil beside a correct title. The row title already discriminates on `analysisType`; the icon now
-     * uses the same discriminator, so the two cannot disagree.
+     * EVERY chapter or scene analysis rides the single `proofread` job kind, so a per-KIND icon would give
+     * an in-flight Summarize a proofreading pencil beside a correct title. The row title discriminates on
+     * `analysisType`; the icon uses the same discriminator, so the two cannot disagree.
      */
     it('does not dress an in-flight Summarize as a proofread run', () => {
       const summarize = component.kindIcon({ kind: 'proofread', analysisType: 'Summarization' });
@@ -509,30 +503,25 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     });
 
     it('gives every analysis type sharing the proofread kind its own glyph', () => {
-      // f03 (nit 60): the type list is DISCOVERED from ANALYSIS_TYPE_LABELS.he - the same mechanical
-      // source titleForJob (job-registry.service.ts) already keys off - rather than restated here by
-      // hand. A hand-written array would keep passing forever even if a seventh analysis type shipped
-      // with no icon entry, because it would simply never be asked about. Keying off the real source
-      // means a new type is included automatically and this test goes red the moment it has no glyph
-      // of its own (see the ANALYSIS_TYPE_ICONS fallback test below for what "no glyph of its own" means
-      // in practice: it silently reuses the proofread kind's glyph, which is exactly the collision this
-      // guard exists to catch).
+      // The type list is DISCOVERED from ANALYSIS_TYPE_LABELS.he, the source titleForJob
+      // (job-registry.model.ts) keys off, not restated by hand: a hand-written array would never be
+      // asked about a new analysis type shipped with no icon entry. A new type is included automatically
+      // and this test goes red when it has no glyph of its own (see the ANALYSIS_TYPE_ICONS fallback test
+      // below: it silently reuses the proofread kind's glyph, the collision this guard catches).
       const types = Object.keys(ANALYSIS_TYPE_LABELS.he);
       const icons = types.map((analysisType) => component.kindIcon({ kind: 'proofread', analysisType }));
       expect(new Set(icons).size).withContext('one glyph per type, none shared').toBe(types.length);
     });
 
     it('assigns no glyph collisions across whole-book job kinds and analysis types combined', () => {
-      // f03 (nit 61): the test above only compares the six analysis types WITH EACH OTHER, which is why
-      // style-baseline (a job KIND) was free to reuse LinguisticAnalysis's glyph (a job TYPE) undetected
-      // - a style-baseline build and an in-flight Linguistic chapter run looked identical in the panel.
-      // This widens the same assertion to the full combined set actually rendered in the Activity Center.
+      // The test above compares only the analysis types WITH EACH OTHER, so a job KIND (style-baseline)
+      // could reuse an analysis TYPE's glyph undetected and the two rows would look identical in the
+      // panel. This widens the assertion to the full combined set rendered in the Activity Center.
       //
-      // 'proofread' is excluded from the kind side on purpose, not an oversight: kindIcon() resolves the
-      // analysisType first and only falls back to the kind glyph when analysisType is absent/unknown, so
-      // the bare 'proofread' kind glyph is BY CONSTRUCTION the same glyph as the 'Proofread' analysis
-      // type (both mean "proofread"). Comparing it against itself would make this test permanently
-      // fail on a deliberate identity rather than catch an accidental one.
+      // 'proofread' is excluded from the kind side on purpose: kindIcon() resolves the analysisType first
+      // and falls back to the kind glyph only when analysisType is absent/unknown, so the bare 'proofread'
+      // kind glyph is deliberately the same glyph as the 'Proofread' analysis type. Comparing it against
+      // itself would fail on a deliberate identity.
       const wholeBookKinds = ALL_JOB_KINDS.filter((kind) => kind !== 'proofread');
       const kindIcons = wholeBookKinds.map((kind) => component.kindIcon({ kind, analysisType: undefined }));
       const typeIcons = Object.keys(ANALYSIS_TYPE_LABELS.he)
@@ -552,8 +541,8 @@ describe('ActivityCenterComponent (rf-f01)', () => {
 
     it('renders the per-type glyph in the row, not just from the helper', () => {
       stub.setJobs([
-        // w6: the wire value is unchanged (`Summarization`); the titles a registry row carries are the
-        // DISPLAY labels, so this fixture uses the renamed ones.
+        // The wire value is `Summarization`; the titles a registry row carries are the DISPLAY labels,
+        // so this fixture uses those.
         makeJob({ id: 'j1', kind: 'proofread', analysisType: 'Summarization', titleHe: 'תמצית פרק', titleEn: 'Chapter recap' }),
       ]);
       component.panelOpen = true;
@@ -598,9 +587,6 @@ describe('ActivityCenterComponent (rf-f01)', () => {
     });
   });
 
-  // ── Launcher aria-label pluralization ───────────────────────────────────────
-  //
-  // Moved to the dock spec with the launcher that carries it, unchanged in substance: the singular /
-  // plural Hebrew forms and the zero case are all still asserted, against
-  // shared/app-dock/app-dock.component.spec.ts's launcher instead of a bell that no longer exists.
+  // The launcher aria-label pluralization (singular / plural Hebrew forms and the zero case) is asserted
+  // in shared/app-dock/app-dock.component.spec.ts, which owns the launcher.
 });

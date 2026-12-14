@@ -6,9 +6,6 @@ import { LinguisticAnalysis } from '../../core/models/language-engine';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
 import { SuggestionKeyService } from '../../core/services/suggestion-key.service';
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function makeLinguisticResult(
   linguisticData: Partial<LinguisticAnalysis>,
@@ -72,9 +69,6 @@ function makeLiteraryResult(
   };
 }
 
-// ---------------------------------------------------------------------------
-// Suite
-// ---------------------------------------------------------------------------
 
 describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
   let component: AnalysisHistoryTabComponent;
@@ -97,17 +91,11 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     fixture.detectChanges();
   });
 
-  // -------------------------------------------------------------------------
-  // Utility: load a single linguistic history item and trigger CD.
-  // -------------------------------------------------------------------------
   function loadResult(result: AnalysisResultDto): void {
     component.history = [result];
     fixture.detectChanges();
   }
 
-  // =========================================================================
-  // 1. Deviations
-  // =========================================================================
 
   describe('deviations', () => {
     it('renders one deviation-row per deviation', () => {
@@ -208,13 +196,9 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 2. Consistency issues are no longer rendered by linguistic-result chips.
-  //    They are now navigable + dismissable suggestion cards driven by
-  //    result.suggestions (category consistency-*); coverage for that lives in
-  //    the f03 navigation specs. The shared linguistic view must NOT render the
-  //    old chip markup any more.
-  // =========================================================================
+  // Consistency issues are navigable, dismissable suggestion cards driven by result.suggestions
+  // (category consistency-*), not linguistic-result chips; the shared linguistic view must not render
+  // chip markup.
 
   describe('consistency chips removed from the shared linguistic view', () => {
     it('does NOT render consistency-row / consistency-type chips even when consistencyIssues is present', () => {
@@ -232,10 +216,6 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
       expect(fixture.debugElement.query(By.css('[data-testid="consistency-empty"]'))).toBeNull();
     });
   });
-
-  // =========================================================================
-  // 3. Empty states (deviations only; consistency is no longer chip-rendered)
-  // =========================================================================
 
   describe('empty states', () => {
     it('renders [data-testid="deviations-empty"] and no deviation-rows when deviations is empty', () => {
@@ -274,10 +254,6 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
       expect(devRows.length).toBe(0);
     });
   });
-
-  // =========================================================================
-  // 4. Consistency suggestion cards in history
-  // =========================================================================
 
   describe('consistency suggestion cards in history (LinguisticAnalysis)', () => {
     function makeConsistencyDto(id: string, outcome: string | null = null) {
@@ -414,10 +390,6 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 4b. Unreliable proofread history item
-  // =========================================================================
-
   describe('unreliable proofread in history', () => {
     function makeProofreadSuggestionDto(id: string, orderIndex = 0) {
       return {
@@ -492,10 +464,6 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 5. Linguistic view section is absent for non-LinguisticAnalysis results
-  // =========================================================================
-
   describe('linguistic-view section visibility', () => {
     it('does NOT render [data-testid="linguistic-view"] for a non-LinguisticAnalysis result', () => {
       const nonLing: AnalysisResultDto = {
@@ -558,10 +526,6 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 6. Localization parity
-  // =========================================================================
-
   // Fixtures here are chapter-scope (scope 'Chapter', sceneId null), which compares against the BOOK,
   // so the deviations section title reads "from book" / "מהספר".
   describe('localization parity', () => {
@@ -595,13 +559,8 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 7. Literary rendering in history
-  //    A historical LiteraryAnalysis result must route to app-literary-result
-  //    (the same dedicated renderer the Run tab now uses) and NEVER fall through
-  //    to the generic metric-cards path or the raw textResult fallback. Mirrors
-  //    the LinguisticAnalysis precedent above.
-  // =========================================================================
+  // A historical LiteraryAnalysis result routes to app-literary-result (the Run tab's renderer) and
+  // never falls through to the generic metric-cards path or the raw textResult fallback.
 
   describe('literary rendering in history (LiteraryAnalysis)', () => {
     it('routes a historical LiteraryAnalysis result to app-literary-result with parsed sections', () => {
@@ -660,11 +619,8 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 8. Free-text (Custom / Summarize) history result rendered as Markdown.
-  //    The literal **/* markers must not survive on screen, and the structured
-  //    branches (Linguistic / Literary) must remain excluded.
-  // =========================================================================
+  // A free-text (Custom / Summarization) history result renders as Markdown, so literal **/* markers do not
+  // survive on screen, and the structured branches (Linguistic / Literary) stay excluded.
 
   describe('free-text (Custom) Markdown result in history', () => {
     function makeCustomResult(resultText: string, overrides: Partial<AnalysisResultDto> = {}): AnalysisResultDto {
@@ -712,10 +668,8 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 9. f01 he/en parity: proofread history cards receive [lang]="chromeLang"
-  //    so Hebrew books show Hebrew rationale labels, not the default English.
-  // =========================================================================
+  // Proofread history cards receive [lang]="chromeLang", so Hebrew books show Hebrew rationale labels,
+  // not the default English.
 
   describe('f01: proofread history card renders Hebrew labels for a Hebrew book', () => {
     function makeProofreadResultWithSuggestion(language: string): AnalysisResultDto {
@@ -784,12 +738,9 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 10. c05 he/en parity: the analysis-type LABELS in the History chrome (item
-  //     tab + current-item header) follow the host-threaded bookLanguage. An
-  //     English book must NOT render Hebrew type labels ('הגהה'), it must render
-  //     the English label ('Proofread') from the shared ANALYSIS_TYPE_LABELS map.
-  // =========================================================================
+  // The analysis-type labels in the History chrome (item tab + current-item header) follow the
+  // host-threaded bookLanguage: an English book renders 'Proofread' from the shared
+  // ANALYSIS_TYPE_LABELS map, not the Hebrew 'הגהה'.
 
   describe('c05: history type labels follow bookLanguage (he/en parity)', () => {
     function makeProofreadHistoryItem(language: string): AnalysisResultDto {
@@ -842,11 +793,7 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  /**
-   * IP PIN, mirroring the run tab's. The history heading carried the same model parenthetical; it was latent
-   * rather than visible only because the seeded rows happened to have a null modelName. Model identity is
-   * internal IP and must not render here either.
-   */
+  /** As on the run tab: model identity is internal IP and no history heading may render it. */
   describe('history headings never expose model identity', () => {
     ['Ollama:gemma4:12b', 'gemma4:12b', 'chunked', 'stream'].forEach(model => {
       it(`renders no model parenthetical when the current item carries "${model}"`, () => {
@@ -871,15 +818,10 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     });
   });
 
-  // =========================================================================
-  // 11. c06: the character-register staleness marker.
-  //     `characterRegisterStale` is the server's INFORMATIONAL d1 section 4
-  //     signal, computed at read time and reaching the client only on a
-  //     read-back route (getHistory / getByJob), which is exactly what feeds
-  //     this tab. It says the register CHANGED after the result was produced;
-  //     it must never assert the result is wrong, and nothing re-runs.
-  // =========================================================================
-
+  // `characterRegisterStale` is the server's informational signal, computed at read time and reaching the
+  // client only on a read-back route (getHistory / getByJob), which is what feeds this tab. It says the
+  // register changed after the result was produced; it must never assert the result is wrong, and
+  // nothing re-runs.
   describe('c06: character-register staleness marker', () => {
     const MARKER = '[data-testid="history-register-stale"]';
 
@@ -944,8 +886,8 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
 
     it('is TYPE-AGNOSTIC in the template: the server owns the type gate, the client does not re-copy it', () => {
       // A Synopsis result also reads the register server-side. If the template re-gated on
-      // analysisType it would become a fourth hand-maintained copy of the register-reading type set
-      // (the exact defect c04 removed), so the marker must follow the flag alone.
+      // analysisType it would become another hand-maintained copy of the register-reading type set,
+      // so the marker must follow the flag alone.
       component.bookLanguage = 'en';
       loadResult(makeResult({ analysisType: 'Synopsis', type: 'Synopsis', characterRegisterStale: true }));
 
@@ -982,26 +924,17 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
 });
 
 /**
- * ── Wave 3 / w7 (Q5): A RETIRED PASS MUST STILL BE READABLE IN HISTORY ─────────────────────────────
+ * The Custom free-form pass is retired from the product, but the API keeps `AnalysisType.Custom` and
+ * every persisted row that carries it, so the History tab must keep rendering those results. Two ways
+ * that could break silently, both pinned here:
  *
- * THIS IS THE SUITE THE REMOVAL'S SCOPE FENCE EXISTS FOR. w7 took the Custom free-form pass out of the
- * product, and the fence on that removal is explicit: the API keeps `AnalysisType.Custom`, keeps every
- * persisted `AnalysisResult` row that carries it, and keeps its repair-config entry. An author who ran
- * Custom before this release still owns those results, so the History tab has to keep rendering them.
+ *  1. The filter chip. Chips render from the `analysisTypes` INPUT. The constant is split
+ *     (`ANALYSIS_TYPES` for the chips, `STARTABLE_ANALYSIS_TYPES` for the picker) so retiring the pass
+ *     from the picker does not take its chip with it; the panel's own spec pins which surface gets which.
  *
- * Two ways that could have broken silently, both pinned here:
- *
- *  1. THE FILTER CHIP. The chips are rendered from the `analysisTypes` INPUT, and until w7 the panel
- *     bound one constant to this input AND to the run-tab picker. Deleting the Custom entry to retire
- *     the pass would therefore have taken the CHIP with it, leaving historical Custom results
- *     reachable only by scrolling the unfiltered "All" list. The constant is split instead
- *     (`ANALYSIS_TYPES` for the chips, `STARTABLE_ANALYSIS_TYPES` for the picker), and the panel's own
- *     spec pins which surface gets which.
- *
- *  2. THE LABEL. `analysisTypeLabel` is `map[value] ?? value`, so deleting the `Custom` entry from
- *     `ANALYSIS_TYPE_LABELS` would fail nothing: it would silently render the raw ASCII wire value
- *     "Custom" inside a Hebrew right-to-left surface, on every historical row. The map keeps its entry
- *     and these assert the RENDERED text rather than the map, in both languages.
+ *  2. The label. `analysisTypeLabel` is `map[value] ?? value`, so deleting the `Custom` entry from
+ *     `ANALYSIS_TYPE_LABELS` would fail nothing and silently render the raw ASCII wire value "Custom"
+ *     inside a Hebrew right-to-left surface. These assert the RENDERED text in both languages.
  */
 describe('AnalysisHistoryTabComponent - a retired pass stays readable (w7)', () => {
   let component: AnalysisHistoryTabComponent;

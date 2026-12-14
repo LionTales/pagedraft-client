@@ -1,15 +1,14 @@
 /**
- * wb3-c01: Book summary / briefs status row spec, relocated from the per-chapter analysis panel
- * to the book-scoped dashboard child component (BookSummaryStatusRowComponent).
+ * Book summary / briefs status row spec (BookSummaryStatusRowComponent).
  *
  * Covers BOTH:
  *  - the four states (NOT BUILT / BUILDING+progress / READY+coverage / STALE+refresh), the consent gate,
- *    cross-model staleness, and he/en parity (ported from analysis-panel/book-summary-status-row.spec.ts);
+ *    cross-model staleness, and he/en parity;
  *  - the Subject-driven build orchestration (onBuildBookSummary -> pollBookSummaryBuild): language guard,
- *    reattach, stale-guard on a late OLD-language poll emit, and the c02 "summary terminal/error also
- *    refreshes the review row" behavior — which is now surfaced as the `summaryTerminal` @Output the
- *    dashboard host wires to the review row. The progress Subject is held OPEN across assertions so the
- *    terminal/error emit lands inside the real in-flight window (never a synchronous of()/throwError).
+ *    reattach, stale-guard on a late OLD-language poll emit, and a summary terminal/error also refreshing
+ *    the review row, surfaced as the `summaryTerminal` @Output the dashboard host wires to the review
+ *    row. The progress Subject is held OPEN across assertions so the terminal/error emit lands inside the
+ *    real in-flight window (never a synchronous of()/throwError).
  */
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { Component, SimpleChange } from '@angular/core';
@@ -52,7 +51,7 @@ function makeBookSummaryStatus(
 }
 
 /**
- * c03. The dashboard's anatomy in miniature: something the host derives from this row's status, rendered
+ * The dashboard's anatomy in miniature: something the host derives from this row's status, rendered
  * ABOVE the row, so it is already checked when the row's `ngOnChanges` runs. The real host binds an object
  * (`spineSignals`) there; this one binds a string, which is the same write with the failure Angular
  * actually reports.
@@ -79,9 +78,9 @@ class StatusAboveRowHostComponent {
 }
 
 /**
- * c04. A controllable stand-in for the shared profile continuation.
+ * A controllable stand-in for the shared profile continuation.
  *
- * The row is ONE of eight arrival paths and no longer owns the refresh, so what this spec can assert about
+ * The row is ONE of several arrival paths and does not own the refresh, so what this spec can assert about
  * it is exactly two things: what it REPORTS to the continuation, and how it renders the continuation's
  * state - including a refresh some other arrival started. The gate itself (which arrivals earn a refresh,
  * and why one completion cannot pay for two) belongs to the service and is proven in its own spec against
@@ -129,14 +128,13 @@ class ProfileContinuationFake {
 describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
   let component: BookSummaryStatusRowComponent;
   let fixture: ComponentFixture<BookSummaryStatusRowComponent>;
-  // rf-c02: the row publishes its build job to the registry on start. Spy so we can assert track() and so
-  // the real (root) registry (with its transitive deps) is not pulled into this component-focused TestBed.
+  // The row publishes its build job to the registry on start. Spy so we can assert track() and so the
+  // real (root) registry (with its transitive deps) is not pulled into this component-focused TestBed.
   let jobRegistrySpy: jasmine.SpyObj<JobRegistryService>;
   /**
-   * Wave 3 / w5 (Q4-A) gave this row the profile refresh as phase 2 of its build; c04 moved the refresh
-   * itself into the shared continuation, so what the row depends on now is that service. Faked rather than
-   * real, so this component-focused TestBed does not pull in HttpClient or the job registry - the
-   * NullInjector trap this suite has now paid for three separate features.
+   * The profile refresh (phase 2 of the build) lives in the shared continuation, so that service is what
+   * the row depends on. Faked rather than real, so this TestBed does not pull in HttpClient or the job
+   * registry (a NullInjector error otherwise).
    */
   let continuation: ProfileContinuationFake;
 
@@ -173,8 +171,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     return fixture.debugElement.query(By.css(selector));
   }
 
-  // ── Visibility ─────────────────────────────────────────────────────────────
-
   it('does not render the row while status is still unknown (null)', () => {
     component.bookSummaryStatus = null;
     component.bookSummaryBuilding = false;
@@ -187,8 +183,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     fixture.detectChanges();
     expect(query('[data-testid="book-summary-row"]')).not.toBeNull();
   });
-
-  // ── Wave 3 / w6 (Q9-C): the relationship statement, at the point of confusion ──
 
   describe('the chapter recap relationship statement', () => {
     /**
@@ -224,8 +218,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── NOT BUILT ──────────────────────────────────────────────────────────────
-
   it('NOT BUILT: shows the not-built badge and a "Build now" button', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({
       hasSummary: false,
@@ -244,8 +236,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(query('[data-testid="bsum-ready"]')).toBeNull();
     expect(query('[data-testid="bsum-stale"]')).toBeNull();
   });
-
-  // ── BUILDING ───────────────────────────────────────────────────────────────
 
   it('BUILDING: shows the building status with a progress percent', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({ hasSummary: false, ready: false, builtChapters: 0 });
@@ -268,8 +258,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(component.bookSummaryState).toBe('building');
   });
 
-  // ── READY ──────────────────────────────────────────────────────────────────
-
   it('READY: shows coverage N/N and a non-empty "updated" relative time', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({
       builtChapters: 4,
@@ -284,8 +272,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(el.nativeElement.textContent).toContain('4/4');
     expect(component.bookSummaryUpdatedRelative).not.toBe('');
   });
-
-  // ── STALE ──────────────────────────────────────────────────────────────────
 
   it('STALE: shows the changed-chapter count and a "Refresh" action', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({
@@ -302,8 +288,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(el.nativeElement.textContent).toContain('3');
     expect(query('[data-testid="bsum-refresh"]')).not.toBeNull();
   });
-
-  // ── CONSENT GATE ───────────────────────────────────────────────────────────
 
   it('CONSENT gate: build is NOT POSTed until the user confirms', () => {
     const summarySvc = TestBed.inject(BookSummaryService);
@@ -366,8 +350,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(estimate).toContain('$0.15');
   });
 
-  // ── NIT 70: singular Hebrew forms + the genuine-no-op rebuild estimate ──────────────────────────────
-
   it('CONSENT estimate (he): singular "1 chapter" reads "פרק", never "1 פרקים"', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({
       hasSummary: false, ready: false, builtChapters: 0, chaptersToBuild: 1, estimatedSeconds: 30,
@@ -400,10 +382,9 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
   });
 
   it('CONSENT estimate: a genuine REBUILD no-op (chaptersToBuild 0) reads "~0 chapters/פרקים, ~0 min/דקות", not "~1 min"', () => {
-    // Found live: a REBUILD on an already-fresh book returns chaptersToBuild: 0, estimatedSeconds: 0 from
-    // the server (a real no-op - BookSummaryService.BuildBookSummaryAsync answers NoOp: true with no model
-    // call for this exact state). The client's old minutes floor (Math.max(1, ...)) manufactured a false
-    // "~1 minute" for that zero-work state; it must now read zero minutes too.
+    // A REBUILD on an already-fresh book returns chaptersToBuild: 0, estimatedSeconds: 0 from the server
+    // (a real no-op: BookSummaryService.BuildBookSummaryAsync answers NoOp: true with no model call for
+    // this state), so the estimate must read zero minutes, not a floored "~1 minute".
     component.bookSummaryStatus = makeBookSummaryStatus({
       hasSummary: true, ready: true, builtChapters: 5, totalChapters: 5,
       chaptersToBuild: 0, estimatedSeconds: 0,
@@ -438,8 +419,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(component.showBookSummaryConsent).toBeFalse();
   });
 
-  // ── ngOnChanges consent dismissal / reset-on-switch ─────────────────────────
-
   it('clears the consent prompt when the book changes', () => {
     const summarySvc = TestBed.inject(BookSummaryService);
     spyOn(summarySvc, 'getBookSummaryStatus').and.returnValue(NEVER);
@@ -457,8 +436,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     component.ngOnChanges({ bookLanguage: new SimpleChange('he', 'en', false) });
     expect(component.showBookSummaryConsent).toBeFalse();
   });
-
-  // ── Cross-model staleness ──────────────────────────────────────────────────
 
   it('CROSS-MODEL (he): shows the Hebrew warning and keeps a Refresh affordance', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({
@@ -524,8 +501,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(query('[data-testid="bsum-cross-model-warning"]')).toBeNull();
   });
 
-  // ── he/en parity ───────────────────────────────────────────────────────────
-
   it('Hebrew (default): title is "תקצירי ספר" and dir is rtl', () => {
     component.bookSummaryStatus = makeBookSummaryStatus({ hasSummary: false, ready: false, builtChapters: 0, chaptersToBuild: 1, estimatedSeconds: 30 });
     fixture.detectChanges();
@@ -544,8 +519,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(row.nativeElement.getAttribute('dir')).toBe('ltr');
     expect(row.nativeElement.textContent).toContain('Book briefs');
   });
-
-  // ── Build orchestration (language guard / reattach / stale-guard) ───────────
 
   it('loadBookSummaryStatus requests status for the CURRENT language', () => {
     const summarySvc = TestBed.inject(BookSummaryService);
@@ -602,12 +575,12 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
 
     expect(pollSpy).toHaveBeenCalledWith('book-1', 'job-running', jasmine.anything());
     expect(component.bookSummaryBuilding).toBeTrue();
-    // rf-c02: the reattached build is published to the registry so the editor affordance can read it.
+    // The reattached build is published to the registry so the editor affordance can read it.
     expect(jobRegistrySpy.track).toHaveBeenCalledWith('summary', 'book-1', 'job-running');
   });
 
-  // ── rf-c02: the row PUBLISHES its build job to the registry on start (track), so the editor's single
-  //    "review running" affordance can be derived from jobRegistry.anyRunningForBook$. ─────────────────
+  // The row PUBLISHES its build job to the registry on start (track), so the editor's single
+  // "review running" affordance can be derived from the registry.
   it('rf-c02: publishes the summary build to the registry once with kind/bookId/jobId on a fresh build', () => {
     const summarySvc = TestBed.inject(BookSummaryService);
     const progressSvc = TestBed.inject(AnalysisProgressService);
@@ -632,7 +605,7 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(jobRegistrySpy.track).not.toHaveBeenCalled();
   });
 
-  // c02: a finished SUMMARY build makes briefs present, so the host must refresh the book-REVIEW row's gate.
+  // A finished SUMMARY build makes briefs present, so the host must refresh the book-REVIEW row's gate.
   // The component surfaces this as the `summaryTerminal` @Output. The poll is held open with a Subject so the
   // terminal/error emit lands inside the real in-flight window.
   it('c02: emits summaryTerminal when a book-summary build SUCCEEDS', () => {
@@ -652,7 +625,7 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
 
     poll$.next({ status: 'succeeded', message: 'done', estimatedCompletionPercent: 100 });
 
-    // Q4-A: summaryTerminal fires at the BRIEFS terminal (that is what clears the review row's gate), but
+    // summaryTerminal fires at the BRIEFS terminal (that is what clears the review row's gate), but
     // the building latch stays raised through phase 2, the folded profile refresh. The BookService stub
     // returns NEVER, so the row is still in the profile phase here - and must still read as building.
     expect(terminalCount).toBe(1);
@@ -683,9 +656,9 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(terminalCount).toBe(1);
   });
 
-  // ── P2-6: buildingChange output (drives the editor "review running" affordance) ─────────────
-  // The poll is held OPEN with a Subject so the start->terminal transition lands inside the real
-  // in-flight window (never a synchronous of()).
+  // The buildingChange output feeds the dashboard host's summary-completion fan-out. The poll is held OPEN
+  // with a Subject so the start->terminal transition lands inside the real in-flight window (never a
+  // synchronous of()).
   it('P2-6: emits buildingChange(true) on build start and buildingChange(false) on terminal', () => {
     const summarySvc = TestBed.inject(BookSummaryService);
     const progressSvc = TestBed.inject(AnalysisProgressService);
@@ -708,7 +681,7 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     poll$.next({ status: 'running', message: 'working', estimatedCompletionPercent: 40 });
     expect(events).toEqual([true]);
 
-    // Q4-A: the briefs terminal hands over to phase 2 (the folded profile refresh) rather than ending the
+    // The briefs terminal hands over to phase 2 (the folded profile refresh) rather than ending the
     // action, so the latch is STILL true and no false has been emitted yet. This is the property the host
     // fan-out depends on: `buildingChange(false)` must fire once, after BOTH halves, or the dashboard
     // reloads its profile card while the profile is still being written.
@@ -717,7 +690,6 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     expect(events).toEqual([true]);
   });
 
-  // ── Q4-A: the folded profile refresh (what the removed bare arrow used to do on its own) ────────────
   describe('Q4-A: the bare arrow folded into this row as phase 2', () => {
     /** Start a build whose briefs half succeeds, leaving the row in the profile phase. */
     function buildToProfilePhase(language = 'he'): Subject<any> {
@@ -741,9 +713,9 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
         bookId: 'book-1',
         language: 'en',
         reason: 'briefs-succeeded',
-        // c04: the jobId is what collapses this report and the job registry's independent observation of
-        // the SAME terminal into one refresh. Without it the registry watch - which is what covers every
-        // path where this row is not mounted - would pay for a second whole-book profile build.
+        // The jobId is what collapses this report and the job registry's independent observation of the
+        // SAME terminal into one refresh. Without it the registry watch (which covers every path where
+        // this row is not mounted) would pay for a second whole-book profile build.
         briefsJobId: 'job-1',
       });
     });
@@ -832,18 +804,18 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
       component.onBuildBookSummary();
 
       expect(continuation.arrivals).toEqual([
-        // Not `briefs-already-fresh`: the author pressed the action and confirmed a consent prompt that
-        // names the profile cards, and this is the ONLY way to rebuild a profile whose inputs did not
-        // change. There is no jobId to key on because nothing was built.
+        // Not `briefs-already-fresh`: the author confirmed a consent prompt that names the profile cards,
+        // and this is the ONLY way to rebuild a profile whose inputs did not change. There is no jobId to
+        // key on because nothing was built.
         { bookId: 'book-1', language: 'he', reason: 'user-requested', briefsJobId: null },
       ]);
     });
 
     /**
-     * c04 / finding 6, the half this row cannot start: the continuation runs for THIS book but some other
-     * arrival path started it (the import handoff card's build finishing, a build reattached by the job
-     * registry after a reload). The row must not read READY while the profile cards below it are being
-     * rewritten, and the dashboard's completion fan-out hangs off the same latch.
+     * The continuation runs for THIS book but some other arrival path started it (the import handoff
+     * card's build finishing, a build reattached by the job registry after a reload). The row must not
+     * read READY while the profile cards below it are being rewritten, and the dashboard's completion
+     * fan-out hangs off the same latch.
      */
     it('renders a continuation it did not start, and settles when that one finishes', () => {
       component.bookLanguage = 'he';
@@ -900,10 +872,9 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
   });
 
   /**
-   * c04 / finding 23. The status GET was swallowed, and because the row's `*ngIf` keys on the derived state
-   * being anything but 'unknown', the row then rendered NOTHING. Since Q4-A folded the bare arrow into it,
-   * this row is the ONLY path to the whole build ceremony, so a silent disappearance left the author with
-   * no way to build briefs OR the book profile until they reloaded the page.
+   * A swallowed status GET would leave the derived state 'unknown', and the row's `*ngIf` keys on that, so
+   * the row would render NOTHING. This row is the ONLY path to the whole build ceremony (briefs and book
+   * profile), so a silent disappearance leaves the author no way to build until they reload.
    */
   describe('c04: a failed status read is visible and retryable, not silent', () => {
     it('renders an error and a retry instead of vanishing when the status GET fails', () => {
@@ -1003,9 +974,8 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     });
 
     /**
-     * Found live at :4201: with the status read failed AND a profile continuation running for the book
-     * (one started by another arrival path), the row rendered "we could not read the status" and
-     * "Building the book profile..." beside each other. Both were true, but the failure line stands IN
+     * With the status read failed AND a profile continuation running for the book (started by another
+     * arrival path), the failure line must not sit beside "Building the book profile...": it stands IN
      * PLACE OF a status this row does not have, so it belongs only where there is nothing else to say.
      */
     it('yields to a real state: a running continuation replaces the failure line, not sits beside it', () => {
@@ -1068,19 +1038,16 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     component.bookLanguage = 'he';
     component.onBuildBookSummary();
 
-    // Q4-A: a no-op says the BRIEFS are fresh; it says nothing about the profile, so the folded phase 2
+    // A no-op says the BRIEFS are fresh; it says nothing about the profile, so the folded phase 2
     // still runs and the latch stays raised until it settles (the BookService stub returns NEVER here).
     expect(terminalCount).toBe(1);
     expect(component.profilePhase).toBeTrue();
     expect(component.bookSummaryBuilding).toBeTrue();
   });
 
-  // ── Wave 3 fixes / c02: the build cannot contradict the spine on a book with no chapters ───────────
-  //
-  // Found live: the spine rendered stage 2 `חסום / צריך קודם: ייבוא` and this row's Build now button sat
-  // enabled roughly 200px below it, opening a consent prompt that offered to analyse the chapters of a book
-  // with zero chapters. The precondition is the same one the spine derives, so the two must agree.
-
+  // The build cannot contradict the spine on a book with no chapters: the spine renders stage 2 blocked
+  // (`חסום / צריך קודם: ייבוא`), so the Build now button must be disabled too, not open a consent prompt
+  // for zero chapters. The precondition is the same one the spine derives, so the two must agree.
   describe('c02: the import precondition, disabled WITH the reason', () => {
     function notBuiltStatus(): BookSummaryStatusDto {
       return makeBookSummaryStatus({
@@ -1161,19 +1128,14 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── final-r02: the SECOND shape of the same contradiction - rows, but nothing written in them ──────
-  //
-  // Found live at 1440x900 Hebrew on a book with three chapters created empty: this row's Build now was
-  // ENABLED with no reason given, and pressing it offered `~3 פרקים, ~2 דקות` of real GPU time roughly
-  // 200px below a spine reading "there are 3 chapters in the book, but nothing has been written in them,
-  // so a file made now would be empty". c02 taught the row `chapterCount === 0`; c01 had already taught
-  // the spine to read the text count as well, and the two drifted apart on exactly the books between them.
+  // The second shape of the same contradiction: chapter rows exist but nothing is written in them. The
+  // spine reads the text count as well as the chapter count, so the row must too, or Build now stays
+  // enabled (offering e.g. `~3 פרקים, ~2 דקות` of real GPU time) beside a spine saying the book is empty.
   //
   // The refusal is deliberate rather than a warning: the server answers this build as a TOTAL no-op
   // (`ChapterBriefService.LoadOrBuildChapterBriefAsync` short-circuits on blank text before any model call,
   // and the rollup then persists nothing), so permitting it would run a progress bar and an activity entry
   // to produce nothing at all.
-
   describe('final-r02: the no-text precondition, on every action the row gates', () => {
     function rowsButNoText(): void {
       component.chapterCount = 3;
@@ -1275,10 +1237,10 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
   });
 
   /**
-   * final-r02, item 3: the estimate is a CLAIM ABOUT WORK, and the server's `chaptersToBuild` counts
-   * chapters with no fresh brief - which an empty chapter can never acquire, so it is counted forever while
-   * no build will ever touch it. Measured against the live API on the three-empty-chapter book:
-   * `chaptersToBuild: 3, estimatedSeconds: 90` for a run that issues zero model calls.
+   * The estimate is a CLAIM ABOUT WORK, and the server's `chaptersToBuild` counts chapters with no fresh
+   * brief - which an empty chapter can never acquire, so it is counted forever while no build will ever
+   * touch it (a three-empty-chapter book reports `chaptersToBuild: 3, estimatedSeconds: 90` for a run
+   * that issues zero model calls).
    */
   describe('final-r02: the consent estimate is capped by the chapters that actually have text', () => {
     it('claims only the chapters a build can really read on a partly-written book', () => {
@@ -1317,7 +1279,7 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
   });
 
   /**
-   * c03. `ngOnChanges` runs INSIDE the host's change-detection pass, and this row's outputs are bound into
+   * `ngOnChanges` runs INSIDE the host's change-detection pass, and this row's outputs are bound into
    * host state that the stage spine - declared ABOVE this row in the host template, so already checked in
    * that same pass - renders from. Publishing the context reset synchronously from there writes to a
    * checked binding and the host dies on NG0100 (the host spec drives the whole shape).
@@ -1373,9 +1335,9 @@ describe('BookSummaryStatusRowComponent (wb3-c01)', () => {
 
     /**
      * The dashboard's own spine binding is an OBJECT, and Angular's dev-mode verification treats any two
-     * objects as equal, so the shipped host survives the mid-pass write with a stale binding rather than an
-     * error. This host derives a PRIMITIVE from the same output, exactly as any count, chip or badge placed
-     * above the rows would, and that is a hard NG0100. It pins the rule (do not write the host's state from
+     * objects as equal, so that host survives the mid-pass write with a stale binding rather than an
+     * error. This host derives a PRIMITIVE from the same output, as any count, chip or badge placed above
+     * the rows would, and that is a hard NG0100. It pins the rule (do not write the host's state from
      * inside its pass) instead of the current tolerance.
      */
     it('does not break a host that derives a primitive above this row (ExpressionChanged)', async () => {

@@ -1,7 +1,5 @@
 /**
- * Wave 1d: AnalysisRunDialogComponent spec.
- *
- * Covers the d1 contract:
+ * AnalysisRunDialogComponent spec. Covers the contract:
  *  - hidden when not open
  *  - (a) STARTING: indeterminate bar, no aria-valuenow, status text from the raw stream, NO minimize
  *  - (a) -> (b) on 'job-started' + the registry resolving the job; minimize appears
@@ -12,17 +10,17 @@
  *  - the sync-embedded result.jobId is NEVER handed to the registry (the false-FAILED trap)
  *  - terminal resolves EXACTLY ONCE (a later raw event cannot flip it)
  *  - (c) with NO percent renders an inert bar, not the pulsing indeterminate one, and is not a
- *    progressbar at all (c05); (a)/(b) with no percent still pulse
- *  - minimize emits the c2 seam and closes; close in (a)/(c) does NOT emit minimize; no cancel exists
- *  - c03 MODALITY: the card is a centred modal in (a)/(b) - backdrop, inert background, focus trap,
+ *    progressbar at all; (a)/(b) with no percent still pulse
+ *  - minimize emits its seam and closes; close in (a)/(c) does NOT emit minimize; no cancel exists
+ *  - MODALITY: the card is a centred modal in (a)/(b) - backdrop, inert background, focus trap,
  *    aria-modal="true" - and DROPS all of it at (c), where it stays up as a dismissible notice
  *  - Escape is bound on the overlay CONTAINER: while modal it covers every Escape the user can make
  *    (focus is trapped inside), and in the non-modal state (c) it still fires only from inside the
- *    dialog, which is the c04 contract preserved for the state whose premise it was written against
+ *    dialog
  *  - RTL (Hebrew book) and LTR (English book) both render, with he/en label parity and no em-dash
  *
  * Uses a BehaviorSubject-backed JobRegistryService stub whose jobById$ mirrors the real selector; the
- * real root service (and its five transitive deps) is NOT injected.
+ * real root service (and its HTTP-backed deps) is NOT injected.
  */
 import { ComponentFixture, TestBed, fakeAsync, flush, tick } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -50,15 +48,12 @@ import { AnalysisResultDto } from '../../core/models/analysis';
 import { RunStringKey, runString } from '../../core/i18n/run-strings';
 import { EMPTY_CHUNK_CLOCK } from '../../core/utils/chunk-eta';
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
- * The detail line the dialog COMPOSES for a tracked/terminal job (c02), in Hebrew book chrome.
- *
- * These assertions used to read `job.message` straight back out of the fixture, which made them
- * tautological about localization: the spec asserted the dialog echoed whatever English prose the
- * backend sent. It now asserts the composed localized sentence, and `type` is the job's own localized
- * TITLE, so two different jobs still produce two different messages.
+ * The detail line the dialog COMPOSES for a tracked/terminal job, in Hebrew book chrome. Asserting the
+ * composed localized sentence (not `job.message` echoed back from the fixture) keeps the check about
+ * localization; `type` is the job's own localized TITLE, so two different jobs produce two different
+ * messages.
  */
 function detail(key: RunStringKey, type: string): string {
   return runString('he', key, { type });
@@ -75,9 +70,8 @@ function makeJob(overrides: Partial<TrackedJob> = {}): TrackedJob {
     titleEn: 'Proofread',
     status: 'running',
     percent: null,
-    // c04 defaults: NO chunk shape and NO throughput observations, so the baseline fixture renders
-    // neither counts nor an ETA. Every c04 spec opts in explicitly, which keeps the pre-c04 assertions
-    // (the composed detail sentence, the parity of the percent) meaning exactly what they meant before.
+    // Defaults: NO chunk shape and NO throughput observations, so the baseline fixture renders neither
+    // counts nor an ETA. The count/ETA specs opt in explicitly.
     completedChunks: null,
     totalChunks: null,
     chunkClock: EMPTY_CHUNK_CLOCK,
@@ -247,11 +241,9 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c03: exactly ONE job subscription is live at a time ────────────────────
-  //
-  // `attachToJob` used to guard only `this.jobId === jobId`, so a second `job-started` carrying a
-  // DIFFERENT id opened a SECOND `jobById$` subscription without stopping the first. Both wrote
-  // `trackedJob`, so a LATE update for the superseded job overwrote the current one's progress.
+  // Exactly ONE job subscription is live at a time: a second `job-started` carrying a DIFFERENT id must
+  // stop the first `jobById$` subscription, or a LATE update for the superseded job overwrites the
+  // current one's `trackedJob`.
   //
   // The registry stub is the real selector's shape (a BehaviorSubject list + find-by-id +
   // distinctUntilChanged), so pushing a new object for JOB-A alone re-emits on A's stream only, which is
@@ -284,7 +276,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       registry.setJobs([jobALate, jobB]);
       fixture.detectChanges();
 
-      // The card still shows B. Before c03 it showed A's 95%.
+      // The card still shows B, not A's 95%.
       expect(component.percent).toBe(70);
       expect(el('.rd-progress-track')!.getAttribute('aria-valuenow')).toBe('70');
       expect(el('.rd-message')!.textContent!.trim()).toBe(detail('progressRunning', 'הגהה ב'));
@@ -333,7 +325,6 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── scope label (f03) ─────────────────────────────────────────────────────
 
   describe('the card names its scope (f03)', () => {
     it('renders NOTHING in state (a), before any job is tracked', () => {
@@ -494,16 +485,14 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c01: 'run-finished', the panel's own terminal ──────────────────────────
-  //
-  // The orchestration service produces no event when a run simply STOPS: the panel's ngOnDestroy
-  // (triggered by the editor's `@if`) cancels the run, and a rejected pre-run save never starts one. On
-  // the sync path there is no registry job to resolve off either, so before c01 the dialog sat in
-  // "Starting..." with a live indeterminate bar forever, describing a run that no longer existed.
+  // 'run-finished', the panel's own terminal. The orchestration service produces no event when a run
+  // simply STOPS (a rejected pre-run save never starts one; the panel's ngOnDestroy emits it only for a
+  // panel-owned streaming run, since a `startRun` run survives the unmount), and on the sync path there is no registry job to resolve off, so the
+  // dialog would sit in "Starting..." forever describing a run that no longer exists.
   //
   // `events$` is a Subject held OPEN across the assertions on purpose: state (a) is asserted while the
-  // run is genuinely mid-flight, and only THEN is the terminal pushed. A synchronous of()/throwError()
-  // would collapse that window and pass against the bug.
+  // run is mid-flight, and only THEN is the terminal pushed. A synchronous of()/throwError() would
+  // collapse that window.
   describe("(a) -> (c) on the panel's 'run-finished' terminal (c01)", () => {
     it('resolves a mid-flight untracked run to canceled, and only AFTER the terminal is pushed', () => {
       startRun();
@@ -539,7 +528,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       expect(component.percent).toBe(100);
     });
 
-    // d1 item 6: (b) -> (c) is the registry's call ALONE. A tracked job keeps running server-side after
+    // (b) -> (c) is the registry's call ALONE. A tracked job keeps running server-side after
     // the panel goes away - that is the whole point of the minimize gesture - so the panel's terminal must
     // not resolve its card.
     it('does NOT resolve a TRACKED run: state (b) keeps waiting for the registry', () => {
@@ -568,25 +557,20 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c03: a captured jobId the registry never resolves ─────────────────────
+  // A captured jobId the registry never resolves. "An id was captured" and "the registry owns this run"
+  // are two DIFFERENT facts: 'job-started' is fanned out to the host (which makes this dialog capture
+  // the id) whether or not the run reached the registry, because the jobRegistry.track(...) publish in
+  // AnalysisRunOrchestrationService sits behind a guard that can decline. By then the start budget is
+  // already spent (provesServerAnswered returns true for 'job-started', upstream of every subscriber), so
+  // a declined track() would leave the card modal and indeterminate with no timer and every terminal
+  // latch off.
   //
-  // "An id was captured" and "the registry owns this run" are two DIFFERENT facts, and the code used to
-  // fence every (a) -> (c) arm on the first one. 'job-started' is fanned out to the host - which is what
-  // makes this dialog capture the id - whether or not the run reached the registry, because the
-  // jobRegistry.track(...) publish sits behind a guard. (c01 moved that publish into
-  // AnalysisRunOrchestrationService, ahead of the fan-out, so the ORDER no longer opens the gap; the
-  // guard still can.) By then the c01 start budget is already spent, because provesServerAnswered
-  // returns true for 'job-started' and that tap runs upstream of every subscriber. A guard that declines
-  // therefore left the card modal, indeterminate, with no timer left and every terminal latch switched
-  // off: nothing that could still happen would resolve it.
+  // The fence is `registryOwnsRun` (jobId AND a tracked job, i.e. state (b) itself), so the run's own
+  // stream resolves the card exactly as it does before any id is captured.
   //
-  // The fence is now `registryOwnsRun` (jobId AND a tracked job, i.e. state (b) itself), so the run's own
-  // stream resolves the card exactly as it does before any id is captured. No clock was added here.
-  //
-  // The registry stub is BehaviorSubject-backed and is simply never given a job for JOB-ORPHAN, so
-  // jobById$ keeps emitting null - the real shape of a declined track(). `events$` is a Subject held OPEN
-  // across the assertions, so state (a) is asserted while the run is genuinely mid-flight rather than
-  // collapsed inside a synchronous of().
+  // The registry stub is never given a job for JOB-ORPHAN, so jobById$ keeps emitting null: the shape of
+  // a declined track(). `events$` is a Subject held OPEN across the assertions, so state (a) is asserted
+  // mid-flight rather than collapsed inside a synchronous of().
   describe('a captured jobId the registry never resolves (c03)', () => {
     /** Reach the defect state: the id IS captured, and no registry row ever appears for it. */
     function startedButUntracked(): void {
@@ -644,8 +628,8 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       expect(openChanges).toEqual([false]);
     });
 
-    // The fence must not have WIDENED: a genuinely tracked run still belongs to the registry alone
-    // (d1 item 6). Same event, same id, the one difference being that a registry row exists.
+    // A genuinely tracked run still belongs to the registry alone: the same event is ignored when a
+    // registry row exists for the job.
     it('did not widen the fence: a run the registry DOES own still ignores run-finished', () => {
       startRun();
       registry.setJobs([makeJob({ id: 'JOB-1', percent: 40 })]);
@@ -660,21 +644,18 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c06: a result the app DISCARDED must not leave a card claiming "Done" ──
+  // A result the app DISCARDED must not leave a card claiming "Done". On the sync path the card sits in
+  // state (a) with no jobId, so a `sync-result` latches succeeded/100%/"Done". But the panel DROPS a
+  // result whose captured origin no longer matches the chapter/scene on screen, and the card survives
+  // the switch that caused the drop (an untracked sync run has no Activity Center row and no in-page
+  // banner either).
   //
-  // On the sync path the card sits in state (a) with no jobId, so a `sync-result` latches
-  // succeeded/100%/"Done" (pinned by "a plain sync-result terminates the dialog at 100%" above). But the
-  // panel DROPS a result whose captured origin no longer matches the chapter/scene on screen, and under
-  // c02's book-scoped contract the card survives the very switch that caused the drop - so the user was
-  // shown a green "Done" for suggestions that reached no surface at all (an untracked sync run is never
-  // registry-tracked, so it has no Activity Center row and no in-page banner either).
-  //
-  // The panel now sends `result-dropped` in place of the result event, and the card is ABANDONED rather
-  // than resolved: latching anything would be false in both directions ("Done" for a result nothing
-  // showed, "Canceled" for a run that actually succeeded and is persisted).
+  // The panel sends `result-dropped` in place of the result event, and the card is ABANDONED rather than
+  // resolved: latching anything would be false in both directions ("Done" for a result nothing showed,
+  // "Canceled" for a run that succeeded and is persisted).
   //
   // `events$` is held OPEN across the assertions so state (a) is asserted while the run is genuinely
-  // mid-flight; a synchronous of() would collapse the window this defect lives in.
+  // mid-flight; a synchronous of() would collapse the window.
   describe("a dropped result abandons the card instead of claiming 'Done' (c06)", () => {
     it('closes an UNTRACKED mid-flight card and latches no terminal at all', () => {
       startRun();
@@ -743,16 +724,13 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c05: a terminal card must not pulse an indeterminate bar ───────────────
+  // A terminal card must not pulse an indeterminate bar. `percent === null` means both "unknown, still
+  // running" (states (a)/(b)) and "over, and we never learned a number" (state (c)). Only the first may
+  // render `.rd-progress-fill--indet` (an INFINITE keyframe animation): on a terminal card it would
+  // contradict the "Failed" / "Canceled" pill and announce a live task of unknown size to a screen
+  // reader (`role="progressbar"` with no `aria-valuenow` IS an indeterminate progressbar in ARIA).
   //
-  // `percent === null` used to mean two different things in one template branch: "unknown, still
-  // running" (states (a)/(b)) and "over, and we never learned a number" (state (c)). Both rendered
-  // `.rd-progress-fill--indet`, whose SCSS is an INFINITE keyframe animation, so a terminal card pulsed
-  // as though the run were still going, directly contradicting the localized "Failed" / "Canceled" pill
-  // beside it in the same header - and announced itself to a screen reader as a live task of unknown
-  // size (`role="progressbar"` with no `aria-valuenow` IS an indeterminate progressbar in ARIA).
-  //
-  // The percent getter is deliberately UNCHANGED; only the render is keyed on the state machine.
+  // Only the render is keyed on the state machine; the percent getter is not.
   describe('a terminal card does not pulse an indeterminate bar (c05)', () => {
     /** What a screen reader and a sighted user get from the progress area, in one shot. */
     function progressBar(): { track: HTMLElement | null; role: string | null; indet: HTMLElement | null } {
@@ -771,7 +749,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       expect(el('.rd-status-pill')!.textContent!.trim()).toBe(RUN_DIALOG_LABELS_HE['failed']);
 
       const bar = progressBar();
-      // The defect: this used to be the pulsing indeterminate fill.
+      // Not the pulsing indeterminate fill.
       expect(bar.indet).toBeNull();
       // The aria decision: a finished run with no known percent is not a progressbar.
       expect(bar.role).toBeNull();
@@ -957,26 +935,21 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── Escape: scoped to the DIALOG, on the overlay container (c04, re-scoped by c03) ─────────────
+  // Escape is scoped to the DIALOG, on the overlay container. A document-level Escape listener would
+  // claim the key while the user works in the Syncfusion editor behind the card (Syncfusion uses Escape
+  // for its own dismiss gestures), closing or, in state (b), MINIMIZING a card that never had focus.
   //
-  // The handler was once `@HostListener('document:keydown.escape')`, so the card claimed the global
-  // Escape key while the user was expected to keep working in the Syncfusion editor behind it - and
-  // Syncfusion uses Escape for its own dismiss gestures - so an Escape pressed in the editor closed, or
-  // in state (b) MINIMIZED with the fly-to-bell animation, a card that never had focus. c04 removed it.
+  // The binding is on the overlay CONTAINER (`tabindex="-1"`), not `.rd-card`: focus-on-open lands on
+  // the container, outside `.rd-card`, so a `.rd-card` binding would drop the FIRST Escape of every
+  // modal run. The scope is still structural: keydown BUBBLES, so the handler runs only when focus is
+  // inside this dialog, and while modal that is every Escape the user can generate (the focus trap).
   //
-  // c03 made the card MODAL while the run is live, which moves the binding from `.rd-card` to the
-  // overlay CONTAINER (`tabindex="-1"`), for a concrete reason rather than a stylistic one: focus-on-
-  // open lands on the container, which is NOT inside `.rd-card`, so a `.rd-card` binding would drop the
-  // FIRST Escape of every modal run. On the container the scope is still structural - keydown BUBBLES,
-  // so the handler runs only when focus is somewhere inside this dialog - and while modal that is every
-  // Escape the user can generate, because the focus trap keeps focus inside.
-  //
-  // In state (c) the modality is gone and c04's original premise (a live editor behind a non-blocking
-  // card) is true again, so the outside-focus cases below assert exactly what c04 asserted.
+  // In state (c) the modality is gone and a live editor sits behind a non-blocking card, so the
+  // outside-focus cases below assert the handler stays silent there.
   //
   // These specs drive the real DOM path: they focus an element and dispatch a bubbling KeyboardEvent
-  // from it. The inside-focus cases and the outside-focus cases share `pressEscape`, so a broken
-  // dispatch would fail the inside cases rather than silently greening the outside ones.
+  // from it. The inside-focus and outside-focus cases share `pressEscape`, so a broken dispatch would
+  // fail the inside cases rather than silently greening the outside ones.
   describe('Escape is scoped to the dialog (c04, re-scoped by c03)', () => {
     let outsider: HTMLButtonElement;
 
@@ -1088,8 +1061,8 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     // ── focus OUTSIDE the dialog ──────────────────────────────────────────────
     //
     // While MODAL there is no such thing as "focus outside": the background is inert, so the outsider
-    // cannot even take focus. The c04 defect (an Escape from the editor minimizing the card) is asserted
-    // in the state where it is still reachable - the non-modal terminal card.
+    // cannot even take focus. That an Escape from the editor leaves the card alone is asserted in the one
+    // state where focus can be outside it: the non-modal terminal card.
 
     it('states (a)/(b): the background is inert, so an outside element cannot even take focus', () => {
       const minimized: RunDialogMinimizeEvent[] = [];
@@ -1124,7 +1097,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       expect(component.state).toBe('terminal');
 
       // The modality dropped, so the page is live again and focus really can be elsewhere - which is
-      // precisely the situation c04 was written for: the user is back in the Syncfusion editor.
+      // precisely the situation the scoped handler exists for: the user is back in the Syncfusion editor.
       expect(outsider.hasAttribute('inert')).toBeFalse();
       outsider.focus();
       expect(document.activeElement).toBe(outsider);
@@ -1137,15 +1110,13 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c03: modal while the run is LIVE, non-modal once it is over ────────────
-  //
-  // The product decision, received from the user on 2026-08-03: the dialog BLOCKS in states (a) and (b)
-  // and stops blocking at (c), where the card stays up as a dismissible notice. Every assertion below is
+  // Modal while the run is LIVE, non-modal once it is over: the dialog BLOCKS in states (a) and (b) and
+  // stops blocking at (c), where the card stays up as a dismissible notice. Every assertion below is
   // about the MECHANISM (the backdrop element, the `inert` attribute, `aria-modal`, `document.
-  // activeElement`), never about appearance, so none of it can be satisfied by a screenshot.
+  // activeElement`), never about appearance.
   //
   // The transition test is the load-bearing one: a suite that only covers dismiss stays green while the
-  // focus trap survives into the non-modal state, which is the specific bug this decision creates.
+  // focus trap survives into the non-modal state.
   describe('modality (c03)', () => {
     /** A focusable element OUTSIDE the dialog: the background whose inertness is under test. */
     let outsider: HTMLButtonElement;
@@ -1306,9 +1277,8 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       trackJob();
 
       const focusables = Array.from(el('.rd-card')!.querySelectorAll<HTMLElement>('button'));
-      // Non-vacuity, mirroring the forward-Tab spec: with only ONE control in the card, first === last
-      // and "wraps to the last" is trivially true, so this spec would pass on a dialog stuck in state
-      // (a). It really did, under a source mutation that stopped the registry resolving the job.
+      // Non-vacuity: with only ONE control in the card, first === last and "wraps to the last" is
+      // trivially true. The count does not tell state (a) from (b); trackJob() is what reaches (b).
       expect(focusables.length).withContext('state (b) renders dismiss + minimize').toBe(2);
       const first = focusables[0];
       first.focus();
@@ -1390,18 +1360,14 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       expect(el('.rd-card')).toBeNull();
     });
 
-    // ── focus CONTAINMENT while modal (c01) ─────────────────────────────────
+    // Focus CONTAINMENT while modal. With the modal engaged, `document.activeElement` can be
+    // Syncfusion's `iframe.e-de-text-target`, outside the overlay and inside the inert subtree, where
+    // neither the Escape binding nor the Tab cycle (both on `.rd-overlay`) can fire.
     //
-    // The defect these pin was invisible to this fixture and was found in the browser: with the modal
-    // fully engaged (backdrop up, aria-modal="true", 25 elements inert) `document.activeElement` was
-    // Syncfusion's `iframe.e-de-text-target`, outside the overlay and inside the inert subtree. From
-    // there neither the Escape binding nor the Tab cycle - both on `.rd-overlay` - could fire.
-    //
-    // The fixture cannot host Syncfusion, so these DRIVE THE MECHANISM instead of simulating the editor.
-    // The steal is staged with an element appended to `<body>` AFTER the modal engaged, which is both a
-    // faithful stand-in (it is genuinely not inert, exactly as the iframe's inner document is not) and a
-    // second contract in its own right: `applyBackgroundInert` is a one-shot snapshot, so anything that
-    // arrives later is never marked, and focus containment is the layer that covers it.
+    // The fixture cannot host Syncfusion, so these DRIVE THE MECHANISM: the steal is staged with an
+    // element appended to `<body>` AFTER the modal engaged, a faithful stand-in (genuinely not inert, as
+    // the iframe's inner document is not) and a contract in its own right: `applyBackgroundInert` is a
+    // one-shot snapshot, so anything arriving later is never marked, and focus containment covers it.
 
     /** A focusable element that arrives AFTER the inert walk ran, so the walk never marked it. */
     let latecomers: HTMLElement[] = [];
@@ -1509,22 +1475,17 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c01: the bounded START budget, and the escape affordance in state (a) ──
-  //
-  // THE DEFECT, observed live by the user on 2026-08-03: state (a) is modal, indeterminate and has no
-  // minimize, and nothing bounded how long it could last. With a server that accepted the connection and
-  // never answered, the card sat there with a pulsing bar and the localized starting message while the
-  // whole app stayed behind an `inert` background - reported as "endless wait, no progress, no button to
-  // dismiss" (a dismiss control WAS on screen; it was a bare glyph and did not read as one).
+  // The bounded START budget: state (a) is modal, indeterminate and has no minimize, so a server that
+  // accepts the connection and never answers would leave the app behind an `inert` background forever.
   //
   // These specs drive the REAL production guard: the budget lives on AnalysisRunOrchestrationService, so
   // they construct that service over never-answering HTTP stubs and pump its output into the dialog the
   // way the panel and the editor do. A dialog-only test with a hand-made 'error' event would prove only
-  // that the dialog can latch a terminal, which it already could - the thing under test is that the
-  // escape ARRIVES, and that it arrives through the one channel the dialog already listens on.
+  // that the dialog can latch a terminal; what is under test is that the escape ARRIVES, through the one
+  // channel the dialog already listens on.
   //
   // Every assertion about the release is about the MECHANISM (aria-modal, the backdrop ELEMENT, the
-  // `inert` attribute count), per the c03 precedent: a card that merely LOOKS unblocked is the bug.
+  // `inert` attribute count): a card that merely LOOKS unblocked is the bug.
   describe('the bounded start budget releases state (a) (c01)', () => {
     /** A run context shaped like the panel's `buildRunContext()` output. */
     function runContext(overrides: Partial<AnalysisRunContext> = {}): AnalysisRunContext {
@@ -1540,16 +1501,16 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       };
     }
 
-    /** The real service over HTTP stubs that never answer: the reproduced hang, in a test. */
+    /** The real service over HTTP stubs that never answer. */
     function orchestrationThatNeverAnswers(
       overrides: Partial<Record<'run' | 'startAsync', () => Observable<never>>> = {},
     ): AnalysisRunOrchestrationService {
       return new AnalysisRunOrchestrationService(
         { run: () => NEVER, startAsync: () => NEVER, getByJob: () => NEVER, ...overrides } as unknown as AnalysisService,
         { pollProgress: () => NEVER } as unknown as AnalysisProgressService,
-        // c01: the service writes the registry on `job-started`. This describe drives `runAnalysisAfterSave`
+        // The service writes the registry on `job-started`. This describe drives `runAnalysisAfterSave`
         // (not `startRun`), so nothing here ever reaches that write; the stub is what makes the
-        // constructor satisfiable without dragging the real root registry and its five HTTP deps in.
+        // constructor satisfiable without dragging the real root registry and its HTTP deps in.
         { track: () => { /* no run here ever dispatches */ } } as unknown as JobRegistryService,
       );
     }
@@ -1618,12 +1579,10 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     }));
 
     it("a result that lands AFTER the budget expired retracts the expiry terminal", fakeAsync(() => {
-      // c02 MEASURED this: a cold near-threshold Hebrew LineEdit (248 words, two under the server's
-      // 250-word Hebrew threshold, so genuinely on the SYNC route) returned a real HTTP 200 carrying a
-      // real result in 394.3s, against a 180s budget. The expiry cannot cancel the run - there is no
-      // cancel endpoint - so the result still arrives, and `AnalysisPanelComponent.onRunResultReceived`
-      // clears `runError` and renders the suggestions. A card still reading "did not start" on top of
-      // those suggestions is two surfaces contradicting each other about one run, with no path back.
+      // A slow SYNC run can answer long after the budget. The expiry cannot cancel the run (there is no
+      // cancel endpoint), so the result still arrives and `AnalysisPanelComponent.onRunResultReceived`
+      // clears `runError` and renders the suggestions. A card still reading "did not start" over those
+      // suggestions would be two surfaces contradicting each other about one run, with no path back.
       //
       // The analyze response is a Subject held OPEN across the expiry ON PURPOSE. A synchronous `of()`
       // would answer before the timer ever ran and collapse the exact window this bug lives in.
@@ -1644,7 +1603,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
         .withContext('precondition: the card is reporting that the run never started')
         .toBe(runString('he', 'runStartTimedOut', { type: 'הגהה' }));
 
-      // The run answers, late but successfully - exactly the 394.3s case.
+      // The run answers, late but successfully.
       analyze$.next({
         id: 'res-1',
         chapterId: 'ch-1',
@@ -1702,13 +1661,11 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     }));
 
     it('a genuine error that lands AFTER the budget expired retracts the expiry terminal', fakeAsync(() => {
-      // The MIRROR of the retraction above, and the same defect class in the failure direction. The
-      // expiry says the server never answered; a late `error` off the same still-live subscription says
-      // it answered and the run failed. Both cannot be true of one run. Left dropped by single-resolve,
-      // the panel's banner carries the real failure while the card above it keeps the timeout copy - two
-      // surfaces contradicting each other about one run, which is exactly what this mechanism exists to
-      // remove. Reachable because `withStartTimeout` merges the expiry with a stream that stays LIVE:
-      // only the expiry completes, so the run goes on and its `catchError` still composes an `error`.
+      // The mirror of the retraction above, in the failure direction: the expiry says the server never
+      // answered, a late `error` off the same still-live subscription says it answered and failed. If
+      // single-resolve dropped it, the panel's banner would carry the real failure while the card keeps
+      // the timeout copy. Reachable because `withStartTimeout` merges the expiry with a stream that stays
+      // LIVE: only the expiry completes, so the run goes on and its `catchError` still composes an `error`.
       //
       // Driven through the REAL sync path, with the analyze response a Subject held OPEN across the
       // expiry, so the error is composed by the service rather than hand-fed to the dialog.
@@ -1777,7 +1734,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     it('a run that reaches (b) BEFORE the budget is never falsely failed', fakeAsync(() => {
       // THE regression that matters: a slow-but-healthy job must not be killed. The dispatch answers
       // late but well inside the budget, and the run then goes on far longer than the budget - which is
-      // ordinary for a whole-chapter analysis (Linguistic was measured at ~3 minutes).
+      // ordinary for a whole-chapter analysis (Linguistic takes minutes).
       const dispatch$ = new Subject<{ jobId: string }>();
       const service = orchestrationThatNeverAnswers({
         startAsync: () => dispatch$.asObservable() as unknown as Observable<never>,
@@ -1838,11 +1795,8 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       }));
   });
 
-  // ── c01: state (a) offers a real, labelled escape ──────────────────────────
-  //
-  // The user's report was "no button to dismiss" while the header glyph was on screen. An accessible
-  // name is necessary but it is not an affordance, so state (a) now renders a labelled control in the
-  // same row minimize occupies in state (b).
+  // State (a) offers a real, labelled escape: an accessible name on the header glyph is not an
+  // affordance, so a labelled control renders in the same row minimize occupies in state (b).
   describe('state (a) offers a labelled escape (c01)', () => {
     it('renders a labelled close control that dismisses without claiming to minimize', () => {
       const minimized: RunDialogMinimizeEvent[] = [];
@@ -1859,8 +1813,8 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
         .toBe(RUN_DIALOG_LABELS_HE['close']);
       // It is a close, never a minimize: nothing is tracked, so there is no bell row to fly to.
       expect(el('.rd-minimize')).toBeNull();
-      // c02 weakened this hint (it used to reuse state (b)'s unconditional keepsRunning). See the
-      // "state (a) must not over-promise" spec below for why.
+      // The hint is weaker than state (b)'s keepsRunning: see the "state (a) does not promise the
+      // background survival a sync run cannot deliver" spec below for why.
       expect(el('.rd-hint')!.textContent!.trim()).toBe(RUN_DIALOG_LABELS_HE['keepsRunningWhileOpen']);
 
       close!.click();
@@ -1892,23 +1846,17 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       registry.setJobs([makeJob({ id: 'JOB-1', status: 'succeeded', percent: 100 })]);
       fixture.detectChanges();
       expect(component.state).toBe('terminal');
-      // THIS ASSERTION WAS FLIPPED (P1-1, 2026-08-04). It used to require .rd-close ABSENT here, under
-      // the context "(c) is already non-blocking and the header dismiss is enough" - which is a
-      // restatement of the argument c01 rejected for state (a), written as a passing fence, and it is
-      // why nobody caught the gap. State (c) is the state that persists INDEFINITELY (a and b resolve on
-      // their own) and the expiry copy the same change wrote ends "close this window", so the bare glyph
-      // is least sufficient in exactly the state that had only the glyph.
+      // .rd-close is PRESENT in (c): that state persists INDEFINITELY (a and b resolve on their own) and
+      // the expiry copy ends "close this window", so the bare glyph is least sufficient here.
       expect(el('.rd-close'))
         .withContext('(c) persists until dismissed and its own copy tells the user to close it, so the '
           + 'bare glyph is least sufficient here of all - not most')
         .not.toBeNull();
     });
 
-    // RTL / narrow-viewport check for the ONE control this todo adds. The layout itself is asserted in
-    // the SCSS by construction (the row is `display: flex` with logical spacing tokens and the control
-    // shares `.rd-minimize`'s rule set verbatim, so there is no physical left/right to mirror); what a
-    // spec CAN pin is that the control follows the BOOK language in both directions, which is the part a
-    // regression would actually break.
+    // RTL check for the labelled close control. Its layout needs no physical left/right (the row is
+    // `display: flex` with logical spacing tokens and the control shares `.rd-minimize`'s rule set); what a
+    // spec can pin is that the control follows the BOOK language in both directions.
     it('follows the book language and direction in both RTL and LTR', () => {
       startRun({ language: 'he' });
       expect((fixture.nativeElement as HTMLElement).getAttribute('dir')).toBe('rtl');
@@ -1924,17 +1872,11 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── P1-1: state (c) offers the SAME labelled escape ────────────────────────
-  //
-  // c01 established, from a live user report, that a bare glyph is not a discoverable escape - and gave
-  // the labelled control to state (a) only. State (c) is the OTHER state where that glyph stood alone,
-  // and it is the one that needs it most: (a) and (b) resolve on their own, while (c) persists until
-  // dismissed, so an undiscovered glyph leaves a card floating over the editor indefinitely. The expiry
-  // sentence c01 itself wrote ends "close this window" / `סגרו את החלון` and used to render next to no
-  // close control. MEASURED LIVE 2026-08-04: the .rd-card control inventory in (c) was exactly
-  // [rd-dismiss="✕"] in both he and en.
+  // State (c) offers the SAME labelled escape as (a): (a) and (b) resolve on their own while (c) persists
+  // until dismissed, so a bare glyph alone would leave a card floating over the editor indefinitely, and
+  // the expiry sentence ends "close this window" / `סגרו את החלון`, which needs a close control beside it.
   describe('state (c) offers a labelled escape too (P1-1)', () => {
-    /** The measured defect scenario: the c01 start-budget expiry, which arrives as an ordinary error. */
+    /** The start-budget expiry, which arrives as an ordinary error. */
     function expireIntoTerminal(): void {
       emit({ kind: 'error', message: runString('he', 'runStartTimedOut', { type: 'הגהה' }) });
       expect(component.state).withContext('precondition: this really is state (c)').toBe('terminal');
@@ -2022,18 +1964,11 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c02: a run that never gets a jobId (the SINGLE-CHUNK / sync run) ───────
-  //
-  // THE USER REQUIREMENT, stated directly: "even with only 1 chunk, the user could minimize the popup".
-  // VERIFIED IN THE DATABASE 2026-08-03: a 247-word chapter persisted with TotalChunks 1, SucceededChunks
-  // 1 and JobId NULL - it took the SYNC route and never entered JobRegistryService.
-  //
-  // The c02 decision (recorded in full on AnalysisRunDialogComponent.minimize) is that such a run gets a
-  // real ESCAPE but never the minimize GESTURE, because minimize means "hand this to the Activity Center
-  // bell and keep watching it there" and a sync run has nothing to hand over: it has no server-side job
-  // to reattach to, and it dies with the analysis panel that owns its HTTP subscription, while the bell
-  // is app-level chrome whose promise is that you can navigate away. These specs pin BOTH halves - the
-  // escape works, and the gesture is not faked.
+  // A run that never gets a jobId (the single-chunk / sync run, persisted with a NULL JobId). It gets a
+  // real ESCAPE but never the minimize GESTURE (decision recorded on
+  // AnalysisRunDialogComponent.minimize): minimize means "hand this to the Activity Center bell and keep
+  // watching", and a sync run has no server-side job to reattach to: it dies with a page reload. These specs pin BOTH halves: the escape works, the gesture is not
+  // faked.
   describe('a single-chunk (sync) run: escapable, but never faked as a minimize (c02)', () => {
     /**
      * The editor's real handler, wired the way `editor-page.component.html` wires it. The flight's
@@ -2112,8 +2047,8 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
 
     it('state (a) does not promise the background survival a sync run cannot deliver', () => {
-      // The panel's ngOnDestroy unsubscribes the run (emitting run-finished), so on the sync route
-      // leaving the editor CANCELS it. State (b)'s "this keeps running in the background" is earned by a
+      // A sync run is owned by the orchestration service and survives the editor unmounting, but it has
+      // no job id to reattach to after a reload. State (b)'s "this keeps running in the background" is earned by a
       // server-side job and is false here, which matters precisely because this card is inviting the
       // user to close it and go do something else.
       startRun();
@@ -2143,14 +2078,12 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       }
     });
 
-    // OBSERVABILITY. Closing in state (a) is the one dismissal that leaves a LIVE run with no surface at
-    // all, and nothing about it fails, so without a log a "my analysis vanished" report is unreadable
-    // from the console. It must fire for THAT state only - a log on every close would be noise that
-    // stops being read.
+    // Closing in state (a) is the one dismissal that leaves a LIVE run with no surface at all and fails
+    // nothing, so it logs; it must log for THAT state only, since a log on every close stops being read.
     it('records the close-with-no-surface, exactly once and only for state (a)', () => {
       // The dialog resets on the open false -> true RUN BOUNDARY, and `setInput` dedupes against the
       // value IT last wrote (the component's own `setOpen(false)` is invisible to it), so each
-      // subsequent run has to be re-opened explicitly. Same shape as the c01 RTL/LTR spec above.
+      // subsequent run has to be re-opened explicitly.
       const reopen = () => {
         fixture.componentRef.setInput('open', false);
         fixture.detectChanges();
@@ -2229,12 +2162,9 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     });
   });
 
-  // ── c04: real chunk counts + an approximate time remaining ─────────────────
-  //
-  // The defect this closes: the card read "0%" beside a run that had queued ten chunks, because the
-  // percent is derived from completedChunks/totalChunks and the parallel workers finish nothing for the
-  // first stretch. It was honest and it read as stalled. "0 of 10" says the same thing and reads as
-  // work in progress; the ETA appears as soon as there is any basis for one.
+  // Real chunk counts + an approximate time remaining. The percent is derived from
+  // completedChunks/totalChunks and parallel workers finish nothing at first, so "0%" beside ten queued
+  // chunks reads as stalled; "0 of 10" reads as work in progress. The ETA appears once there is a basis.
   describe('chunk counts and the approximate time remaining (c04)', () => {
     /** A clock whose observed window is [T0, T0 + `windowSeconds`]. */
     function clock(windowSeconds: number | null, baselineCompleted = 0) {

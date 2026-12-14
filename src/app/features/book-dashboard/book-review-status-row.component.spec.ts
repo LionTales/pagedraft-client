@@ -1,17 +1,15 @@
 /**
- * wb3-c01: Book review status row spec, relocated from the per-chapter analysis panel to the book-scoped
- * dashboard child component (BookReviewStatusRowComponent).
+ * Book review status row spec (BookReviewStatusRowComponent).
  *
  * Covers BOTH:
  *  - the row states (NOT BUILT / BUILDING+progress / READY+findingCount / STALE+refresh), the
  *    "needs summary first" gate (hasBriefs===false), the consent flow, cross-model staleness, the
- *    failed/degraded build-outcome banner (localized he/en copy), and he/en parity (ported from
- *    analysis-panel/book-review-status-row.spec.ts);
+ *    failed/degraded build-outcome banner (localized he/en copy), and he/en parity;
  *  - the Subject-driven build orchestration (onBuildBookReview -> pollBookReviewBuild): in-flight then
  *    terminal failed/degraded/plain, stale-guard on a context switch, reset-on-book-switch clearing the
  *    outcome banner, the post-build degraded-count reconcile, HTTP-start failure, and the poll-error
- *    failed/clear-on-ready reconcile (ported from the c03 describe block). The progress Subject is held
- *    OPEN across assertions so the terminal/error emit lands inside the real in-flight window.
+ *    failed/clear-on-ready reconcile. The progress Subject is held OPEN across assertions so the
+ *    terminal/error emit lands inside the real in-flight window.
  */
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { Component, SimpleChange } from '@angular/core';
@@ -39,7 +37,7 @@ function makeBookReviewStatus(
     hasBriefs: true,
     activeBuildJobId: null,
     ready: true,
-    // wb4-c06 coverage fields: defaults match the status-probe case (0/false - not persisted)
+    // Coverage fields: defaults match the status-probe case (0/false - not persisted)
     chaptersReviewed: 0,
     chaptersTotal: 0,
     windowCount: 0,
@@ -51,7 +49,7 @@ function makeBookReviewStatus(
 }
 
 /**
- * c03. The dashboard's anatomy in miniature: something the host derives from this row's status, rendered
+ * The dashboard's anatomy in miniature: something the host derives from this row's status, rendered
  * ABOVE the row, so it is already checked when the row's `ngOnChanges` runs. The real host binds an object
  * (`spineSignals`) there; this one binds a string, which is the same write with the failure Angular
  * actually reports.
@@ -80,8 +78,8 @@ class StatusAboveRowHostComponent {
 describe('BookReviewStatusRowComponent (wb3-c01)', () => {
   let component: BookReviewStatusRowComponent;
   let fixture: ComponentFixture<BookReviewStatusRowComponent>;
-  // rf-c02: the row publishes its build job to the registry on start. Spy so we can assert track() and so
-  // the real (root) registry (with its transitive deps) is not pulled into this component-focused TestBed.
+  // The row publishes its build job to the registry on start. Spy so we can assert track() and so the
+  // real (root) registry (with its transitive deps) is not pulled into this component-focused TestBed.
   let jobRegistrySpy: jasmine.SpyObj<JobRegistryService>;
 
   beforeEach(async () => {
@@ -98,13 +96,13 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
           },
         },
         { provide: JobRegistryService, useValue: jobRegistrySpy },
-        // tier-ux-rework c3: the row now hosts the BookReview tier toggle, which injects AiTierService
-        // (-> HttpClient). Stubbed so the suite does not fail with a NullInjector error naming HttpClient.
+        // The row hosts the BookReview tier toggle, which injects AiTierService (-> HttpClient). Stubbed so
+        // the suite does not fail with a NullInjector error naming HttpClient.
         {
           provide: AiTierService,
           useValue: {
-            // `watch` is the shared per-book answer channel (tier-ux-rework fixes c02): the toggle subscribes
-            // to it on every mount, so a stub without it fails this suite with a TypeError from a child.
+            // `watch` is the shared per-book answer channel: the toggle subscribes to it on every mount,
+            // so a stub without it fails this suite with a TypeError from a child.
             watch: () => NEVER,
             refresh: () => NEVER,
             get: () => NEVER,
@@ -125,8 +123,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     return fixture.debugElement.query(By.css(selector));
   }
 
-  // ── Visibility ─────────────────────────────────────────────────────────────
-
   it('does not render the row while status is still unknown (null)', () => {
     component.bookReviewStatus = null;
     component.bookReviewBuilding = false;
@@ -141,7 +137,7 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
   });
 
   /**
-   * tier-ux-rework c3: the whole-book review launcher carries its OWN tier toggle, wired to the BookReview
+   * The whole-book review launcher carries its OWN tier toggle, wired to the BookReview
    * task. The review is off the thinking allowlist, so the toggle renders disabled with the server's reason
    * rather than being hidden: the launcher is exactly where a user asks "which model does this spend".
    */
@@ -156,8 +152,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(toggles[0].componentInstance.bookId).toBe('book-1');
     expect(toggles[0].componentInstance.bookLanguage).toBe('he');
   });
-
-  // ── NEEDS SUMMARY GATE (hasBriefs===false) ─────────────────────────────────
 
   it('NEEDS-SUMMARY: shows the hint and no build button when hasBriefs is false', () => {
     component.bookReviewStatus = makeBookReviewStatus({
@@ -198,8 +192,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(component.showBookReviewConsent).toBeFalse();
   });
 
-  // ── NOT BUILT ──────────────────────────────────────────────────────────────
-
   it('NOT BUILT: shows the not-built badge and a "Build now" button', () => {
     component.bookReviewStatus = makeBookReviewStatus({
     hasReview: false, ready: false, findingCount: 0, lastUpdatedAt: null, hasBriefs: true,
@@ -212,8 +204,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(query('[data-testid="brev-ready"]')).toBeNull();
     expect(query('[data-testid="brev-stale"]')).toBeNull();
   });
-
-  // ── BUILDING ───────────────────────────────────────────────────────────────
 
   it('BUILDING: shows the building status with a progress percent', () => {
     component.bookReviewStatus = makeBookReviewStatus({ hasReview: false, ready: false });
@@ -236,8 +226,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(component.bookReviewState).toBe('building');
   });
 
-  // ── READY ──────────────────────────────────────────────────────────────────
-
   it('READY: shows finding count and a non-empty "updated" relative time', () => {
     component.bookReviewStatus = makeBookReviewStatus({
       findingCount: 7,
@@ -251,8 +239,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(el.nativeElement.textContent).toContain('7');
     expect(component.bookReviewUpdatedRelative).not.toBe('');
   });
-
-  // ── STALE ──────────────────────────────────────────────────────────────────
 
   it('STALE (staleVsBriefs): shows stale finding count and a "Refresh" action', () => {
     component.bookReviewStatus = makeBookReviewStatus({
@@ -291,8 +277,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(query('[data-testid="brev-stale"]')).not.toBeNull();
   });
 
-  // ── DEGRADED BUILD BANNER: count source ──────────────────────────────────────
-
   it('DEGRADED banner enriches from bookReviewBuildOutcomeCount, NOT the stale bookReviewStatus.findingCount', () => {
     component.bookLanguage = 'en';
     component.bookReviewStatus = makeBookReviewStatus({ findingCount: 99 });
@@ -323,8 +307,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(text).not.toContain('findings were saved');
     expect(text).not.toContain('99');
   });
-
-  // ── CONSENT GATE ───────────────────────────────────────────────────────────
 
   it('CONSENT gate: build is NOT POSTed until the user confirms', () => {
     const reviewSvc = TestBed.inject(BookReviewService);
@@ -390,8 +372,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(component.showBookReviewConsent).toBeFalse();
   });
 
-  // ── ngOnChanges consent dismissal ──────────────────────────────────────────
-
   it('clears the consent prompt when the book changes', () => {
     const reviewSvc = TestBed.inject(BookReviewService);
     spyOn(reviewSvc, 'getReviewStatus').and.returnValue(NEVER);
@@ -409,8 +389,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     component.ngOnChanges({ bookLanguage: new SimpleChange('he', 'en', false) });
     expect(component.showBookReviewConsent).toBeFalse();
   });
-
-  // ── Cross-model staleness ──────────────────────────────────────────────────
 
   it('CROSS-MODEL (he): shows the Hebrew warning and keeps a Refresh affordance', () => {
     component.bookReviewStatus = makeBookReviewStatus({
@@ -435,8 +413,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(component.bookReviewBuiltWithDifferentModel).toBeFalse();
     expect(query('[data-testid="brev-cross-model-warning"]')).toBeNull();
   });
-
-  // ── he/en parity ───────────────────────────────────────────────────────────
 
   it('Hebrew (default): title is "עריכה התפתחותית" and dir is rtl', () => {
     component.bookReviewStatus = makeBookReviewStatus({
@@ -496,8 +472,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(hint).not.toBeNull();
     expect(hint.nativeElement.textContent).toContain('book summary');
   });
-
-  // ── BUILD OUTCOME: failed / degraded banner copy (localized he/en) ──────────
 
   it('FAILED outcome: renders a red error banner so a total failure is not a silent green finish', () => {
     component.bookReviewStatus = makeBookReviewStatus({ hasReview: false, ready: false });
@@ -609,7 +583,7 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     expect(el.nativeElement.textContent).not.toContain('combined review call');
   });
 
-  // ── Build orchestration (ported from c03; Subject-driven, held open across assertions) ──────
+  // Build orchestration: Subject-driven, held open across assertions.
   describe('book review build orchestration (ported c03)', () => {
     it('(a) in-flight then terminal failed: BUILDING true mid-flight, then outcome=failed and BUILDING false', () => {
       const reviewSvc = TestBed.inject(BookReviewService);
@@ -881,19 +855,16 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
 
       expect(pollSpy).toHaveBeenCalledWith('book-1', 'job-running', jasmine.anything());
       expect(component.bookReviewBuilding).toBeTrue();
-      // rf-c02: the reattached build is published to the registry so the editor affordance can read it.
+      // The reattached build is published to the registry so the editor affordance can read it.
       expect(jobRegistrySpy.track).toHaveBeenCalledWith('review', 'book-1', 'job-running');
     });
   });
 
-  // ── a1: `handledTerminalJobId`, the dashboard's dedupe key ───────────────────────────────────────
-  //
-  // finding 58. The dashboard watches the SAME review build in the job registry (so a build that
-  // finishes while this row is unmounted still refreshes the findings ledger) and skips its own refresh
-  // when this row's poll already handled that job's terminal. That makes this getter a CONTRACT with
-  // another component, and it shipped with no spec of its own: the dashboard's cases asserted against a
-  // literal `{ handledTerminalJobId, loadBookReviewStatus }` stand-in, which would keep passing if the
-  // getter stopped tracking the guard, started returning a boolean, or was never reset.
+  // The dashboard watches the SAME review build in the job registry (so a build that finishes while this
+  // row is unmounted still refreshes the findings ledger) and skips its own refresh when this row's poll
+  // already handled that job's terminal. That makes `handledTerminalJobId` a CONTRACT with another
+  // component: the dashboard's cases use a stand-in typed from it, which would keep passing if the getter
+  // stopped tracking the guard or was never reset (a changed return type fails the stand-in's compile).
   describe('a1: handledTerminalJobId is the dashboard\'s dedupe key', () => {
     /** Start a build for `jobId` and, unless `status` is null, drive its poll to that terminal. */
     function buildTo(jobId: string, status: string | null): void {
@@ -975,8 +946,8 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── rf-c02: the row PUBLISHES its build job to the registry on start (track), so the editor's single
-  //    "review running" affordance can be derived from jobRegistry.anyRunningForBook$. ─────────────────
+  // The row PUBLISHES its build job to the registry on start (track), so the editor's single
+  // "review running" affordance can be derived from the registry.
   describe('rf-c02: publishes review build to the job registry', () => {
     it('tracks the review build once with kind/bookId/jobId on a fresh build', () => {
       const reviewSvc = TestBed.inject(BookReviewService);
@@ -1001,8 +972,6 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
       expect(jobRegistrySpy.track).not.toHaveBeenCalled();
     });
   });
-
-  // ── wb4-c06: Coverage provenance (chaptersReviewed/Total, windowCount, failedWindows) ──────
 
   describe('wb4-c06: coverage provenance in READY state', () => {
     it('READY with coverage: renders "Reviewed N/N chapters" when chaptersTotal > 0 (he)', () => {
@@ -1180,10 +1149,9 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── wb4-c06 FIX: build-shape captured from the LIVE build terminal survives the post-build status refresh ──
   // The window/continuity/failed-window shape is build-time-only: the persisted status probe reports 0/false,
   // and loadBookReviewStatus() (run at every build terminal) replaces bookReviewStatus with that zeroed probe.
-  // The row now captures the shape from the TERMINAL progress payload so the window detail + partial warning
+  // The row captures the shape from the TERMINAL progress payload so the window detail + partial warning
   // still render after a real build completes.
   describe('wb4-c06 fix: window detail + partial warning survive the post-build status refresh', () => {
     it('window detail renders after a build terminal even though the status refresh zeroes windowCount', () => {
@@ -1379,10 +1347,9 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── c01: emit 'building' at the START of a user-initiated build ─────────────
-  // A rebuild keeps the row at ready/stale the whole build, so the host kept the OLD findings on screen
-  // and the post-build ready/stale emit was a no-op token bump (already showing). Emitting 'building' up
-  // front makes the host unmount the findings panel for the duration and re-read after the build.
+  // A rebuild keeps the row at ready/stale the whole build, so without an up-front 'building' emit the
+  // host keeps the OLD findings on screen and the post-build ready/stale emit is a no-op token bump.
+  // Emitting 'building' makes the host unmount the findings panel for the duration and re-read after.
   describe('c01: emits building at the start of a user-initiated build', () => {
     it('onBuildBookReview() emits reviewStateChange("building") in-flight (held-open poll)', () => {
       const reviewSvc = TestBed.inject(BookReviewService);
@@ -1425,8 +1392,7 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── Wave 3 fixes / c02: the gate must name a prerequisite the author can actually walk ─────────────
-
+  // The gate must name a prerequisite the author can actually walk.
   describe('c02: with NO chapters the gate names the import, not the briefs', () => {
     it('swaps the gate sentence, because the briefs row is refused on that book too', () => {
       component.bookReviewStatus = makeBookReviewStatus({ hasReview: false, ready: false, hasBriefs: false });
@@ -1477,10 +1443,10 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     });
 
     /**
-     * The row's THREE actions are all bound to `blockedByImport`, but only the consent gate was asserted:
-     * flipping the getter to a constant `false` left every rendered button's disabled state green. The
-     * summary row already pins all of its states this way; this is the same fence on this row, plus the
-     * reason beside them, so no state can show a disabled build with nothing explaining it.
+     * The row's build and refresh buttons are both bound to `blockedByImport`; each rendered button's disabled state
+     * is asserted, not only the consent gate, or flipping the getter to a constant `false` stays green.
+     * The summary row pins all of its states the same way; this adds the reason beside them, so no state
+     * shows a disabled build with nothing explaining it.
      */
     it('disables the BUILD and the REFRESH actions, each with the reason beside it', () => {
       component.chapterCount = 0;
@@ -1505,14 +1471,10 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
     });
   });
 
-  // ── final-r02: the same gate on a book whose chapters exist but carry no text ──────────────────────
-  //
-  // c02 closed the zero-chapter book; c01 had already taught the spine to read the TEXT count as well.
-  // On a book with three chapters created empty the two answers diverged: the spine said nothing had been
-  // written while this row still pointed at the briefs, and the briefs row itself sat enabled. The briefs
-  // this review needs cannot be built from empty chapters, so naming them here is a fix that cannot be
-  // walked - the same walkability rule c02 applied to the zero-chapter book.
-
+  // The same gate on a book whose chapters exist but carry no text: the spine reads the TEXT count as
+  // well, so on a book with three empty chapters it says nothing has been written. The briefs this
+  // review needs cannot be built from empty chapters, so pointing at them here would name a step that
+  // cannot be walked (the same walkability rule as the zero-chapter book).
   describe('final-r02: with rows but no text the gate names the writing, not the briefs', () => {
     function rowsButNoText(): void {
       component.chapterCount = 3;
@@ -1609,7 +1571,7 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
   });
 
   /**
-   * c03. `ngOnChanges` runs INSIDE the host's change-detection pass, and `statusChange` is bound into host
+   * `ngOnChanges` runs INSIDE the host's change-detection pass, and `statusChange` is bound into host
    * state the stage spine - declared ABOVE this row in the host template, so already checked in that same
    * pass - renders from. Publishing the context reset synchronously from there writes to a checked binding
    * and the host dies on NG0100 (the host spec drives the whole shape).
@@ -1645,8 +1607,8 @@ describe('BookReviewStatusRowComponent (wb3-c01)', () => {
 
     /**
      * The dashboard's own spine binding is an OBJECT, and Angular's dev-mode verification treats any two
-     * objects as equal, so the shipped host survives the mid-pass write with a stale binding rather than an
-     * error. This host derives a PRIMITIVE from the same output, exactly as any count, chip or badge placed
+     * objects as equal, so that host survives the mid-pass write with a stale binding rather than an
+     * error. This host derives a PRIMITIVE from the same output, as any count, chip or badge placed
      * above the rows would, and that is a hard NG0100. It pins the rule (do not write the host's state from
      * inside its pass) instead of the current tolerance.
      */

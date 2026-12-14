@@ -30,14 +30,13 @@ import { AppOverlayService } from '../../core/services/app-overlay.service';
 import { SHOW_POINTER_STRINGS_EN, SHOW_POINTER_STRINGS_HE } from '../../core/i18n/show-pointer-strings';
 
 /**
- * c01: a host that mounts the panel behind a structural `@if`, exactly the way `editor-page.component.html`
- * does (`@if (editHelpView === 'analysis')` nested in `@else if (reviewMode === 'edit')`).
+ * A host that mounts the panel behind a structural `@if`, the way `editor-page.component.html` does
+ * (`@if (editHelpView === 'analysis')` nested in `@else if (reviewMode === 'edit')`).
  *
- * The point is the BOUNDARY. The panel's `ngOnDestroy` cancels the in-flight run, and the host's run
- * dialog is NOT destroyed with it, so the terminal has to cross a real template binding on a component
- * Angular is in the middle of tearing down. Calling `ngOnDestroy()` by hand would prove nothing about
- * that: it would not exercise the destroy ORDER (Angular runs child ngOnDestroy hooks before it unhooks
- * the parent's output listeners), which is the only reason this mechanism works at all.
+ * The host's run dialog is not destroyed with the panel, so a terminal has to cross a real template
+ * binding on a component Angular is tearing down. Calling `ngOnDestroy()` by hand would not exercise the
+ * destroy order (Angular runs child ngOnDestroy hooks before it unhooks the parent's output listeners),
+ * which is the only reason this mechanism works.
  */
 @Component({
   standalone: true,
@@ -75,12 +74,12 @@ interface OrchestrationStub {
 let stubRunSeq = 0;
 
 /**
- * c06: the terminal the orchestration service is holding because NO surface heard it.
+ * The terminal the orchestration service holds because NO surface heard it.
  *
- * The service records one when an owned run ends in an error with nobody subscribed - a run superseded by
- * a start on another chapter, a 500, the start-budget expiry - and hands it to the next surface for that
- * unit. A spec sets this and mounts a panel to stand in the position of the instance that comes back.
- * The stub below models the real contract: SCOPED to the unit, and SINGLE-SHOT (the read clears it).
+ * The service records one when an owned run ends in an error with nobody subscribed (a run superseded by
+ * a start on another chapter, a 500, the start-budget expiry) and hands it to the next surface for that
+ * unit. A spec sets this and mounts a panel to stand in for the instance that comes back. The stub
+ * below models the real contract: scoped to the unit, and single-shot (the read clears it).
  */
 let pendingUnheardTerminal: UnheardRunTerminal | null = null;
 
@@ -100,23 +99,23 @@ function takeUnheardStub(scope: RunTerminalScope): UnheardRunTerminal | null {
 describe('AnalysisPanelComponent (focused logic)', () => {
   let component: AnalysisPanelComponent;
   let fixture: ComponentFixture<AnalysisPanelComponent>;
-  // rf-c02: the run tab publishes its style-baseline build to the registry on start. Spy so we can assert
-  // track() and so the real (root) registry (with its transitive deps) is not pulled into this TestBed.
+  // A spy lets specs assert track() and keeps the real (root) registry, with its transitive deps, out
+  // of this TestBed.
   let jobRegistrySpy: jasmine.SpyObj<JobRegistryService>;
-  /** a1: the registry's job list, so a spec can drive the panel's derived "a run is in flight" state. */
+  /** The registry's job list, so a spec can drive the panel's derived "a run is in flight" state. */
   let registryJobs: BehaviorSubject<TrackedJob[]>;
-  /** a1: the orchestration service's owned run, same purpose for the SYNC half. */
+  /** The orchestration service's owned run, same purpose for the SYNC half. */
   let ownedRun: BehaviorSubject<ActiveRunContext | null>;
 
   beforeEach(async () => {
     // `jobById$` is read by the in-panel progress bar (app-job-progress-inline) inside the async banner.
     // Without it on the stub, every async-banner test dies with a TypeError from that grandchild.
-    // a1: `jobs$` is a PROPERTY, not a method - the panel derives "is a run in flight for this context?"
-    // from it - so it goes in createSpyObj's third (property) argument. `registryJobs` is the handle a
-    // spec pushes through to drive that derivation.
+    // `jobs$` is a PROPERTY, not a method (the panel derives "is a run in flight for this context?" from
+    // it), so it goes in createSpyObj's third (property) argument. `registryJobs` is the handle a spec
+    // pushes through to drive that derivation.
     registryJobs = new BehaviorSubject<TrackedJob[]>([]);
     ownedRun = new BehaviorSubject<ActiveRunContext | null>(null);
-    // c06: module-level, so it has to be reset or one spec's pending notice paints another's panel.
+    // Module-level, so it has to be reset or one spec's pending notice paints another's panel.
     pendingUnheardTerminal = null;
     jobRegistrySpy = jasmine.createSpyObj<JobRegistryService>(
       'JobRegistryService',
@@ -150,31 +149,25 @@ describe('AnalysisPanelComponent (focused logic)', () => {
         },
         {
           provide: AnalysisRunOrchestrationService,
-          // a1: `startRun` is what the panel calls now, and the stub DELEGATES to `runAnalysisAfterSave`
-          // so the specs that swap that method in to drive a run keep working unchanged. f13 (2026-08-19)
-          // recounted in the current tree: `runAnalysisAfterSave` is assigned 14 times total across this
-          // spec file - 3 are provider defaults (here, and the two other `TestBed.configureTestingModule`
-          // blocks below), the other 11 are reassignments (`orch.runAnalysisAfterSave = ...`, some in a
-          // single `it`, some in a `describe`'s shared `beforeEach` reaching every `it` under it) that
-          // swap this default out to drive a specific run. `activeRun$`
-          // / `activeRun` are the service's published description of the run it owns; the stub keeps them
-          // inert by default and a spec drives them through `ownedRun` when that is what it is testing.
+          // `startRun` is what the panel calls, and the stub DELEGATES to `runAnalysisAfterSave` so specs
+          // drive a run by reassigning that method (`orch.runAnalysisAfterSave = ...`). `activeRun$` /
+          // `activeRun` are the service's published description of the run it owns; they stay null until
+          // the stub's `startRun` publishes one, and a spec can drive them directly through `ownedRun`.
           useValue: {
             confirmReanalysisIfPendingSuggestions: () => true,
             emitInitialStatusForRun: () => 'Running…',
             formatRunDuration: () => null,
             runAnalysisAfterSave: () => EMPTY,
             doRunStreaming: () => EMPTY,
-            // c06: the panel asks this on every run-state derivation, so it is required on every stub.
+            // The panel asks this on every run-state derivation, so it is required on every stub.
             takeUnheardRunTerminal: takeUnheardStub,
             activeRun$: ownedRun.asObservable(),
             get activeRun() { return ownedRun.value; },
             /**
-             * a1: models the REAL contract, not a pass-through - the two properties that matter to the
-             * panel are that the service subscribes the run ITSELF (so the caller unsubscribing does not
-             * cancel it) and that it publishes a description of the run while it is in flight. A stub
-             * that merely handed the cold stream back would let an unmount spec pass against the very
-             * cancellation this todo removed.
+             * Models the real contract, not a pass-through: the service subscribes the run ITSELF (so the
+             * caller unsubscribing does not cancel it) and publishes a description of the run while it is
+             * in flight. A stub that handed back the cold stream would let an unmount spec pass against
+             * a cancelled run.
              */
             startRun(ctx: AnalysisRunContextLike, save?: () => Promise<void>) {
               const self = this as unknown as OrchestrationStub;
@@ -242,14 +235,14 @@ describe('AnalysisPanelComponent (focused logic)', () => {
           },
         },
         { provide: JobRegistryService, useValue: jobRegistrySpy },
-        // tier-ux-rework c3: the hosted run tab renders the per-edit-type tier toggle, which injects
-        // AiTierService (-> HttpClient). Stubbed so this suite does not fail with a NullInjector error
-        // naming HttpClient rather than the grandchild that introduced it.
+        // The hosted run tab renders the per-edit-type tier toggle, which injects AiTierService
+        // (-> HttpClient). Stubbed so this suite does not fail with a NullInjector error naming HttpClient
+        // rather than the grandchild that introduced it.
         {
           provide: AiTierService,
           useValue: {
-            // `watch` is the shared per-book answer channel (tier-ux-rework fixes c02): the toggle subscribes
-            // to it on every mount, so a stub without it fails this suite with a TypeError from a grandchild.
+            // `watch` is the shared per-book answer channel: the toggle subscribes to it on every mount,
+            // so a stub without it fails this suite with a TypeError from a grandchild.
             watch: () => NEVER,
             refresh: () => NEVER,
             get: () => NEVER,
@@ -303,12 +296,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
   }
 
   it('mapDtoSuggestions passes large-span server suggestions through unfiltered', () => {
-    // Regression: this used to drop any suggestion where original > 60 chars and suggested <= 5,
-    // mirroring a server guard that no longer exists in that form. Removing an accidentally
-    // duplicated sentence produces exactly that shape - measured live as a 64-char original
-    // collapsing to a 5-char remainder - so a correct, server-verified correction was silently
-    // discarded. The server owns suggestion validity now (it verifies every split against resultText
-    // and only guards the spans that can actually be misaligned); the client must not second-guess it.
+    // Removing an accidentally duplicated sentence yields a long original (> 60 chars) with a tiny
+    // remainder (<= 5 chars). The server owns suggestion validity (it verifies every split against
+    // resultText), so the client must not drop that shape (it drops only whitespace-only rows).
     const duplicated = 'לשאול. נעמי הביטה החוצה, אל הרחוב הרטוב, וחשבה על כל מה שלא נאמר';
     const result = makeResultWithSuggestions({
       suggestions: [
@@ -426,8 +416,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
   });
 
   it('restoreProofreadStateFromLatestResult clears suggestions AND highlights for an unreliable proofread (History/context restore)', () => {
-    // Reloaded/History unreliable proofread carries proofreadResultUnreliable. Restoring must NOT
-    // surface the bogus suggestions as cards or re-paint highlights - mirrors the live Run-tab guard.
+    // A reloaded/History unreliable proofread carries proofreadResultUnreliable. Restoring must NOT
+    // surface the bogus suggestions as cards or re-paint highlights, as on the live Run tab.
     const result = makeResultWithSuggestions({ proofreadResultUnreliable: true });
     component.documentText = 'Hello world';
     component.highlightSuggestionsInDocument = true;
@@ -546,8 +536,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(ids).toContain('v-new');
     expect(ids).toContain('v-legacy-new');
   });
-
-  // ─── getLineEdit fallback chain ───────────────────────────────────
 
   function makeLineEditResult(overrides: Partial<AnalysisResultDto> = {}): AnalysisResultDto {
     return {
@@ -766,8 +754,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(parsed!.suggestions[0].original).toBe('one');
   });
 
-  // ─── restoreLineEditStateFromResult ───────────────────────────────
-
   it('restoreLineEditStateFromResult uses DTO suggestions when available (primary path)', () => {
     const result = makeLineEditResult({
       suggestions: [
@@ -825,7 +811,7 @@ describe('AnalysisPanelComponent (focused logic)', () => {
 
   it('c04: when the whitespace filter empties the DTO list, the structuredResult fallback is filtered by the same predicate', () => {
     // Every stored row is whitespace-only, so `mapDtoSuggestions` maps to nothing and the restore falls
-    // back to the model's chips. Those chips carry the same whitespace-only edit, and used to come back.
+    // back to the model's chips. Those chips carry the same whitespace-only edit and must be filtered too.
     const result = makeLineEditResult({
       suggestions: [
         {
@@ -859,8 +845,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       .withContext('only the edit a reader can see survives the fallback')
       .toEqual(['the document']);
   });
-
-  // ─── onShowInDocument fallback ──────────────────────────────────────
 
   it('onShowInDocument emits with offsets when both are present', () => {
     const emitted: any[] = [];
@@ -911,8 +895,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
 
     expect(emitted.length).toBe(0);
   });
-
-  // ─── offset-recompute ─────────────────────────────────────────────
 
   it('recomputeLineEditOffsets fills in null offsets when documentText becomes available', () => {
     const suggestions: AnalysisSuggestion[] = [
@@ -1022,8 +1004,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component['lineEditRunSuggestions'][0].original).toBe('pending text');
   });
 
-  // ─── content-anchored suggestion tests ─────────────────────────────
-
   it('emitSuggestionRanges calls SuggestionAnchorService.relocateAll when offsetsDirty is true', () => {
     const anchorSpy = TestBed.inject(SuggestionAnchorService) as jasmine.SpyObj<SuggestionAnchorService>;
     const sug: AnalysisSuggestion = {
@@ -1108,8 +1088,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect((component as any).offsetsDirty).toBeTrue();
   });
 
-  // ─── streaming completion: clear streamingText + surface linguistic structuredResult ──
-
   function makeStreamingResult(overrides: Partial<AnalysisResultDto> = {}): AnalysisResultDto {
     return {
       id: '',
@@ -1159,8 +1137,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
 
     expect(component['latestResult']!.structuredResult).toBe(existing);
   });
-
-  // ─── streaming LinguisticAnalysis adopts the persisted API row (consistency cards) ──
 
   it('loadHistory swaps a synthetic streaming LinguisticAnalysis result for the persisted API row carrying consistency suggestions', () => {
     component.selectedAnalysisType = 'LinguisticAnalysis';
@@ -1212,8 +1188,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component.history.some(r => !r.id)).toBeFalse();
   });
 
-  // ─── streaming Proofread adopts the persisted row when that row is UNRELIABLE ──
-
   it('loadHistory swaps a synthetic streaming Proofread result for the persisted API row when that row is unreliable, suppressing cards', () => {
     component.selectedAnalysisType = 'Proofread';
     component.documentChapterId = 'chap-1';
@@ -1256,8 +1230,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     // The bogus client-diff cards must be cleared (warning shows instead, no highlights).
     expect(component.proofreadSuggestions.length).toBe(0);
   });
-
-  // ─── streaming Proofread defers surfacing to the reliability-checked server row (no flash) ──
 
   it('onStreamingCompleted does NOT surface bogus client-diff cards/highlights when the run is UNRELIABLE', () => {
     component.selectedAnalysisType = 'Proofread';
@@ -1338,8 +1310,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(showSpy).toHaveBeenCalledTimes(1);
     expect(component['autoShowFirstProofreadAfterRestore']).toBeFalse();
   });
-
-  // ─── streaming Proofread "finalizing" window (no premature / stuck "looks clean") ──
 
   it('onStreamingCompleted marks a CHANGED streaming proofread as finalizing while loadHistory is in flight', () => {
     component.selectedAnalysisType = 'Proofread';
@@ -1444,8 +1414,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component.proofreadSuggestions.length).toBeGreaterThan(0);
   });
 
-  // ─── Bug 2: do not surface the client diff before THIS run's persisted row replicates ──
-
   it('Bug 2: while finalizing, a history response missing this run\'s row holds the diff and retries; it surfaces only after retries exhaust', fakeAsync(() => {
     component.selectedAnalysisType = 'Proofread';
     component.documentChapterId = 'chap-1';
@@ -1508,8 +1476,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component.proofreadSuggestions.length).toBe(0);
   });
 
-  // ─── Bug 1: stale loadHistory responses must not touch the new context's finalizing window ──
-
   it('Bug 1: a stale loadHistory SUCCESS from a prior navigation does not clear the new context finalizing', () => {
     const subject = new Subject<AnalysisResultDto[]>();
     const svc = TestBed.inject(AnalysisService) as any;
@@ -1545,17 +1511,13 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component.proofreadFinalizing).toBeTrue();
   });
 
-  // ─── c07: SUPERSESSION - two reads for the SAME key must not race ──
+  // Supersession: two reads for the SAME (chapter, scene) both pass the context-change guard above, and
+  // if they resolve out of order the slower OLDER answer would overwrite `allAnalyses` with a snapshot
+  // taken before the just-finished run's row existed.
   //
-  // The Bug 1 specs above cover the other question (a read whose key the reader has left). These cover
-  // the one a context-CHANGE guard cannot see: two reads for the SAME (chapter, scene) that both pass
-  // that guard, resolving out of order, so the slower OLDER answer overwrites `allAnalyses` with a
-  // snapshot taken before the just-finished run's row existed.
-  //
-  // THE INSTRUMENT IS THE SUBJECT'S SUBSCRIBER COUNT, not the rendered result: a stub whose first read
-  // simply never completes stays subscribed and greens any result-only assertion, so each spec asserts
-  // both that a second request was really ISSUED (`calls`) and that issuing it CANCELLED the first
-  // (`observed`).
+  // The instrument is the subject's subscriber count, not the rendered result: a first read that never
+  // completes stays subscribed and greens a result-only assertion, so the supersession specs assert that
+  // issuing a second request CANCELLED the first (`observed`), alongside the request count (`calls`).
 
   /** Hand each `getHistory` call its own Subject, and keep the handles + the call count. */
   function stubHistorySubjects(): { subjects: Subject<AnalysisResultDto[]>[]; calls: () => number } {
@@ -1629,8 +1591,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(calls()).toBe(2);
     expect(subjects[0].observed).toBeFalse();
 
-    // B answers without the run's row, so the window must RETRY - the supersession did not lose the
-    // budget, and the read that cancelled A re-entered the same retry logic.
+    // B answers without the run's row, so the window must RETRY: the supersession keeps the budget, and
+    // the read that cancelled A re-enters the same retry logic.
     subjects[1].next([]);
     expect(component.proofreadFinalizing).toBeTrue();
     expect(component['proofreadFinalizeRetriesLeft']).toBe(0);
@@ -1683,7 +1645,7 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     subjects[0].next([{ id: 'v-chap-1', bookId: 'book-1', chapterId: 'chap-1', createdAt: new Date().toISOString() }]);
     expect(component.versions.map(v => v.id)).toEqual(['v-chap-2']);
 
-    // And the error arm, which used to blank the list of whatever chapter was on screen.
+    // And the error arm must not blank the list of whatever chapter is on screen.
     component.chapterId = 'chap-1';
     component.loadVersions();
     component.chapterId = 'chap-3';
@@ -1691,8 +1653,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     subjects[1].error(new Error('late failure'));
     expect(component.versions.map(v => v.id)).toEqual(['v-chap-3']);
   });
-
-  // ─── Bug 3: chapter/scene change resets the streaming-proofread finalize one-shots ──
 
   it('Bug 3: a chapter change resets autoShow + finalizing so a prior run cannot auto-open in the new context', () => {
     component['autoShowFirstProofreadAfterRestore'] = true;
@@ -1706,8 +1666,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component.proofreadFinalizing).toBeFalse();
     expect(component['proofreadFinalizeRetriesLeft']).toBe(0);
   });
-
-  // ─── a documentText update during the finalizing window must NOT surface the synthetic diff early ──
 
   it('a documentText change while finalizing does NOT diff the synthetic result early (no cards / highlight / auto-show)', () => {
     component.selectedAnalysisType = 'Proofread';
@@ -1838,8 +1796,6 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component.consistencyRunSuggestions.length).toBe(0);
   });
 
-  // ─── full reload resets dismissed-consistency keys; merge keeps them ──
-
   it('loadHistory(false) clears dismissedConsistencyKeys; loadHistory(true) preserves them', () => {
     const svc = TestBed.inject(AnalysisService) as any;
     svc.getHistory = () => of([]);
@@ -1885,14 +1841,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(remainingIds).toContain('s-accepted');
   });
 
-  // =========================================================================
-  // DEF-2: reattach to an in-progress style-baseline build on status load
-  // =========================================================================
-  // Wave 3 / w5 (MOVE-1 + MOVE-2). `describe('style baseline reattach (DEF-2)')` LIVED HERE and covered a
-  // build this panel no longer owns: the build POST, its progress poll, its registry track() and its
-  // DEF-2 reattach all moved to `BookStyleBaselineStatusRowComponent` on the book dashboard, and that
-  // coverage moved WITH them (see `book-style-baseline-status-row.component.spec.ts`) rather than being
-  // deleted. What this panel must still be pinned on is the OPPOSITE property: that it only READS.
+  // The style-baseline build (POST, progress poll, registry track() and reattach) belongs to
+  // `BookStyleBaselineStatusRowComponent` on the book dashboard and is covered in
+  // `book-style-baseline-status-row.component.spec.ts`. This panel must only READ the status.
   describe('w5: the writing-style build is gone from this per-chapter panel; only the status read remains', () => {
     function baselineStatus(overrides: Partial<BookStyleBaselineStatusDto> = {}): BookStyleBaselineStatusDto {
       return {
@@ -1944,11 +1895,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       expect((component as any).styleBaselineBuilding).toBeUndefined();
     });
 
-    // wave3-spine-fixes f05: `loadStyleBaselineStatus()` used to sit in an ngOnChanges branch keyed on
-    // `changes['bookId'] || changes['chapterId'] || changes['sceneId']`, so a same-book chapter switch
-    // re-fired it even though the book-wide baseline it reads cannot have changed - measured live as one
-    // of three style-baseline GETs firing before any interaction. Pinning the fix at the READ boundary
-    // (bookId is already set from the outer beforeEach) rather than the network layer.
+    // The status is book-wide, so a same-book chapter or scene switch must not re-read it. Pinned at the
+    // read boundary (bookId is already set from the outer beforeEach), not the network layer.
     it('does NOT re-read the style baseline status on a chapterId-only change (same book, same language)', () => {
       const styleSvc = TestBed.inject(StyleBaselineService);
       const getSpy = spyOn(styleSvc, 'getStyleBaselineStatus').and.returnValue(of(baselineStatus()));
@@ -1981,10 +1929,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // c06: the other half of "a terminal nobody heard". This panel instance SURVIVES navigation, so the
-  // surface that comes back to the abandoned run's chapter is often this same instance rather than a
-  // fresh one - which is the case for finding 7, where the author started a run on chapter B and the
-  // chapter A run they left behind was cancelled with no message anywhere.
+  // This panel instance survives navigation, so the surface that comes back to an abandoned run's
+  // chapter is often this same instance rather than a fresh one: a run started on chapter B cancels the
+  // chapter A run left behind (when that run has no job id), and the author must still be told.
   describe('c06 a pending run terminal is claimed by the unit it belongs to', () => {
     const message = 'הרצה קודמת הופסקה';
 
@@ -2032,11 +1979,10 @@ describe('AnalysisPanelComponent (focused logic)', () => {
         .toBeNull();
     });
 
-    // final-r01: the THIRD state, between c06's two. This instance keeps its run subscription across a
-    // chapter switch (a1, on purpose), so a failure can be HEARD by a surface that has already moved on.
-    // The service correctly holds nothing for it - a subscriber existed - and the panel used to write
-    // `runError` unconditionally, so the failure appeared under the wrong chapter and c06's own reset
-    // then wiped it, leaving the origin chapter permanently silent about its own run.
+    // A third state, between "heard" and "unheard": this instance keeps its run subscription across a
+    // chapter switch, so a failure can be heard by a surface that has already moved on. The service
+    // holds nothing for it (a subscriber existed), so the panel must not write `runError` for another
+    // chapter's run, or the chapter-switch reset wipes it and the origin chapter stays silent.
     it('does NOT banner a failure whose run started on a chapter the reader has since left', () => {
       component.runAnalysis();
       expect((component as any).runOriginChapterId)
@@ -2097,11 +2043,10 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       expect(banner!.textContent!.trim()).toBe('הניתוח נכשל.');
     });
 
-    // final-r03: THE HELD FAILURE'S KEY, both poles. The hold's own docblock claimed it used "the same
-    // scoping" as `AnalysisRunOrchestrationService`'s slot, and that sentence was false: the service keys
-    // on (book, chapter, scene, type) and this side compared only chapter and scene, so it was the
-    // coarser of the two and a Proofread failure held for chapter 1 was claimed by whatever ran there
-    // next. The banner names the type ("<type>: failed"), so the wrong-type cell is not cosmetic.
+    // The held failure's key, both poles: it must be (book, chapter, scene, type), the same key the
+    // service's slot uses (`AnalysisRunOrchestrationService.matchesUnheardTerminal`). A coarser key
+    // would let a Proofread failure held for chapter 1 be claimed by whatever runs there next, and the
+    // banner names the type ("<type>: failed"), so the wrong-type cell is not cosmetic.
     it('does NOT claim a held failure under a DIFFERENT analysis type on the same unit', () => {
       component.selectedAnalysisType = 'Proofread';
       component.runAnalysis();
@@ -2123,9 +2068,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('claims it as soon as that same analysis type is the one on screen', () => {
-      // The opposite pole, and the one a too-narrow key breaks: hold forever and chapter 1 is left
-      // permanently silent about its own run, which is the regression the whole held-failure channel
-      // exists to fix. Reverting either half of the key turns exactly one of this pair red.
+      // The opposite pole, which a too-narrow key breaks: held forever, chapter 1 stays permanently
+      // silent about its own run.
       component.selectedAnalysisType = 'Proofread';
       component.runAnalysis();
       component.chapterId = 'chap-2';
@@ -2152,32 +2096,18 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // Bug 1 (rf-c01): starting an async chapter Proofread/Line Edit run must publish the job to the
-  // registry on job-started, so the Activity Center and the per-chapter running marks pick it up for
-  // THIS run and not only after a reload reattaches to it.
-  //
-  // c01 (registry-write-survives-unmount): that publish MOVED off this component. It is performed by
-  // `AnalysisRunOrchestrationService.publishJobToRegistry`, from the same `startRun` subscription that
-  // owns the run, because this panel is `@if`-mounted and a dispatch POST that answers after an
-  // Edit-help tab switch reached the old call site on a destroyed component - so the job was published
-  // nowhere at all. The whole describe that used to sit here (the analysisType variants, the scene
-  // scope label, the no-bookId decline and its warn, and the "keys the tracked job off the run ORIGIN"
-  // case) moved WITH the code, to `analysis-run-orchestration.service.spec.ts`. Asserting it here now
-  // would only be asserting the fidelity of this suite's orchestration STUB.
-  //
-  // What stays in this file is the panel's own half of `job-started` (the in-page banner state below)
-  // and the end-to-end unmount case that proves the write survives this component, which needs the REAL
-  // service and the REAL registry and therefore has its own TestBed at the bottom of this file.
-
-  // pf-f01: async non-blocking overlay and in-panel compact banner.
+  // The registry publish on `job-started` belongs to
+  // `AnalysisRunOrchestrationService.publishJobToRegistry`, called from the `startRun` subscription
+  // that owns the run, because this panel is `@if`-mounted and a dispatch POST answering after an
+  // Edit-help tab switch would reach a destroyed component. Its cases live in
+  // `analysis-run-orchestration.service.spec.ts`; asserting them here would only test this suite's
+  // orchestration stub. This file keeps the panel's own half of `job-started` (the in-page banner
+  // state) and, in its own TestBed at the bottom, the end-to-end unmount case that needs the real
+  // service and registry.
   describe('pf-f01 async job non-blocking overlay', () => {
-    // c01: these two used to assert the `asyncJobStarted` @Output, which lost its last consumer when the
-    // blocking overlay was deleted and has now been deleted with it. Their INTENT was the async handoff -
-    // the job becomes visible exactly once, and the no-bookId guard skips the whole handoff - so they are
-    // re-pointed at what actually performs it: the in-panel banner state, plus (registry-write-survives-
-    // unmount) the id it mirrors. The PUBLISH half of the handoff is the orchestration service's now;
-    // its own spec pins it, and the unmount case at the bottom of this file pins that the two halves
-    // still describe the same job after this component is gone.
+    // The first two cases assert the in-panel banner state and the job id it mirrors; the publish half
+    // of the handoff is the orchestration service's, and the unmount case at the bottom of this file
+    // pins that the two halves describe the same job after this component is gone.
     it('mirrors the started job id exactly once on job-started and raises the in-panel banner for it', () => {
       component.bookId = 'book-1';
       component.chapterId = 'chap-1';
@@ -2253,18 +2183,12 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       expect(component.asyncJobInFlight).toBe(false);
     });
 
-    // ── final-r01: the PRODUCTION-SOURCE half of the c02 "a sync run is on none of the three
-    //    surfaces" decision ────────────────────────────────────────────────────────────────────────
-    //
-    // `three-surface-parity.spec.ts` pins the RENDERED consequence of that decision, but its host is a
-    // synthetic fixture that drives JobRegistryService itself. MEASURED during the closing review:
-    // adding a client-minted synthetic `track()` to `runAnalysis()` - the exact change the decision
-    // forbids - left the whole suite green, so nothing anywhere actually guarded it.
-    //
-    // c01: the `track()` call site itself is now the orchestration service's, and the "a sync run is
-    // never tracked" half moved there with it. What is still guarded HERE is the change's most natural
-    // LOCATION: `runAnalysis()`, where a synthetic id would be minted at run start, before any event
-    // exists. This panel must reach the registry from nowhere at all.
+    // A sync run is on none of the three surfaces: `three-surface-parity.spec.ts` pins the rendered
+    // consequence, but its host is a synthetic fixture that drives JobRegistryService itself, so a
+    // client-minted synthetic `track()` in `runAnalysis()` would leave it green. The `track()` call site
+    // belongs to the orchestration service (its spec pins that a sync run is never published); what is
+    // guarded here is the most natural wrong location, `runAnalysis()`, where an id would be minted at
+    // run start. This panel must reach the registry from nowhere at all.
     it('c02: this panel never writes the registry for a run, least of all at run START', () => {
       const run$ = new Subject<AnalysisRunEvent>();
       const orch = TestBed.inject(AnalysisRunOrchestrationService) as any;
@@ -2297,15 +2221,10 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // ── c01 remedy B: an `@if` unmount must not strand the host's run dialog ────────────────────────────
-  //
-  // The panel is `@if`-mounted in the editor; the run dialog is not. Switching the Edit-help sub-tab or
-  // the Review/Edit control destroys the panel, and ngOnDestroy unsubscribes `runSubscription`, which
-  // CANCELS the run. On the sync path nothing was ever registry-tracked, so before this fix the dialog sat
-  // in "Starting..." with a live indeterminate bar forever, describing a run that no longer existed.
-  //
-  // Driven through a Subject held OPEN across the unmount: the whole defect lives in the window between
-  // "a run is in flight" and "the run produced a terminal event", and of()/EMPTY collapses that window.
+  // The panel is `@if`-mounted in the editor; the run dialog is not. An Edit-help sub-tab or Review/Edit
+  // switch destroys the panel and `ngOnDestroy` unsubscribes `runSubscription`, so a run the panel owns
+  // is cancelled and the host's dialog must not be left in "Starting..." for a run that no longer
+  // exists. Driven through a Subject held OPEN across the unmount; of()/EMPTY collapses that window.
   describe('c01 the run terminal crosses the boundary when the panel is destroyed mid-run', () => {
     let host: PanelUnmountHostComponent;
     let hostFixture: ComponentFixture<PanelUnmountHostComponent>;
@@ -2328,10 +2247,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
 
     afterEach(() => hostFixture.destroy());
 
-    // a1 INVERTED THE TWO CASES BELOW, and the inversion is the point of the todo. `run-finished` said
-    // "the run is over with nothing to report", and the dialog reads it as `canceled`. That was TRUE only
-    // because destroying the panel cancelled the run. `AnalysisRunOrchestrationService.startRun` owns the
-    // subscription now, so the run survives the unmount and the terminal would be a lie.
+    // `run-finished` means "the run is over with nothing to report", which the dialog reads as `canceled`.
+    // `AnalysisRunOrchestrationService.startRun` owns the subscription, so the run survives the unmount
+    // and a terminal on unmount would be false.
     it('does NOT emit run-finished when a SERVICE-OWNED run is unmounted mid-flight: it is still running', () => {
       panel.runAnalysis();
       runStream$.next({ kind: 'status', message: 'Running Proofread analysis...' });
@@ -2345,8 +2263,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       hostFixture.detectChanges();
 
       expect(hostFixture.debugElement.query(By.directive(AnalysisPanelComponent))).toBeNull();
-      // No terminal, because there IS no terminal: reporting one would put a "Canceled" card over a run
-      // the server is still working on, which is exactly the bug this todo removes.
+      // No terminal, because there is none: reporting one would put a "Canceled" card over a run the
+      // server is still working on.
       expect(host.events.filter(e => e.kind === 'run-finished').length).toBe(0);
       // And the run really did survive: the service is still subscribed to it.
       expect(runStream$.observed).toBeTrue();
@@ -2366,9 +2284,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('STILL emits run-finished for a PANEL-owned run (the streaming path), which an unmount does cancel', () => {
-      // `runStreaming` subscribes `doRunStreaming` directly - the service owns nothing - so this panel's
-      // subscription really is the only thing holding that run open. The c01 protection is kept exactly
-      // for this branch rather than deleted wholesale, and a future panel-owned call site inherits it.
+      // `runStreaming` subscribes `doRunStreaming` directly (the service owns nothing), so this panel's
+      // subscription is the only thing holding that run open and an unmount cancels it.
       const streamEvents$ = new Subject<AnalysisRunEvent>();
       const orch = TestBed.inject(AnalysisRunOrchestrationService) as any;
       orch.doRunStreaming = () => streamEvents$.asObservable();
@@ -2386,18 +2303,14 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('bug 1: a run that ANSWERS while the panel is unmounted lands on the instance that remounts', () => {
-      // The other half of the inversion above, and the todo's bug 1 end to end. Not derivable from the
-      // "does not emit run-finished" cases: those prove the run survived the unmount, this proves its
-      // result reaches the user - through a BRAND NEW instance whose own fields know nothing about it.
+      // The "does not emit run-finished" cases prove the run survived the unmount; this proves its
+      // result reaches the user through a brand new instance whose own fields know nothing about it.
       //
-      // finding 60: the RESULT is made to depend on the run having survived, which it did not used to.
-      // The spec re-stubbed `getHistory` to hand the finished row to anyone who asked, so the remount's
-      // ordinary `ngOnChanges -> loadHistory()` produced it whether or not the unmount had cancelled the
-      // request - i.e. the assertion named for bug 1 passed against bug 1. The server here answers ONLY
-      // while the request is still open, and persists the row on the same condition, which is what an
-      // aborted request really means: the run this panel started produced nothing, and there is nothing
-      // for the remount to find. `runStream$.observed` is therefore both the precondition and the thing
-      // that makes the final assertion discriminate.
+      // The result must depend on the run having survived: a `getHistory` stub that hands the finished
+      // row to anyone would let the remount's ordinary `ngOnChanges -> loadHistory()` produce it even
+      // if the unmount had cancelled the request. So the server here answers, and persists the row, ONLY
+      // while the request is still open, as an aborted request would. `runStream$.observed` is both the
+      // precondition and what makes the final assertion discriminate.
       const analysis = TestBed.inject(AnalysisService) as any;
       const finished = {
         id: 'res-late', chapterId: 'chap-1', type: 'Proofread', analysisType: 'Proofread',
@@ -2408,8 +2321,7 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       let persisted: AnalysisResultDto[] = [];
       analysis.getHistory = () => of(persisted.slice());
       const serverAnswers = () => {
-        // An ABORTED request is not answered and writes no row. Cancelling the run is what the panel's
-        // ngOnDestroy used to do, so this is the one branch the pre-a1 code took.
+        // An aborted request is not answered and writes no row.
         if (!runStream$.observed) return;
         persisted = [finished];
         runStream$.next({ kind: 'sync-result', result: finished });
@@ -2452,12 +2364,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // ── a1: run state that outlives the instance ─────────────────────────────────────────────────────
-  //
-  // The panel is destroyed on every Edit-help tab switch while the run keeps going, so a FRESH instance
-  // has to answer two questions with no help from its own fields: "is a run in flight for what I am
-  // showing?" (the analyze button - bug 2) and "did one just finish?" (the result - bug 1). Both are
-  // answered off the two owners that survive an unmount, and both are driven here through those owners.
+  // The panel is destroyed on every Edit-help tab switch while the run keeps going, so a fresh instance
+  // answers "is a run in flight for what I am showing?" (the analyze button) and "did one just finish?"
+  // (the result) from the two owners that survive an unmount, the registry and the owned run.
   describe('a1 the registry and the owned run answer for an instance that was not there', () => {
     let host: PanelUnmountHostComponent;
     let hostFixture: ComponentFixture<PanelUnmountHostComponent>;
@@ -2497,9 +2406,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     }
 
     beforeEach(() => {
-      // The file-level `fixture` mounts a SECOND panel against the same service stubs and the same
-      // registry stream, so it answers this describe's registry pushes too - and doubles every history
-      // read counted below. Drop it: these cases are about ONE instance's reaction to the owners.
+      // The file-level `fixture` mounts a second panel on the same stubs and registry stream, which would
+      // answer these registry pushes too and double every history read counted below. Drop it.
       fixture?.destroy();
     });
 
@@ -2525,10 +2433,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('54: a panel MOUNTED mid-run also gets the banner and the job the in-panel bar mirrors', () => {
-      // The button was only ever HALF the remount. `asyncJobInFlight`, `asyncBannerActiveForRun` and
-      // `currentRunJobId` are per-instance and blank on a fresh mount, so a1 left the author looking at
-      // a Running button with no banner beneath it and nothing for `app-job-progress-inline` to read -
-      // the one surface they had open was the only one of the three with no percent on it.
+      // The button is only half the remount: `asyncJobInFlight`, `asyncBannerActiveForRun` and
+      // `currentRunJobId` are per-instance and blank on a fresh mount, which would leave a Running button
+      // with no banner and nothing for `app-job-progress-inline` to read.
       registryJobs.next([proofreadJob('running')]);
 
       const panel = mountHost();
@@ -2546,10 +2453,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('c6 gate: an ADOPTED banner comes down when its job goes terminal in the registry', () => {
-      // Found in the c6 browser gate: a whole-book proofread's child job (started server-side, never by
-      // this panel) raised the banner through the adopt path, finished, the history refetch landed the new
-      // cards, and the "running in the background" spinner stayed up over them at 100% for minutes. The
-      // adopt path had no terminal counterpart; only an owned run's own events ever cleared it.
+      // A whole-book proofread's child job (started server-side, never by this panel) raises the banner
+      // through the adopt path. Only an owned run's own events clear it otherwise, so the adopt path
+      // needs its own terminal handling or the spinner stays up over the new cards.
       registryJobs.next([proofreadJob('running')]);
       const panel = mountHost();
       hostFixture.detectChanges();
@@ -2580,9 +2486,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('c04: the banner MIRRORED job finishing first hands over to the older job still running, then clears', () => {
-      // The reverse order of the case above. The banner mirrors job-B (adopted later); job-B finishes
-      // while job-A, already in the one-shot ledger, is still running. The banner is the unit's, so it
-      // must stay (and mirror job-A) until the LAST watched job settles.
+      // The banner mirrors job-B (adopted later); job-B finishes while job-A, already in the one-shot
+      // ledger, is still running. The banner is the unit's, so it stays (mirroring job-A) until the LAST
+      // watched job settles.
       registryJobs.next([proofreadJob('running'), proofreadJob('running', 'job-B')]);
       const panel = mountHost();
       hostFixture.detectChanges();
@@ -2620,12 +2526,11 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       expect(hostFixture.nativeElement.querySelector('.async-job-banner')).toBeNull();
     });
 
-    // final-r02 (CR-5): c01 made a registry poll that runs out of reads end the job 'failed' with
-    // `endedBy: 'poll-error'`, and `JobRegistryService.track` RESUMES such a job (status back to running,
-    // `endedBy` cleared) when the backend still lists it. The panel used to read that lost 'failed' as a
-    // real terminal and claim both one-shot ledgers, so the resumed run came back with no banner and its
-    // real terminal never refetched history. The registry stream is the held BehaviorSubject driving each
-    // state by hand, so every step is one emission the panel sees in order.
+    // A registry poll that runs out of reads ends the job 'failed' with `endedBy: 'poll-error'`, and
+    // `JobRegistryService.track` RESUMES such a job (status back to running, `endedBy` cleared) when the
+    // backend still lists it. The panel must not treat that lost 'failed' as a real terminal and claim
+    // both one-shot ledgers, or the resumed run gets no banner and its real terminal never refetches
+    // history. The registry stream is a held BehaviorSubject driven by hand, one emission per step.
     describe('final-r02 a registry RESUME after a poll loss', () => {
       const lost = (): TrackedJob => ({ ...proofreadJob('failed'), endedBy: 'poll-error' });
       const serverFailed = (): TrackedJob => ({ ...proofreadJob('failed'), endedBy: 'server' });
@@ -2766,9 +2671,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('54: the restored banner still DISMISSES, and a progress tick does not put it back', () => {
-      // The restore runs on every registry emission, and a running job emits one every couple of
-      // seconds. Without the one-shot ledger behind it, dismissing the banner would last until the next
-      // poll tick and no longer.
+      // The restore runs on every registry emission, and a running job emits one on every poll
+      // tick. Without the one-shot ledger, a dismiss would last only until the next poll tick.
       registryJobs.next([proofreadJob('running')]);
       const panel = mountHost();
       hostFixture.detectChanges();
@@ -2789,8 +2693,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('54: a SCENE run does not raise the chapter-scoped panel\'s banner either', () => {
-      // The restore is read off the same context-matched list the button is, so it inherits the scope
-      // rather than re-deriving it: a job that must not disable this panel must not banner it either.
+      // The restore reads the same context-matched list the button does, so it inherits the scope: a job
+      // that must not disable this panel must not banner it either.
       registryJobs.next([{ ...proofreadJob('running'), sceneId: 'scene-9' }]);
 
       const panel = mountHost();
@@ -2840,11 +2744,10 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('c06: a terminal NOBODY was there to hear is reported by the instance that comes back', () => {
-      // The run ended in an error with no panel on screen: a 500, the 180s start-budget expiry, or the
-      // author starting a run on another chapter, which supersedes this one. Before c06 the ONLY thing a
-      // remounted instance did about a finished run was `noteRunTerminal -> loadHistory(true)`, and a run
-      // that FAILED has no history row to find - so the author got the previous result back, unchanged and
-      // unexplained. The service holds the terminal; this is the surface that owes the author the sentence.
+      // The run ended in an error with no panel on screen: a 500, the 180s start-budget expiry, or a run
+      // started on another chapter, which supersedes this one. A failed run has no history row to find,
+      // so a refetch alone would show the previous result unexplained. The service holds the terminal;
+      // this surface owes the author the sentence.
       const message = runString('en', 'runSuperseded', { type: 'Proofread' });
       pendingUnheardTerminal = {
         runId: 'run-7',
@@ -2864,8 +2767,7 @@ describe('AnalysisPanelComponent (focused logic)', () => {
         .not.toBeNull();
       expect(banner!.textContent!.trim()).toBe(message);
 
-      // SINGLE-SHOT. The claim is what consumed it, so the next instance for this unit is not told again
-      // about a failure the author has already been shown.
+      // Single-shot: the claim consumed it, so the next instance for this unit is not told again.
       hostFixture.destroy();
       mountHost();
       hostFixture.detectChanges();
@@ -2891,10 +2793,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
 
     it('f09: a terminal arriving while chapterId is momentarily null is NOT permanently claimed', () => {
-      // The dedupe ledger (`handledRunTerminals`) must only be written on the path that actually
-      // refetches. If it were written ahead of the id guard, a terminal that lands while chapterId is
-      // transiently null (e.g. mid chapter-switch teardown) would be marked "handled" forever, and this
-      // instance would never refetch once the ids come back for the SAME run's re-delivered terminal.
+      // The dedupe ledger (`handledRunTerminals`) must only be written by `noteRunTerminal` on the path
+      // that actually refetches. Written ahead of the id guard, a terminal landing while chapterId is transiently null
+      // (mid chapter-switch teardown) would be "handled" forever and never refetch once the ids return.
       const analysis = TestBed.inject(AnalysisService) as any;
       let historyReads = 0;
       analysis.getHistory = () => { historyReads++; return of([]); };
@@ -2948,13 +2849,9 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // ── c01 remedy A: the subscription's own terminal reaches the host ─────────────────────────────────
-  //
-  // `onRunFinished` is the panel's AUTHORITATIVE run terminal (the subscription's complete/error, plus a
-  // rejected pre-run save). It used to emit `analysisCompleted`, an @Output the editor stopped binding,
-  // so a run that ended without one of the orchestration service's own terminal EVENTS told the host
-  // nothing at all. Subjects are held OPEN so the terminal is pushed while the run is genuinely
-  // mid-flight.
+  // `onRunFinished` is the panel's authoritative run terminal (the subscription's complete/error, plus a
+  // rejected pre-run save), so a run that ends without one of the orchestration service's own terminal
+  // events still tells the host. Subjects are held OPEN so the terminal is pushed mid-flight.
   describe('c01 the run subscription terminal reaches the host on runEvent', () => {
     let runStream$: Subject<AnalysisRunEvent>;
     let hostEvents: AnalysisRunEvent[];
@@ -3025,14 +2922,13 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     }));
   });
 
-  // c01: pf-f01 made long runs non-blocking, and the panel instance is REUSED across navigation. A run
-  // started on chapter A whose terminal arrives AFTER the user switched to chapter B must NOT inject A's
-  // result over B (and must not leave A's "running" banner lingering on B). Drive the run through a
-  // controllable Subject so the async window stays OPEN across the context switch - of()/throwError would
-  // collapse it synchronously and never reproduce the mid-run switch.
+  // The panel instance is reused across navigation: a run started on chapter A whose terminal arrives
+  // after the user switched to chapter B must not inject A's result over B, nor leave A's "running"
+  // banner on B. The run is a controllable Subject so the async window stays open across the switch;
+  // of()/throwError would collapse it.
   describe('c01 stale-context async result is dropped, not injected', () => {
-    // Build an AnalysisResultDto whose origin context is chapter A. It carries proofread suggestions so an
-    // injection would be observable (latestResult + allAnalyses + activeSubTab='run' + restored cards).
+    // A result whose origin is chapter A, with proofread suggestions so an injection is observable
+    // (latestResult + allAnalyses + activeSubTab='run' + restored cards).
     function makeChapterAResult(): AnalysisResultDto {
       return makeResultWithSuggestions({
         id: 'r-A',
@@ -3077,10 +2973,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       const allBefore = component.allAnalyses;
       component.activeSubTab = 'history';
 
-      // c01: the run's resolution reaches the host on the `runEvent` channel (the former
-      // `analysisCompleted` @Output had no consumer left and was deleted). c06 superseded WHICH event
-      // that is for a discarded result: the drop is decided BEFORE the fan-out now, so the host learns
-      // the run ended AND that nothing came of it, instead of being handed a result the panel threw away.
+      // The run's resolution reaches the host on the `runEvent` channel. For a discarded result the drop
+      // is decided before the fan-out, so the host learns the run ended and that nothing came of it.
       const hostEvents: any[] = [];
       component.runEvent.subscribe(e => hostEvents.push(e));
 
@@ -3096,8 +2990,7 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       expect(component.asyncJobInFlight).toBeFalse();
       expect((component as any).isRunning).toBeFalse();
       // The run still resolved for the host, so its run dialog clears instead of hanging on the dropped
-      // result: exactly one terminal event crossed the boundary, and it is the DROP signal, not the
-      // result (c06).
+      // result: exactly one terminal event crossed the boundary, the drop signal, not the result.
       expect(hostEvents.filter(e => e.kind === 'result-dropped').length).toBe(1);
       expect(hostEvents.filter(e => e.kind === 'job-result').length).toBe(0);
     });
@@ -3163,21 +3056,14 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // ── c06: what the HOST is told about a result this panel discards ──────────────────────────────────
+  // A result the origin guard drops reaches the host as `{ kind: 'result-dropped' }`, never as the raw
+  // `sync-result` / `job-result`: on the sync path the run dialog is in state (a) with no jobId, so the
+  // raw event would latch "Done" at 100% for suggestions that reached no surface (the panel dropped
+  // them, and a sync run is never tracked in the Activity Center). The drop is decided before the
+  // fan-out, in the same synchronous handleRunEvent call, before onRunResultReceived touches a field.
   //
-  // The fan-out used to hand the raw `sync-result` / `job-result` to the host BEFORE the origin guard
-  // decided to drop it. On the sync path the run dialog is in state (a) with no jobId, so that event
-  // latches succeeded / 100% / "Done" - and under c02's book-scoped contract the card then survives the
-  // very chapter switch that caused the drop. The user saw a green "Done" for suggestions that reached no
-  // surface at all: not the panel (dropped), and not the Activity Center (a sync run is never tracked).
-  //
-  // The decision now precedes the fan-out, and the PAYLOAD is what changes: `{ kind: 'result-dropped' }`
-  // in place of the result event. Nothing is reordered - it is still emitted from the same synchronous
-  // handleRunEvent call, before onRunResultReceived touches a single field.
-  //
-  // Every case is driven through a Subject held OPEN across the navigation, because the whole defect
-  // lives in the window between "a run is in flight" and "its result lands"; of() collapses that window
-  // and passes against the bug.
+  // Every case uses a Subject held OPEN across the navigation; of() collapses the in-flight window and
+  // passes against the bug.
   describe('c06 a discarded result is not reported to the host as a success', () => {
     /** Start a SYNC-path run on chapter A (no `job-started`, so nothing is registry-tracked). */
     function startSyncRunOnChapterA(): Subject<AnalysisRunEvent> {
@@ -3291,24 +3177,22 @@ describe('AnalysisPanelComponent (focused logic)', () => {
       switchChapter('chap-A', 'chap-B');
       runStream$.next({ kind: 'job-result', result: chapterAResult() });
 
-      // The panel reports what IT did - it discarded the result - and says nothing about whether the
-      // card should resolve. Keeping the `jobId === null` fence in ONE place (the dialog) is what stops
-      // the two surfaces from disagreeing about what "tracked" means; pinned by "does NOT touch a
-      // TRACKED card" in analysis-run-dialog.component.spec.ts.
+      // The panel reports what IT did (discarded the result) and says nothing about whether the card
+      // should resolve. The "tracked" fence (`registryOwnsRun`) lives in one place, the dialog, so the two surfaces
+      // cannot disagree about what "tracked" means; pinned by "does NOT touch a TRACKED card" in
+      // analysis-run-dialog.component.spec.ts.
       expect(hostEvents.filter(e => e.kind === 'result-dropped').length).toBe(1);
       expect(hostEvents.filter(e => e.kind === 'job-result').length).toBe(0);
-      // The job-started event itself is untouched by c06's payload split.
+      // The job-started event itself is not replaced.
       expect(hostEvents.filter(e => e.kind === 'job-started').length).toBe(1);
     });
   });
 
-  // c01 (P2-1): pf-f01 made long runs non-blocking and the panel instance is REUSED across navigation.
-  // `isRunning` is a single panel-instance flag, so before the fix a mid-run switch left the NEW chapter
-  // with a disabled "Running…" Run button and no banner, and returning to the origin never restored the
-  // banner. The fix gates the button label/disabled state + the run guards on `isRunningForCurrentContext`
-  // (origin-scoped) and reconstructs the transient banner from a persistent `asyncBannerActiveForRun` flag.
-  // Drive the run through a Subject held OPEN across the switch so the async window survives the navigation
-  // (of()/throwError would collapse it synchronously and never reproduce the mid-run switch).
+  // The panel instance is reused across navigation and `isRunning` is a single instance flag, so the
+  // button label/disabled state and the run guards key on the origin-scoped
+  // `isRunningForCurrentContext`, and the transient banner is rebuilt from the persistent
+  // `asyncBannerActiveForRun`. The run is a Subject held OPEN across the switch: of()/throwError would
+  // collapse the async window and never reproduce the mid-run switch.
   describe('c01 mid-run navigation reconciles the Run button + banner to the current context', () => {
     function runButton(): HTMLButtonElement {
       return fixture.nativeElement.querySelector('.actions-row .run-btn') as HTMLButtonElement;
@@ -3414,9 +3298,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     it('lets the user START a new run on a different context mid-run, without cancelling the origin job', () => {
       const runStreamA$ = startAsyncRunOnChapterA();
       // The origin job survives via the Activity Center even after its client stream is torn down by
-      // the next run, because the registry row belongs to the RUN, not to this view. c01 moved the
-      // write that creates it into the orchestration service (pinned in that service's own spec); what
-      // this panel still holds for job A is the id its banner mirrors.
+      // the next run, because the registry row belongs to the run, not to this view. The orchestration
+      // service writes it (pinned in its own spec); this panel holds the id its banner mirrors.
       expect((component as any).currentRunJobId).toBe('job-A');
 
       // Switch to chapter B mid-run.
@@ -3465,12 +3348,10 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // P3-5/P3-7: chunk thresholds are language-keyed server-side, so a bookLanguage change must re-fetch them
-  // with the NEW (canonicalized) language - but the ngOnInit load already covers the FIRST change, so that
-  // one must be suppressed to avoid a duplicate request. The language sent must be canonicalized (lowercase,
-  // base code before any '-'/'_') so a locale-tagged value like `en-US` still matches the server's dense-vs-
-  // Latin chunking bucket, and buildRunContext must send the SAME canonical value (the run must use the
-  // language the server actually chunks with).
+  // Chunk thresholds are language-keyed server-side, so a bookLanguage change re-fetches them with the new
+  // canonical language (lowercase, base code before any '-', so `en-US` matches the server's
+  // dense-vs-Latin bucket). The FIRST change is suppressed because the ngOnInit load covers it, and
+  // buildRunContext must send the same canonical value the server chunks with.
   describe('chunk-threshold language canonicalization + refetch (P3-5/P3-7)', () => {
     it('re-fires loadChunkThresholds with the NEW language on a bookLanguage change', () => {
       const svc = TestBed.inject(AnalysisService);
@@ -3520,13 +3401,10 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     });
   });
 
-  // c10 / finding 19: `.analysis-panel { min-height: 100% }` is a CYCLIC percentage - its containing
-  // block is `app-analysis-panel`, whose height c1 made content-derived - and the worry was that an
-  // engine resolves it to 0, in which case a short or empty result floats at the top of a taller column
-  // instead of filling it. Chrome resolves it against the host's post-flex used height, measured in the
-  // live app on 2026-08-19 across 12 cells. This is the only assertion that can catch a regression to 0,
-  // and it is deliberately a LAYOUT assertion against the shipped stylesheet rather than a check that
-  // the declaration is still typed in the file.
+  // `.analysis-panel { min-height: 100% }` is a cyclic percentage (its containing block is
+  // `app-analysis-panel`, whose automatic minimum height is content-derived). If an engine resolved it to 0 a short result
+  // would float at the top of a taller column. This is a layout assertion against the shipped
+  // stylesheet, not a check that the declaration is still typed in the file.
   describe('c10 the panel column fills its host rather than collapsing (finding 19)', () => {
     it('resolves `min-height: 100%` against the host, so a short column is taller than its content', () => {
       const hostFixture = TestBed.createComponent(PanelHeightChainHostComponent);
@@ -3561,18 +3439,13 @@ describe('AnalysisPanelComponent (focused logic)', () => {
 });
 
 /**
- * tier-ux-rework fixes c04: the panel re-reads the STYLE BASELINE status when the run tab's tier toggle
- * commits a change.
+ * The panel re-reads the style-baseline status when the run tab's tier toggle commits a change: the
+ * status row's `builtWithDifferentModel` flag is computed server-side against the ACTIVE MODEL, which
+ * is what changing the LinguisticAnalysis tier changes.
  *
- * WHY THIS IS A DEFECT AND NOT A NICETY. The toggle mounts DIRECTLY ABOVE the style-baseline status row, and
- * that row's `builtWithDifferentModel` flag is computed server-side against the ACTIVE MODEL - which is
- * exactly what changing the LinguisticAnalysis tier changes. Before this wiring the cross-model staleness
- * warning (and the STALE state that carries the Refresh affordance) appeared only after a manual page reload,
- * so the user was told the baseline was fine by a row sitting under the control that had just invalidated it.
- *
- * The status GET is held OPEN across assertions rather than resolved with `of()`: the point is not merely
- * that a second fetch happens, but that it SUPERSEDES an overlapping first one instead of racing it, and a
- * synchronous stub closes the very window that ordering lives in.
+ * The status GET is held open rather than resolved with `of()`: the re-read must SUPERSEDE an
+ * overlapping first one instead of racing it, and a synchronous stub closes the window that ordering
+ * lives in.
  */
 describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)', () => {
   interface OpenStatusRequest {
@@ -3632,12 +3505,11 @@ describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)'
             formatRunDuration: () => null,
             runAnalysisAfterSave: () => EMPTY,
             doRunStreaming: () => EMPTY,
-            // a1: `startRun` is the panel's entry point now. Inert here: neither of these describes
-            // drives a run, they only need the injection to resolve.
+            // `startRun` is the panel's entry point; inert here, the injection only has to resolve.
             activeRun$: of(null),
             activeRun: null,
             startRun: () => EMPTY,
-            // c06: read on every run-state derivation, so the injection is not resolvable without it.
+            // Read on every run-state derivation, so a stub without it throws.
             takeUnheardRunTerminal: takeUnheardStub,
           },
         },
@@ -3673,8 +3545,8 @@ describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)'
         },
         {
           provide: JobRegistryService,
-          // `jobById$` feeds the in-panel progress bar inside the async banner (Wave 1d c2).
-          // a1: `jobs$` is a property, so it goes in the third argument (see the top-of-file twin).
+          // `jobById$` feeds the in-panel progress bar inside the async banner. `jobs$` is a property,
+          // so it goes in the third (property) argument.
           useValue: jasmine.createSpyObj<JobRegistryService>(
             'JobRegistryService',
             { track: undefined, jobById$: of(null) },
@@ -3751,12 +3623,9 @@ describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)'
   });
 
   /**
-   * w5: the cross-model WARNING moved to the dashboard row with the build, because it is a reason to
-   * refresh the artifact and the refresh action no longer exists on this per-chapter surface (its own
-   * rendering is covered in `book-style-baseline-status-row.component.spec.ts`). What this panel still
-   * owes the reader is the pointer: a re-read that reports the artifact is no longer current must make
-   * the Linguistic result say so, in place, with no page reload. That is the same property this case was
-   * always guarding, asserted on the surface that still carries it.
+   * The cross-model warning lives on the dashboard row with the build (covered in
+   * `book-style-baseline-status-row.component.spec.ts`). This panel still owes the pointer: a re-read
+   * that reports the artifact is no longer current must make the Linguistic result say so, in place.
    */
   it('makes the deviations pointer reflect the re-read once it lands, with no page reload', () => {
     runTab().tierChanged.emit();
@@ -3777,18 +3646,16 @@ describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)'
 });
 
 /**
- * c01: the final-result retry must not become a back door around the stale-context drop guard.
+ * The final-result retry must not be a back door around the stale-context drop guard.
  *
- * The retry adds up to ~1.8s of extra life to a run's terminal read. That is exactly long enough for the
- * user to switch chapters in between, so a retry that SUCCEEDS lands in a context the run does not belong
- * to. It must therefore arrive as an ordinary `job-result` event and meet `resultBelongsToRunOrigin` like
- * any other late result - dropped, with `{ kind: 'result-dropped' }` told to the host - rather than
- * injecting the previous chapter's suggestions (and its offsets) into the document now open.
+ * The retry adds up to ~1.8s to a run's terminal read, long enough for the user to switch chapters, so a
+ * retry that succeeds lands in a context the run does not belong to. It must arrive as an ordinary
+ * `job-result` event and meet `resultBelongsToRunOrigin` like any late result: dropped, with
+ * `{ kind: 'result-dropped' }` told to the host, rather than injecting the previous chapter's
+ * suggestions (and offsets) into the open document.
  *
- * This suite deliberately uses the REAL AnalysisRunOrchestrationService, unlike the main panel suite which
- * stubs it: the whole point is that the retry and the drop guard are on the same path. Only the two
- * HTTP-shaped services are stubbed, each handing back an open Subject so the run stays mid-flight across
- * the navigation.
+ * The REAL AnalysisRunOrchestrationService is used so the retry and the drop guard share one path; only
+ * the HTTP-shaped services are stubbed, each handing back an open Subject so the run stays mid-flight.
  */
 describe('AnalysisPanelComponent final-result retry vs a context change (c01)', () => {
   let component: AnalysisPanelComponent;
@@ -3884,7 +3751,7 @@ describe('AnalysisPanelComponent final-result retry vs a context change (c01)', 
         },
         {
           provide: JobRegistryService,
-          // a1: `jobs$` is a property, so it goes in the third argument (see the top-of-file twin).
+          // `jobs$` is a property, so it goes in the third (property) argument.
           useValue: jasmine.createSpyObj<JobRegistryService>(
             'JobRegistryService',
             { track: undefined, jobById$: of(null) },
@@ -3951,7 +3818,7 @@ describe('AnalysisPanelComponent final-result retry vs a context change (c01)', 
     const hostEvents: AnalysisRunEvent[] = [];
     runToPendingRetry(hostEvents);
 
-    // The user navigates away while the retry is pending - this is the window the retry created.
+    // The user navigates away while the retry is pending.
     component.chapterId = 'chap-B';
     component.ngOnChanges({ chapterId: new SimpleChange('chap-A', 'chap-B', false) });
     component.activeSubTab = 'history';
@@ -4003,23 +3870,19 @@ describe('AnalysisPanelComponent final-result retry vs a context change (c01)', 
 
 });
 
-// ── c02: the panel's own failure banner is localized too ────────────────────────────────────────────
+// `.run-error` is the fourth run surface (the three progress surfaces have their own rendered-DOM spec
+// in `shared/analysis-run-dialog/run-chrome-i18n.spec.ts`). It has two independent text sources on two
+// run paths, and both are driven because either alone leaves the other's literal live:
 //
-// `.run-error` is the FOURTH run surface (the three PROGRESS surfaces have their own rendered-DOM spec
-// in `shared/analysis-run-dialog/run-chrome-i18n.spec.ts`). It had TWO independent English sources, on
-// two DIFFERENT run paths, and both are driven here because either one alone leaves the other's literal
-// live:
+//   (A) the SYNC-with-jobId path. `startProgressPollingIfNeeded` emits a `progress` event and never an
+//       `error` one, so a failed poll leaves the PANEL's own literal on screen. On (B) the orchestration
+//       error event lands in the same synchronous turn and overwrites it, so a test driving only (B)
+//       cannot see an un-localized panel literal.
+//   (B) the ASYNC-job path. `startProgressPollingForJob` emits `progress` and then `error`, so the
+//       banner shows the ORCHESTRATION service's message.
 //
-//   (A) the SYNC-with-jobId path. `startProgressPollingIfNeeded` emits a `progress` event and NEVER an
-//       `error` one, so a failed poll leaves the PANEL's own literal on screen. This is the only path
-//       that renders it: on (B) the orchestration error event lands in the same synchronous turn and
-//       overwrites it, which is exactly why a test that drove only (B) passed against the un-localized
-//       panel literal.
-//   (B) the ASYNC-job path. `startProgressPollingForJob` emits `progress` AND then `error`, so the
-//       banner ends up showing the ORCHESTRATION service's message.
-//
-// Both are asserted through the RENDERED banner rather than through the `runError` field: the field
-// could be localized and the template still bind something else.
+// Both are asserted through the rendered banner, not the `runError` field: the field could be localized
+// while the template binds something else.
 describe('AnalysisPanelComponent run-failure banner i18n (c02)', () => {
   let fixture: ComponentFixture<AnalysisPanelComponent>;
   let component: AnalysisPanelComponent;
@@ -4089,7 +3952,7 @@ describe('AnalysisPanelComponent run-failure banner i18n (c02)', () => {
         },
         {
           provide: JobRegistryService,
-          // a1: `jobs$` is a property, so it goes in the third argument (see the top-of-file twin).
+          // `jobs$` is a property, so it goes in the third (property) argument.
           useValue: jasmine.createSpyObj<JobRegistryService>(
             'JobRegistryService',
             { track: undefined, jobById$: of(null) },
@@ -4179,18 +4042,13 @@ describe('AnalysisPanelComponent run-failure banner i18n (c02)', () => {
 
 
 /**
- * ── Wave 3 / w7 (Q5 + Q7-A): THE REMOVALS, ASSERTED ON THE RENDERED PANEL ─────────────────────────
- *
- * Three surfaces left this panel: the Custom free-form prompt box, the save-as-template button beside
- * it, and Custom's button in the run-tab pass picker. Deleting code proves none of that on its own, so
- * each is asserted here against the DOM the author actually sees, and the two SEPARATE type lists the
- * panel now binds (startable to the picker, the full vocabulary to the history tab's chips) are pinned
- * against each other so a future edit cannot collapse them back into one and silently take the history
- * filter with it. The history side of that pair is asserted where it renders, in
+ * The Custom free-form prompt box, the save-as-template button and Custom's picker button are absent
+ * from the rendered panel; the two separate type lists (startable for the picker, the full vocabulary
+ * for the history chips) stay separate. The history side is asserted in
  * `analysis-history-tab.component.spec.ts`.
  *
- * The pointer that replaced the prompt box is asserted in BOTH languages and BOTH directions, and its
- * button is asserted to really open the dock rather than to merely exist.
+ * The Show pointer stands where the prompt box stood and is asserted in both languages and both directions, and
+ * its button must really open the dock.
  */
 describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => {
   let component: AnalysisPanelComponent;
@@ -4224,12 +4082,11 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
             formatRunDuration: () => null,
             runAnalysisAfterSave: () => EMPTY,
             doRunStreaming: () => EMPTY,
-            // a1: `startRun` is the panel's entry point now. Inert here: neither of these describes
-            // drives a run, they only need the injection to resolve.
+            // `startRun` is the panel's entry point; inert here, the injection only has to resolve.
             activeRun$: of(null),
             activeRun: null,
             startRun: () => EMPTY,
-            // c06: read on every run-state derivation, so the injection is not resolvable without it.
+            // Read on every run-state derivation, so a stub without it throws.
             takeUnheardRunTerminal: takeUnheardStub,
           },
         },
@@ -4247,7 +4104,7 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
         },
         {
           provide: JobRegistryService,
-          // a1: `jobs$` is a property, so it goes in the third argument (see the top-of-file twin).
+          // `jobs$` is a property, so it goes in the third (property) argument.
           useValue: jasmine.createSpyObj<JobRegistryService>(
             'JobRegistryService',
             { track: undefined, jobById$: of(null) },
@@ -4264,8 +4121,8 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
       ],
     }).compileComponents();
 
-    // The REAL overlay service, not a double: the pointer's whole claim is that it opens the surface
-    // the dock's own launcher opens, and a stub would let a call to a method nobody reads pass for that.
+    // The real overlay service, not a double: the pointer must open the surface the dock's own launcher
+    // opens, and a stub would let a call to a method nobody reads pass for that.
     overlays = TestBed.inject(AppOverlayService);
 
     fixture = TestBed.createComponent(AnalysisPanelComponent);
@@ -4283,8 +4140,6 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
       .map(b => b.nativeElement.textContent.trim());
   }
 
-  // ── (b) the Custom free-form prompt block ───────────────────────────────────────────────────────
-
   it('renders no free-form prompt box, whatever pass is selected', () => {
     for (const type of ['Proofread', 'LineEdit', 'LinguisticAnalysis', 'LiteraryAnalysis', 'Summarization', 'Custom']) {
       component.selectedAnalysisType = type;
@@ -4299,8 +4154,6 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
     }
   });
 
-  // ── (d) save as template ────────────────────────────────────────────────────────────────────────
-
   it('offers no save-as-template affordance, and the panel no longer knows how to make one', () => {
     component.selectedAnalysisType = 'Custom';
     fixture.detectChanges();
@@ -4311,9 +4164,8 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
     for (const label of ['שמור כתבנית', 'Save as template']) {
       expect(buttonText).withContext('the save-as-template button is removed').not.toContain(label);
     }
-    // Asserted on the CLASS rather than on this TestBed's service double, for the same reason the
-    // dashboard asserts BookService.ask on the real class: a double will happily answer for a method
-    // that no longer exists.
+    // Asserted on the real class, not this TestBed's double: a double answers for a method that no
+    // longer exists.
     expect(Object.getOwnPropertyNames(AnalysisService.prototype))
       .withContext('w7: template creation is removed from the client entirely')
       .not.toContain('createTemplate');
@@ -4322,15 +4174,11 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
       .not.toContain('getTemplates');
   });
 
-  // ── (c) Custom leaves the picker, WITHOUT leaving the vocabulary ────────────────────────────────
-
   it('does not offer Custom as a startable pass, in either language', () => {
     component.bookLanguage = 'he';
     fixture.detectChanges();
-    // A positive claim, not just the negative one below (finding C10): the negative half alone would
-    // stay green even if the Hebrew label map broke and the picker rendered raw wire values instead of
-    // labels - none of those would equal 'מותאם' either. The exact list is the same positive claim the
-    // English half already makes in the next test.
+    // The exact list is a positive claim: the negative half alone would stay green if the Hebrew label
+    // map broke and the picker rendered raw wire values, since none of those equals 'מותאם' either.
     expect(pickerLabels())
       .withContext('the Hebrew picker\'s exact rendered labels')
       .toEqual(['הגהה', 'עריכת שורה', 'לשוני', 'ספרותי', 'תמצית פרק']);
@@ -4351,8 +4199,8 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
   });
 
   it('binds the STARTABLE list to the picker and the FULL vocabulary to the history chips', () => {
-    // The trap this pins: one constant used to feed both, so retiring a pass from the picker silently
-    // retired its history filter chip too.
+    // Two separate lists: if one constant fed both, retiring a pass from the picker would silently
+    // retire its history filter chip too.
     expect(component.startableAnalysisTypes.map(t => t.value as string))
       .withContext('the picker offers what can be started')
       .not.toContain('Custom');
@@ -4368,8 +4216,6 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
     component.chapterId = null;
     expect(component.canRun).withContext('a chapter is still required').toBeFalse();
   });
-
-  // ── the Show pointer ────────────────────────────────────────────────────────────────────────────
 
   it('renders the Show pointer in Hebrew, right to left, with a real button', () => {
     component.bookLanguage = 'he';
@@ -4415,14 +4261,9 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
     expect(fixture.debugElement.query(By.css('.type-picker'))).toBeTruthy();
   });
 
-  // ── C1: placement and visibility ────────────────────────────────────────────────────────────────
-  //
-  // The block the pointer replaced was conditional on `selectedAnalysisType === 'Custom'` and stood
-  // ABOVE the Run button. The pointer shipped unconditional and ABOVE Run, so it rendered on every
-  // pass, on every sub-tab (Run, History, Versions), pushing the result list down in a 300-380px
-  // panel even on tabs that show past results rather than a place to ask something new. The fix scopes
-  // it to the Run sub-tab (the tab discoverability was actually lost from, and the only one where
-  // "ask something new" fits) and moves it below Run (the one action every visit to this tab is FOR).
+  // The pointer shows only on the Run sub-tab (History and Versions show past results, not a place to
+  // ask something new) and sits below the Run button, so it does not push the result list down in a
+  // 300-380px panel.
 
   it('renders on the Run sub-tab, and NOT on History or Versions (C1)', () => {
     fixture.detectChanges();
@@ -4465,35 +4306,22 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
   });
 });
 
-// â”€â”€ c01 (registry-write-survives-unmount): the run's registry write must OUTLIVE this panel â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// The panel is mounted under `@if (editHelpView === 'analysis')`, so an Edit-help sub-tab or Review/Edit
+// switch destroys it and `ngOnDestroy` unsubscribes `runSubscription`. The registry write for an async
+// run must still happen when the dispatch POST answers after that.
 //
-// THE DEFECT, and why it needs its own TestBed. `AnalysisPanelComponent` is mounted under
-// `@if (editHelpView === 'analysis')` inside `@else if (reviewMode === 'edit')`, so switching the
-// Edit-help sub-tab or the Review/Edit control DESTROYS it, and `ngOnDestroy` unsubscribes
-// `runSubscription`. a1 made `AnalysisRunOrchestrationService` the OWNER of the run (so the request
-// itself survives) and made `JobRegistryService` the single authority on async run state - but left the
-// registry's one WRITE inside this component's `'job-started'` case. So an async run whose dispatch POST
-// answered AFTER the tab switch was published NOWHERE: no Activity Center row, no per-chapter running
-// mark on the dashboard or the editor spine, no in-panel bar, and nothing for a remounted panel to
-// derive its state from. Only a page reload's `reattach` recovered it.
+// Real orchestration service and real registry over HTTP doubles: a stub is alive for as long as the
+// TestBed, so it cannot show that the write survives the component.
 //
-// WHY THE REAL SERVICES. Every other describe in this file stubs both the orchestration service and the
-// registry, and a stub cannot answer the question "does the write survive this component" - it IS the
-// component's collaborator, alive for as long as the TestBed is. This one wires the REAL orchestration
-// service to the REAL registry over HTTP doubles, so the write travels the production path.
-//
-// WHY A SUBJECT AND NOT `of()`. The whole defect lives in the window between "the dispatch went out"
-// and "it answered". A synchronous `of()` closes that window inside `runAnalysis()`, before the panel
-// could possibly be destroyed, so every case here would pass against the unfixed code and prove
-// nothing. The dispatch is held open, the panel is destroyed FOR REAL through a structural `@if`, and
-// only then does the server answer.
+// The dispatch is a held-open Subject, not `of()`: a synchronous `of()` closes the window between
+// "dispatch went out" and "it answered" inside `runAnalysis()`, before the panel can be destroyed, so
+// every case would pass against broken code. The panel is destroyed through a structural `@if`.
 describe('c01 the registry write outlives the panel (a dispatch that answers after unmount)', () => {
   /** The dispatch POST, held open so it can answer after the panel is gone. */
   let startAsyncSubject: Subject<{ jobId: string }>;
   /**
-   * The SYNC `POST /analyze`, held open for the same reason - and, for the sync case, so that spec can
-   * both prove the request was issued (`observed`) and END the run, which is what cancels
-   * `withStartTimeout`'s real 180s timer instead of leaving it pending on the root service (final-r01).
+   * The SYNC `POST /analyze`, held open so the sync case can prove the request was issued (`observed`)
+   * and end the run, which cancels `withStartTimeout`'s real 180s timer.
    */
   let runSubject: Subject<AnalysisResultDto>;
   let registry: JobRegistryService;
@@ -4560,8 +4388,8 @@ describe('c01 the registry write outlives the panel (a dispatch that answers aft
             setTask: () => NEVER, setBookDefault: () => NEVER, clearTask: () => NEVER,
           },
         },
-        // NOTE what is deliberately ABSENT: AnalysisRunOrchestrationService and JobRegistryService.
-        // Both are the real root singletons here. That is the point of this describe.
+        // AnalysisRunOrchestrationService and JobRegistryService are deliberately absent: both are the
+        // real root singletons here.
       ],
     }).compileComponents();
 
@@ -4648,10 +4476,9 @@ describe('c01 the registry write outlives the panel (a dispatch that answers aft
   });
 
   it('publishes the scope the run STARTED with, not the context the user navigated to mid-run', async () => {
-    // The captured-origin rule, end to end. The panel instance is reused across navigation and the
-    // dispatch answer can land after a chapter/scene/type switch, so a publish keyed off live state
-    // would label a scene run as a chapter run of the wrong chapter while the API ran the original
-    // scope. That is the defect which makes the rule load-bearing.
+    // The panel instance is reused across navigation and the dispatch answer can land after a
+    // chapter/scene/type switch, so a publish keyed off live state would label the run with the wrong
+    // scope while the API ran the original one.
     startAsyncRun();
 
     host.chapterId = 'chap-other';
@@ -4681,10 +4508,8 @@ describe('c01 the registry write outlives the panel (a dispatch that answers aft
     p.runAnalysis();
     hostFixture.detectChanges();
 
-    // final-r01: the PAIRED POSITIVE, in this cell. `toEqual([])` alone cannot tell "the run happened and
-    // published nothing" (the claim) from "the run never happened" (a defect) - a new guard in
-    // `runAnalysis` on the thresholds, the document text or the pending-suggestion confirm would produce
-    // the identical empty registry and green this spec.
+    // The paired positive: `toEqual([])` alone cannot tell "the run happened and published nothing" from
+    // "the run never happened" (a new guard in `runAnalysis` would give the same empty registry).
     expect(runSubject.observed)
       .withContext('precondition: the SYNC request really was issued, so the empty registry below is a '
         + 'statement about publishing rather than about a run that never started')
@@ -4694,18 +4519,16 @@ describe('c01 the registry write outlives the panel (a dispatch that answers aft
 
     expect(await firstValueFrom(registry.jobs$)).toEqual([]);
 
-    // final-r01: END THE RUN. `unmountPanel()` detaches this caller (a1's whole point) and leaves the run
-    // OWNED, holding `withStartTimeout`'s real `timer(180_000)` on the root service that no TestBed
-    // teardown unsubscribes - and `provesServerAnswered` is false for the only event this run emits, so
-    // nothing cancels it. Its expiry `console.warn` would land in whatever spec is running three minutes
-    // later, which is exactly the zombie the c15/finding-59 fakeAsync wrapping was written for.
+    // End the run: `unmountPanel()` detaches the caller but leaves the run owned, holding
+    // `withStartTimeout`'s real `timer(180_000)` on the root service, which no TestBed teardown
+    // unsubscribes. Its expiry `console.warn` would land in whatever spec runs three minutes later.
     runSubject.complete();
   });
 });
 
 /**
- * c01: the panel behind a structural `@if`, with every scope input settable, so a spec can navigate the
- * panel mid-run and then take the whole component away - the two halves of the defect.
+ * The panel behind a structural `@if`, with every scope input settable, so a spec can navigate the
+ * panel mid-run and then take the whole component away.
  */
 @Component({
   standalone: true,
@@ -4728,17 +4551,14 @@ class LateDispatchHostComponent {
 }
 
 /**
- * c10: a stand-in for the editor's `.review-body` - a definite-height, scrolling column flex box - so the
- * panel's own `min-height: 100%` gets the same containing block it has in production.
+ * A stand-in for the editor's `.review-body` (a definite-height, scrolling column flex box), so the
+ * panel's own `min-height: 100%` gets the production containing block.
  *
  * The two rules below are copied from `editor-page.component.scss` (`.review-body` and
- * `.review-body app-analysis-panel`), because that stylesheet is scoped to EditorPageComponent and can
- * never reach a panel this TestBed mounts. They are the SETUP, not the subject. The rule under test is
- * `.analysis-panel { min-height: 100% }` in the panel's own shipped stylesheet, which Angular compiles
- * and applies here for real - so a change to that declaration is what this spec sees.
- *
- * The stub is 1200px so the empty-state column is comfortably shorter than its host; the spec asserts
- * that premise rather than assuming it.
+ * `.review-body app-analysis-panel`) because that stylesheet is scoped to EditorPageComponent and cannot
+ * reach a panel this TestBed mounts. They are setup; the rule under test is `.analysis-panel
+ * { min-height: 100% }` in the panel's own stylesheet. The stub is 1200px so the empty-state column is
+ * shorter than its host; the spec asserts that premise.
  */
 @Component({
   standalone: true,
