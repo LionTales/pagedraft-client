@@ -1557,9 +1557,9 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   /**
-   * An answer is applied, asked about or retried only while the page is alive and still shows `bookId`:
-   * the editor is reused in place across books, so an answer that lands after a book switch or teardown is
-   * dropped, and the retry re-sends the captured book id, never the live one.
+   * The editor is reused in place across books, so each answer is checked when it lands: after teardown or a
+   * switch away from `bookId` it is dropped. Once the author has been asked, a yes retries with the captured
+   * `bookId`, never the live one, even if the page switched book while the dialog was open.
    */
   private requestSplit(bookId: string, ch: ChapterSummaryDto, acceptNotesLoss: boolean): void {
     this.sceneService.splitScenes(bookId, ch.id, acceptNotesLoss).pipe(takeUntil(this.destroy$)).subscribe({
