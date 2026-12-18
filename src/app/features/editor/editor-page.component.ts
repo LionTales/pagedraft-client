@@ -19,7 +19,9 @@ import {
   parseBookSurfaceFocus,
 } from '../../core/services/book-surface-focus.service';
 import { AmbientChapterService } from '../../core/services/ambient-chapter.service';
-import { BookDetailDto, ChapterSummaryDto, SceneSummaryDto } from '../../core/models/book';
+import {
+  BookDetailDto, ChapterSummaryDto, SceneSummaryDto, SPLIT_BLOCKED_CHAPTER_HAS_NOTES, SplitScenesBlockedDto
+} from '../../core/models/book';
 import { FindingNavigationTarget } from '../../core/models/book-review';
 import { ChapterTreeComponent } from '../chapter-tree/chapter-tree.component';
 import { AnalysisPanelComponent } from '../analysis-panel/analysis-panel.component';
@@ -1545,19 +1547,68 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     }
   }
 
+  /**
+   * Splits a chapter into scenes. A chapter with footnotes or endnotes is refused first (409
+   * `chapterHasNotes`), because scenes are rebuilt from plain text and would not carry the notes; the author
+   * is asked, and only a yes repeats the split with the loss accepted.
+   */
   onSplitScenes(ch: ChapterSummaryDto): void {
-    if (!this.bookId) return;
-    this.sceneService.splitScenes(this.bookId, ch.id).subscribe({
+    if (this.bookId) this.requestSplit(this.bookId, ch, false);
+  }
+
+  /**
+   * The editor is reused in place across books, so each answer is checked when it lands: after teardown or a
+   * switch away from `bookId` it is dropped. Once the author has been asked, a yes retries with the captured
+   * `bookId`, never the live one, even if the page switched book while the dialog was open.
+   */
+  private requestSplit(bookId: string, ch: ChapterSummaryDto, acceptNotesLoss: boolean): void {
+    this.sceneService.splitScenes(bookId, ch.id, acceptNotesLoss).pipe(takeUntil(this.destroy$)).subscribe({
       next: (list) => {
+        if (this.bookId !== bookId) return;
         this.scenesByChapter = { ...this.scenesByChapter, [ch.id]: list };
         if (!this.expandedChapterIds.includes(ch.id)) {
           this.expandedChapterIds = [...this.expandedChapterIds, ch.id];
         }
       },
-      error: () => alert(this.reviewPanelIsHebrew
-        ? 'הפיצול לסצנות נכשל. שמרו תחילה את הפרק כדי שיהיה לו תוכן לפיצול.'
-        : 'Split scenes failed. Save the chapter first so it has content to split.')
+      error: (err: unknown) => {
+        if (this.bookId !== bookId) return;
+        const blocked = this.splitBlockedByNotes(err);
+        if (blocked && !acceptNotesLoss) {
+          if (confirm(this.splitNotesLossMessage(ch, blocked.noteCount))) this.requestSplit(bookId, ch, true);
+          return;
+        }
+        alert(this.splitFailureMessage(err));
+      }
     });
+  }
+
+  /**
+   * The split route answers 409 only for a chapter that has text, so a 409 that reaches an alert (a body
+   * that does not parse, or the accepted split refused again) must not tell the author to save first.
+   */
+  private splitFailureMessage(err: unknown): string {
+    const he = this.reviewPanelIsHebrew;
+    if ((err as { status?: number } | null)?.status === 409) {
+      return he ? 'לא ניתן היה לפצל את הפרק כרגע. נסו שוב.' : 'The chapter could not be split right now. Try again.';
+    }
+    return he
+      ? 'הפיצול לסצנות נכשל. שמרו תחילה את הפרק כדי שיהיה לו תוכן לפיצול.'
+      : 'Split scenes failed. Save the chapter first so it has content to split.';
+  }
+
+  private splitBlockedByNotes(err: unknown): SplitScenesBlockedDto | null {
+    const body = (err as { status?: number; error?: Partial<SplitScenesBlockedDto> } | null);
+    return body?.status === 409
+      && body.error?.code === SPLIT_BLOCKED_CHAPTER_HAS_NOTES
+      && typeof body.error.noteCount === 'number'
+      ? { code: SPLIT_BLOCKED_CHAPTER_HAS_NOTES, noteCount: body.error.noteCount }
+      : null;
+  }
+
+  private splitNotesLossMessage(ch: ChapterSummaryDto, noteCount: number): string {
+    return this.reviewPanelIsHebrew
+      ? `בפרק "${ch.title}" יש הערות שוליים או הערות סיום (${noteCount}). הסצנות נבנות מהטקסט של הפרק, ולכן ההערות לא יופיעו בהן. אחרי שתערכו סצנה, גם הייצוא של הפרק לא יכלול אותן. לפצל בכל זאת?`
+      : `Chapter "${ch.title}" has footnotes or endnotes (${noteCount}). Scenes are built from the chapter's text, so the notes will not be in them. Once you edit a scene, the chapter's export will not include them either. Split anyway?`;
   }
 
   onDeleteScene(event: { scene: SceneSummaryDto; chapterId: string }): void {
