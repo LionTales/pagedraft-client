@@ -49,7 +49,12 @@ export class SceneService {
     });
   }
 
-  splitScenes(bookId: string, chapterId: string): Observable<SceneSummaryDto[]> {
-    return this.http.post<SceneSummaryDto[]>(`${this.base(bookId, chapterId)}/split-scenes`, {});
+  /**
+   * Splits a chapter into scenes. A chapter with footnotes or endnotes answers 409 with a
+   * `SplitScenesBlockedDto` unless `acceptNotesLoss` is set, because its scenes would not carry the notes.
+   */
+  splitScenes(bookId: string, chapterId: string, acceptNotesLoss = false): Observable<SceneSummaryDto[]> {
+    const query = acceptNotesLoss ? '?acceptNotesLoss=true' : '';
+    return this.http.post<SceneSummaryDto[]>(`${this.base(bookId, chapterId)}/split-scenes${query}`, {});
   }
 }

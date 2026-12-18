@@ -264,6 +264,18 @@ export interface SceneSummaryDto {
   updatedAt: string;
 }
 
+/** The split-scenes refusal code; must equal `SplitScenesBlockedDto.ChapterHasNotes` on the server. */
+export const SPLIT_BLOCKED_CHAPTER_HAS_NOTES = 'chapterHasNotes' as const;
+
+/**
+ * 409 body of POST split-scenes: the chapter holds footnotes or endnotes that its scenes would not
+ * carry, since scenes are rebuilt from the chapter's plain text. Repeat with `acceptNotesLoss` to split anyway.
+ */
+export interface SplitScenesBlockedDto {
+  code: typeof SPLIT_BLOCKED_CHAPTER_HAS_NOTES;
+  noteCount: number;
+}
+
 export interface CreateSceneDto {
   title: string;
   order?: number | null;

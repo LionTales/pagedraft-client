@@ -480,6 +480,267 @@ describe('EditorPageComponent (focused logic)', () => {
     });
   });
 
+  describe('onSplitScenes', () => {
+    let splitSpy: jasmine.Spy;
+    const CHAPTER = { id: 'chap-1', title: 'Chapter One', order: 0 } as import('../../core/models/book').ChapterSummaryDto;
+    const SPLIT: import('../../core/models/book').SceneSummaryDto[] = [
+      { id: 's-1', chapterId: 'chap-1', title: 'Scene 1', order: 0, updatedAt: '' },
+      { id: 's-2', chapterId: 'chap-1', title: 'Scene 2', order: 1, updatedAt: '' },
+    ];
+    const notesConflict = (noteCount: number) =>
+      throwError(() => ({ status: 409, error: { code: 'chapterHasNotes', noteCount } }));
+    const SPLIT_NOT_NOW_HE = 'לא ניתן היה לפצל את הפרק כרגע. נסו שוב.';
+    const SPLIT_NOT_NOW_EN = 'The chapter could not be split right now. Try again.';
+    const SPLIT_SAVE_FIRST_HE = 'הפיצול לסצנות נכשל. שמרו תחילה את הפרק כדי שיהיה לו תוכן לפיצול.';
+    const SPLIT_SAVE_FIRST_EN = 'Split scenes failed. Save the chapter first so it has content to split.';
+
+    beforeEach(() => {
+      splitSpy = jasmine.createSpy('splitScenes');
+      (TestBed.inject(SceneService) as any).splitScenes = splitSpy;
+      component.scenesByChapter = {};
+    });
+
+    it('splits at once when the chapter has no notes', () => {
+      splitSpy.and.returnValue(of(SPLIT));
+      const confirmSpy = spyOn(window, 'confirm');
+
+      component.onSplitScenes(CHAPTER);
+
+      expect(splitSpy).toHaveBeenCalledOnceWith('book-1', 'chap-1', false);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(component.scenesByChapter['chap-1']).toEqual(SPLIT);
+    });
+
+    it('asks before a split that would drop notes, naming how many, and does nothing on no', () => {
+      splitSpy.and.returnValue(notesConflict(3));
+      const confirmSpy = spyOn(window, 'confirm').and.returnValue(false);
+      const alertSpy = spyOn(window, 'alert');
+
+      component.onSplitScenes(CHAPTER);
+
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain('(3)');
+      expect(splitSpy).toHaveBeenCalledOnceWith('book-1', 'chap-1', false);
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(component.scenesByChapter['chap-1']).toBeUndefined();
+    });
+
+    it('repeats the split with the loss accepted when the author says yes', () => {
+      splitSpy.and.callFake((_b: string, _c: string, accept: boolean) => (accept ? of(SPLIT) : notesConflict(1)));
+      spyOn(window, 'confirm').and.returnValue(true);
+
+      component.onSplitScenes(CHAPTER);
+
+      expect(splitSpy.calls.allArgs()).toEqual([['book-1', 'chap-1', false], ['book-1', 'chap-1', true]]);
+      expect(component.scenesByChapter['chap-1']).toEqual(SPLIT);
+    });
+
+    it('asks once and then says it could not split, not "save first", if the accepted split is refused again', () => {
+      splitSpy.and.returnValue(notesConflict(2));
+      const confirmSpy = spyOn(window, 'confirm').and.returnValue(true);
+      const alertSpy = spyOn(window, 'alert');
+
+      component.book = { ...(component.book ?? {}), language: 'he' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(splitSpy).toHaveBeenCalledTimes(2);
+      expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_NOT_NOW_HE);
+
+      alertSpy.calls.reset();
+      component.book = { ...(component.book ?? {}), language: 'en' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_NOT_NOW_EN);
+    });
+
+    it('says it could not split, never asking, for a 409 whose body is not a notes refusal', () => {
+      splitSpy.and.returnValue(throwError(() => ({ status: 409, error: { code: 'somethingElse' } })));
+      const confirmSpy = spyOn(window, 'confirm');
+      const alertSpy = spyOn(window, 'alert');
+
+      component.book = { ...(component.book ?? {}), language: 'en' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_NOT_NOW_EN);
+
+      alertSpy.calls.reset();
+      splitSpy.and.returnValue(throwError(() => ({ status: 409, error: null })));
+      component.book = { ...(component.book ?? {}), language: 'he' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_NOT_NOW_HE);
+    });
+
+    it('keeps the "save first" alert for any other error and never asks', () => {
+      splitSpy.and.returnValue(throwError(() => ({ status: 500, error: null })));
+      const confirmSpy = spyOn(window, 'confirm');
+      const alertSpy = spyOn(window, 'alert');
+
+      component.book = { ...(component.book ?? {}), language: 'en' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_SAVE_FIRST_EN);
+
+      alertSpy.calls.reset();
+      component.book = { ...(component.book ?? {}), language: 'he' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_SAVE_FIRST_HE);
+    });
+
+    it('asks in Hebrew for a Hebrew book and in English for an English book', () => {
+      splitSpy.and.returnValue(notesConflict(4));
+      const confirmSpy = spyOn(window, 'confirm').and.returnValue(false);
+
+      component.book = { ...(component.book ?? {}), language: 'he' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(confirmSpy.calls.mostRecent().args[0]).toMatch(/[֐-׿]/);
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain('בפרק "Chapter One" יש');
+
+      component.book = { ...(component.book ?? {}), language: 'en' } as any;
+      component.onSplitScenes(CHAPTER);
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain('Chapter "Chapter One" has footnotes');
+      expect(confirmSpy.calls.mostRecent().args[0]).toContain('Split anyway?');
+      expect(confirmSpy.calls.mostRecent().args[0]).not.toMatch(/[֐-׿]/);
+    });
+
+    describe('while the request is in flight', () => {
+      const NOTES_409 = { status: 409, error: { code: 'chapterHasNotes', noteCount: 1 } };
+      let first: Subject<import('../../core/models/book').SceneSummaryDto[]>;
+      let retry: Subject<import('../../core/models/book').SceneSummaryDto[]>;
+      let confirmSpy: jasmine.Spy;
+      let alertSpy: jasmine.Spy;
+
+      beforeEach(() => {
+        first = new Subject();
+        retry = new Subject();
+        splitSpy.and.callFake((_b: string, _c: string, accept: boolean) =>
+          (accept ? retry : first).asObservable());
+        confirmSpy = spyOn(window, 'confirm').and.returnValue(true);
+        alertSpy = spyOn(window, 'alert');
+      });
+
+      it('neither asks nor retries when the 409 lands after a switch to another book', () => {
+        component.onSplitScenes(CHAPTER);
+        component.bookId = 'book-2';
+        first.error(NOTES_409);
+
+        expect(confirmSpy).not.toHaveBeenCalled();
+        expect(splitSpy).toHaveBeenCalledOnceWith('book-1', 'chap-1', false);
+        expect(alertSpy).not.toHaveBeenCalled();
+      });
+
+      it('shows no alert and writes no scenes for an answer that lands after a switch to another book', () => {
+        component.onSplitScenes(CHAPTER);
+        component.bookId = 'book-2';
+        first.error({ status: 500, error: null });
+        expect(alertSpy).not.toHaveBeenCalled();
+
+        first = new Subject();
+        component.bookId = 'book-1';
+        component.onSplitScenes(CHAPTER);
+        component.bookId = 'book-2';
+        first.next(SPLIT);
+        expect(component.scenesByChapter['chap-1']).toBeUndefined();
+      });
+
+      it('asks and retries for the captured book when the page left it and came back during the request', () => {
+        component.onSplitScenes(CHAPTER);
+        component.bookId = 'book-2';
+        component.bookId = 'book-1';
+        first.error(NOTES_409);
+        retry.next(SPLIT);
+
+        expect(confirmSpy).toHaveBeenCalledTimes(1);
+        expect(splitSpy.calls.allArgs()).toEqual([['book-1', 'chap-1', false], ['book-1', 'chap-1', true]]);
+        expect(component.scenesByChapter['chap-1']).toEqual(SPLIT);
+      });
+
+      it('retries with the captured book id, not one the page switched to while the author was asked', () => {
+        confirmSpy.and.callFake(() => {
+          component.bookId = 'book-2';
+          return true;
+        });
+        component.onSplitScenes(CHAPTER);
+        first.error(NOTES_409);
+
+        expect(splitSpy.calls.allArgs()).toEqual([['book-1', 'chap-1', false], ['book-1', 'chap-1', true]]);
+      });
+
+      it('handles each of two overlapping splits of one chapter: two refusals ask twice, the last answer owns the list', () => {
+        const calls: Subject<import('../../core/models/book').SceneSummaryDto[]>[] = [];
+        splitSpy.and.callFake(() => {
+          const s = new Subject<import('../../core/models/book').SceneSummaryDto[]>();
+          calls.push(s);
+          return s.asObservable();
+        });
+        confirmSpy.and.returnValue(false);
+        const firstList = [SPLIT[0]];
+
+        component.onSplitScenes(CHAPTER);
+        component.onSplitScenes(CHAPTER);
+        calls[0].error(NOTES_409);
+        calls[1].error(NOTES_409);
+        expect(confirmSpy).toHaveBeenCalledTimes(2);
+
+        component.onSplitScenes(CHAPTER);
+        component.onSplitScenes(CHAPTER);
+        calls[3].next(SPLIT);
+        calls[2].next(firstList);
+        expect(component.scenesByChapter['chap-1']).toEqual(firstList);
+
+        component.onSplitScenes(CHAPTER);
+        component.onSplitScenes(CHAPTER);
+        calls[4].next(firstList);
+        calls[5].next(SPLIT);
+        expect(component.scenesByChapter['chap-1']).toEqual(SPLIT);
+      });
+
+      it('asks once on a 409 and alerts without asking on a 500', () => {
+        component.onSplitScenes(CHAPTER);
+        confirmSpy.and.returnValue(false);
+        first.error(NOTES_409);
+        expect(confirmSpy).toHaveBeenCalledTimes(1);
+        expect(alertSpy).not.toHaveBeenCalled();
+
+        first = new Subject();
+        component.onSplitScenes(CHAPTER);
+        first.error({ status: 500, error: null });
+        expect(confirmSpy).toHaveBeenCalledTimes(1);
+        expect(alertSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('alerts once when the accepted retry fails', () => {
+        component.onSplitScenes(CHAPTER);
+        first.error(NOTES_409);
+        retry.error({ status: 500, error: null });
+
+        expect(confirmSpy).toHaveBeenCalledTimes(1);
+        expect(splitSpy).toHaveBeenCalledTimes(2);
+        expect(alertSpy).toHaveBeenCalledOnceWith(SPLIT_SAVE_FIRST_HE);
+      });
+
+      it('neither asks nor alerts when the page is torn down before the 409 lands', () => {
+        component.onSplitScenes(CHAPTER);
+        component.ngOnDestroy();
+
+        expect(first.observed).toBeFalse();
+        first.error(NOTES_409);
+        expect(confirmSpy).not.toHaveBeenCalled();
+        expect(alertSpy).not.toHaveBeenCalled();
+        expect(splitSpy).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows no alert when the page is torn down during the accepted retry', () => {
+        component.onSplitScenes(CHAPTER);
+        first.error(NOTES_409);
+        component.ngOnDestroy();
+
+        expect(retry.observed).toBeFalse();
+        retry.error({ status: 500, error: null });
+        expect(alertSpy).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('onClearScenes', () => {
     let sceneClearSpy: jasmine.Spy;
     let sceneGetAllSpy: jasmine.Spy;
