@@ -54,10 +54,13 @@ export type FeedbackStringKey =
   | 'voteUpAria'
   | 'voteDownAria'
   | 'voteRetractAria'
-  // The same three on a suggestion card; `feedbackAreaString` picks them.
+  // The accessible name of the thumbs group.
+  | 'voteGroupAria'
+  // The same things on a suggestion card; `feedbackAreaString` picks them.
   | 'voteUpAriaSuggestion'
   | 'voteDownAriaSuggestion'
   | 'noteTitleSuggestion'
+  | 'voteGroupAriaSuggestion'
   // The note. Offered automatically on a down-vote (that is when a reader has something to say) and on
   // demand otherwise, which is why the affordance has its own label as well.
   | 'noteAdd'
@@ -180,6 +183,8 @@ export const FEEDBACK_STRINGS_HE: Record<FeedbackStringKey, string> = {
   voteUpAria:        'התשובה עזרה',
   voteDownAria:      'התשובה לא עזרה',
   voteRetractAria:   'ביטול הדירוג',
+  voteGroupAria:     'דירוג התשובה',
+  voteGroupAriaSuggestion: 'דירוג ההצעה',
   voteUpAriaSuggestion:   'ההצעה עזרה',
   voteDownAriaSuggestion: 'ההצעה לא עזרה',
   noteTitleSuggestion:    'מה כדאי לדעת על ההצעה הזו?',
@@ -297,6 +302,8 @@ export const FEEDBACK_STRINGS_EN: Record<FeedbackStringKey, string> = {
   voteUpAria:        'This answer helped',
   voteDownAria:      'This answer did not help',
   voteRetractAria:   'Undo this rating',
+  voteGroupAria:     'Rate this answer',
+  voteGroupAriaSuggestion: 'Rate this suggestion',
   voteUpAriaSuggestion:   'This suggestion helped',
   voteDownAriaSuggestion: 'This suggestion did not help',
   noteTitleSuggestion:    'What should we know about this suggestion?',
@@ -415,6 +422,7 @@ const SUGGESTION_KEYS: Partial<Record<FeedbackStringKey, FeedbackStringKey>> = {
   voteUpAria: 'voteUpAriaSuggestion',
   voteDownAria: 'voteDownAriaSuggestion',
   noteTitle: 'noteTitleSuggestion',
+  voteGroupAria: 'voteGroupAriaSuggestion',
 };
 
 /** One vote-widget string, in the wording of the thing voted on. An area with no wording of its own gets Show's. */

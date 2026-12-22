@@ -150,6 +150,7 @@ const CONSISTENCY_SUB_LABELS: Record<'he' | 'en', Record<string, string>> = {
         [targetType]="feedbackTargetType"
         [targetId]="suggestion.id ?? null"
         [targetContext]="feedbackContext"
+        [nameContext]="feedbackName"
         [lang]="lang"
         (click)="$event.stopPropagation()" />
     </div>
@@ -595,6 +596,13 @@ export class SuggestionCardComponent implements OnChanges {
   /** A consistency card reports a finding and takes no vote; Proofread and LineEdit cards do. */
   get takesFeedback(): boolean {
     return !isConsistencySuggestion(this.suggestion);
+  }
+
+  /** The start of this card's text, which names its thumbs apart from the other cards'. */
+  get feedbackName(): string | null {
+    const text = (this.suggestion.original || this.suggestion.suggested || '').replace(/\s+/g, ' ').trim();
+    const chars = Array.from(text);
+    return chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : text || null;
   }
 
   /** True when both startOffset and endOffset are populated (precise navigation available). */

@@ -16,7 +16,7 @@
          `aria-pressed` carries the state, so a screen reader hears the vote rather than only the action.
          The lit thumb's label changes to "undo": pressing it retracts, and a control whose meaning has
          changed must say so rather than keep announcing the thing it no longer does. -->
-    <div class="fw-thumbs" role="group">
+    <div class="fw-thumbs" role="group" [attr.aria-label]="groupName">
       <button
         type="button"
         class="fw-thumb fw-thumb--up"

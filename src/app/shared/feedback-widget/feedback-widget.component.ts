@@ -96,6 +96,12 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   @Input() targetContext: FeedbackTargetContext | null = null;
 
   /**
+   * A few words that tell this mount's thumbs apart from another's. Part of the group's accessible name
+   * only; it never enters the vote.
+   */
+  @Input() nameContext: string | null = null;
+
+  /**
    * Where the note opens. `popover` floats over what follows, for a host that must not reflow. `inline` takes
    * the host's width in the flow, for a narrow card in a list, where a popover is clipped by the panel and
    * painted under the next card.
@@ -202,6 +208,13 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
 
   label(key: FeedbackStringKey): string {
     return feedbackAreaString(this.lang, this.area, key);
+  }
+
+  /** The accessible name of the thumbs group. */
+  get groupName(): string {
+    const context = this.nameContext?.trim();
+    const name = this.label('voteGroupAria');
+    return context ? `${name}: ${context}` : name;
   }
 
   /** The counter under the note editor, already filled in. */

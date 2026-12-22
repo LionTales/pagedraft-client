@@ -73,6 +73,20 @@ describe('TierToggleComponent: a task whose tier is fixed', () => {
     fixture.detectChanges();
   }
 
+  /** WCAG contrast of an `rgb(...)` colour against white. */
+  function contrastOnWhite(rgb: string): number {
+    const [r, g, b] = rgb.match(/\d+/g)!.slice(0, 3).map((v) => {
+      const c = Number(v) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+  }
+
+  it('writes the not-set-up sentence in a colour that reads on white', () => {
+    mount(dto(row({ thinkingReadiness: 'providerNotRegistered' })));
+    expect(contrastOnWhite(getComputedStyle(el('tier-toggle-fixed')!).color)).toBeGreaterThanOrEqual(4.5);
+  });
+
   for (const [lang, L] of [['he', TIER_TOGGLE_LABELS_HE], ['en', TIER_TOGGLE_LABELS_EN]] as const) {
     describe(`(${lang})`, () => {
       const cells: Array<[string, BookAiTierTaskDto, string]> = [

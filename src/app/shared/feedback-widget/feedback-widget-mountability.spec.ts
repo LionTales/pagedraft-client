@@ -33,8 +33,8 @@ const DUMMY_TARGET_TYPE = 'some-future-thing';
 const DUMMY_TARGET_ID = '99999999-9999-9999-9999-999999999999';
 
 /**
- * THE ENTIRE MOUNT. One element, three inputs (plus the language every surface pushes down and two optional
- * inputs, held here at their defaults), and no
+ * THE ENTIRE MOUNT. One element, three inputs (plus the language every surface pushes down and the optional
+ * inputs, held here at their defaults or left unbound), and no
  * wiring of any kind: no service injected by the host, no output subscribed, no state kept.
  */
 @Component({

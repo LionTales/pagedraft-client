@@ -144,6 +144,19 @@ describe('The feedback widget on suggestion cards', () => {
       }
     });
 
+    it('names each card\'s thumbs by its own text, in both languages, and sends none of it', () => {
+      const long = 'a'.repeat(60);
+      for (const [lang, strings] of [['he', FEEDBACK_STRINGS_HE], ['en', FEEDBACK_STRINGS_EN]] as const) {
+        const name = () => fixture.nativeElement.querySelector('.fw-thumbs').getAttribute('aria-label') as string;
+        render(proofread(), { lang });
+        expect(name()).toBe(`${strings['voteGroupAriaSuggestion']}: original words`);
+        expect(JSON.stringify(voteBody())).not.toMatch(/words/);
+
+        render(proofread({ original: long }), { lang });
+        expect(name()).toBe(`${strings['voteGroupAriaSuggestion']}: ${'a'.repeat(40)}...`);
+      }
+    });
+
     it('keeps a click inside the widget from jumping to the text', () => {
       render(proofread({ startOffset: 1, endOffset: 5 }));
       const jumps: AnalysisSuggestion[] = [];
