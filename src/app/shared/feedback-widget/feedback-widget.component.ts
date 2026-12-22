@@ -10,7 +10,6 @@ import {
   inject,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, takeUntil } from 'rxjs';
 
 import { FeedbackService } from '../../core/services/feedback.service';
 import {
@@ -40,6 +39,8 @@ import {
  *  2. Every failure arm reverts and raises a non-blocking notice; nothing retries automatically.
  *  3. Every action takes `gen = supersede()` and every callback returns when `gen !== generation`, so the
  *     widget settles on the NEWEST action. Thumbs never lock in flight; a note save locks the editor.
+ *  4. A write is never unsubscribed, because that aborts the request and can lose the vote. A host may
+ *     remove the widget right after a press; the write then finishes and its answer is dropped.
  * No stored vote is read back on mount, so a reload shows an unvoted widget. The host's `dir` comes from
  * {@link lang}, so the popover opens off the chrome's edge, not the answer bubble's (`dir` = answer language).
  */
@@ -54,7 +55,6 @@ import {
 export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   private readonly feedback = inject(FeedbackService);
   private readonly cdr = inject(ChangeDetectorRef);
-  private readonly destroy$ = new Subject<void>();
 
   /**
    * Process-wide counter, read ONCE per instance in {@link instanceId}'s field initializer. The template
@@ -273,7 +273,6 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
 
     this.feedback
       .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, undefined, this.targetContext))
-      .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: dto => {
           if (gen !== this.generation) return;
@@ -320,7 +319,6 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
 
     this.feedback
       .retract(row.id)
-      .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: () => {
           if (gen !== this.generation) return;
@@ -390,7 +388,6 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     const text = this.noteDraft;
     this.feedback
       .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, text, this.targetContext))
-      .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: dto => {
           if (gen !== this.generation) return;
@@ -433,8 +430,8 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  /** Drops the answer of every open write, so none touches the destroyed view; the writes themselves finish. */
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.supersede();
   }
 }

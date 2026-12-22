@@ -219,6 +219,24 @@ for (const type of ['Proofread', 'LineEdit']) {
       }));
     }
 
+    it('lets a thumbs-down finish when Dismiss removes its card before the server answers', fakeAsync(() => {
+      open();
+      const card = fixture.debugElement.queryAll(By.directive(SuggestionCardComponent))
+        .find(d => (d.componentInstance as SuggestionCardComponent).suggestion.id === 'beta')!;
+      (card.nativeElement.querySelector('[data-testid="fw-down"]') as HTMLButtonElement).click();
+      const vote = http.expectOne(r => r.method === 'POST' && r.url === '/api/feedback');
+
+      press('dismiss', 'beta');
+
+      expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+      expect(writes).toEqual(['beta:Dismissed']);
+      expect(vote.cancelled).toBeFalse();
+      expect([vote.request.body.targetId, vote.request.body.verdict]).toEqual(['beta', 'down']);
+      vote.flush({ id: 'fb', verdict: 'down', text: null });
+      fixture.detectChanges();
+      expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+    }));
+
     it('keeps the other cards when storing the outcome fails', fakeAsync(() => {
       patchFails = true;
       open();

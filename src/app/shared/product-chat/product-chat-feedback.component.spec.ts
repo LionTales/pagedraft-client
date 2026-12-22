@@ -220,4 +220,46 @@ describe('ProductChatComponent, feedback mount (Show C2)', () => {
     expect(thumbs().length).toBe(1);
     expect(widgets()[0].targetId).toBe(MESSAGE_ID);
   });
+
+  // Every way the transcript removes a widget. Entry ids are never reused, so a widget is never handed another answer.
+  const removals: Record<string, () => void> = {
+    'the drawer closes': () => overlays.close(),
+    'the activity tab opens': () => overlays.selectTab('activity'),
+    'the history list opens': () => component.toggleHistory(),
+    'a new conversation starts': () => component.startNewConversation(),
+    'another conversation is resumed': () => component.resumeConversation({ id: 'conv-old', messages: [] }),
+  };
+  for (const [how, remove] of Object.entries(removals)) {
+    it(`lets a vote in flight finish when ${how}`, () => {
+      ask('how does import work?');
+      reply(answer());
+      thumbs()[0].click();
+      const vote = http.expectOne(r => r.method === 'POST' && r.url === '/api/feedback');
+
+      remove();
+      fixture.detectChanges();
+
+      expect(widgets().length).withContext('the widget is gone').toBe(0);
+      expect(vote.cancelled).toBeFalse();
+      expect(() => vote.flush({ id: 'fb-1', verdict: 'up', text: null })).not.toThrow();
+      http.match(r => !r.url.startsWith('/api/feedback'));
+    });
+  }
+
+  it('lets a vote on a failed answer finish when Retry removes it, and the new answer starts unvoted', () => {
+    ask('what happens in chapter three?');
+    reply(answer({ isGrounded: false, faultReason: 'model-unavailable', guideIds: [] }));
+    const voted = widgets()[0];
+    thumbs()[0].click();
+    const vote = http.expectOne(r => r.method === 'POST' && r.url === '/api/feedback');
+
+    (fixture.nativeElement.querySelector('.pc-retry') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    reply(answer({ assistantMessageId: 'msg-retried' }));
+
+    expect(vote.cancelled).toBeFalse();
+    vote.flush({ id: 'fb-1', verdict: 'up', text: null });
+    fixture.detectChanges();
+    expect(widgets().map(w => [w === voted, w.targetId, w.verdict])).toEqual([[false, 'msg-retried', null]]);
+  });
 });
