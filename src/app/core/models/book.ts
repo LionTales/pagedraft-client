@@ -111,6 +111,28 @@ export interface BookBaseDto {
   aiTier: AiTierValue;
 }
 
+/** 'academy-male' follows the Academy's full-spelling rules; 'as-written' keeps the author's spelling. */
+export type HebrewKtivMode = 'academy-male' | 'as-written';
+
+/** Any wire value to a known mode; missing or unrecognised becomes null. */
+export function normalizeHebrewKtivMode(value: unknown): HebrewKtivMode | null {
+  return value === 'academy-male' || value === 'as-written' ? value : null;
+}
+
+/** GET and PATCH /api/books/{bookId}/hebrew-style. Mode fields are read through {@link normalizeHebrewKtivMode}. */
+export interface BookHebrewStyleDto {
+  /** The stored choice; null when the book follows the app default. */
+  hebrewKtivMode: HebrewKtivMode | null;
+  /** The mode a proofread of this book runs under now. */
+  effectiveKtivMode: HebrewKtivMode;
+  /** The mode a book with no stored choice follows. */
+  defaultKtivMode: HebrewKtivMode;
+  /** True for a Hebrew book; on any other book the mode changes nothing. */
+  appliesToBook: boolean;
+  /** When the effective mode last changed (ISO); null when it never did. */
+  ktivModeChangedAt: string | null;
+}
+
 /**
  * GET /api/books (the books list) and POST/PUT /api/books. Carries the two Wave 3 / M1 counts.
  *
