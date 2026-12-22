@@ -2,8 +2,10 @@
  * The whole-book row after a spelling-mode save lands. The server's plan and status ignore the mode, so the
  * row itself says the covered chapters follow the previous mode, in place of "nothing to do", and offers the
  * forced run. Expectations follow the component's docblock rule: the note shows while the book has coverage
- * and no run is starting or running; a forced run this row started that ends done, with no save landing after
- * its start, clears it, as do a book change and destroy. Every request and `landed$` is a Subject held open.
+ * and no run is starting or running; a forced run the start reports this row created (`created: true`) that
+ * ends done, with no save landing after its start, clears it, as do a book change and destroy. A forced start
+ * answered `created: false`, or with no `created` at all, never clears it. Every request and `landed$` is a
+ * Subject held open.
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
@@ -117,8 +119,12 @@ function proofreadServiceFake(h: Pick<Harness, 'statusCalls' | 'startCalls'>) {
   };
 }
 
-function startResponse(jobId: string): StartBookProofreadResponse {
-  return { jobId, started: true, skippedFresh: 0, plannedChapters: 3, estimatedChunks: 6, estimatedSeconds: 240 };
+/** `created` undefined leaves the field off the answer, as an API that predates it sends. */
+function startResponse(jobId: string, created?: boolean): StartBookProofreadResponse {
+  const resp: StartBookProofreadResponse = {
+    jobId, started: true, skippedFresh: 0, plannedChapters: 3, estimatedChunks: 6, estimatedSeconds: 240,
+  };
+  return created === undefined ? resp : { ...resp, created };
 }
 
 describe('BookProofreadStatusRowComponent: the note after a spelling-mode change', () => {
@@ -182,11 +188,11 @@ describe('BookProofreadStatusRowComponent: the note after a spelling-mode change
   }
 
   /** Confirm the consent the latest click opened, answered with `status`, and start `jobId`. */
-  function confirmAndStart(status: BookProofreadStatusDto, jobId: string): void {
+  function confirmAndStart(status: BookProofreadStatusDto, jobId: string, created?: boolean): void {
     answerStatus(status);
     el('bpr-consent-confirm')!.click();
     h.fixture.detectChanges();
-    h.startCalls[h.startCalls.length - 1].reply.next(startResponse(jobId));
+    h.startCalls[h.startCalls.length - 1].reply.next(startResponse(jobId, created));
     h.fixture.detectChanges();
   }
 
@@ -342,14 +348,14 @@ describe('BookProofreadStatusRowComponent: the note after a spelling-mode change
   });
 
   describe('what clears the note', () => {
-    it('a forced run this row started that ends done clears it', () => {
+    it('a forced start answered created: true clears it when that run ends done with no later save', () => {
       init();
       answerStatus(makeStatus(ALL_FRESH));
       land();
       expectNoteWithForcedRun();
       el('bpr-run-again')!.click();
       h.fixture.detectChanges();
-      confirmAndStart(makeStatus(ALL_FRESH), 'FORCED1');
+      confirmAndStart(makeStatus(ALL_FRESH), 'FORCED1', true);
       expect(h.startCalls[0].force).toBeTrue();
       expect(el('bpr-mode-changed')).toBeNull();
 
@@ -367,7 +373,7 @@ describe('BookProofreadStatusRowComponent: the note after a spelling-mode change
         land();
         el('bpr-run-again')!.click();
         h.fixture.detectChanges();
-        confirmAndStart(makeStatus(ALL_FRESH), 'FORCED1');
+        confirmAndStart(makeStatus(ALL_FRESH), 'FORCED1', true);
 
         endRun('FORCED1', status, done);
         answerStatus(makeStatus(ALL_FRESH));
@@ -387,7 +393,7 @@ describe('BookProofreadStatusRowComponent: the note after a spelling-mode change
       h.fixture.detectChanges();
 
       land();
-      h.startCalls[0].reply.next(startResponse('FORCED1'));
+      h.startCalls[0].reply.next(startResponse('FORCED1', true));
       h.fixture.detectChanges();
       endRun('FORCED1', 'succeeded', 3);
       answerStatus(makeStatus(ALL_FRESH));
@@ -395,18 +401,53 @@ describe('BookProofreadStatusRowComponent: the note after a spelling-mode change
       expectNoteWithForcedRun();
     });
 
-    it('a forced start that the API answers with a run already in flight does not clear it', () => {
+    it('a forced start answered created: false for a run this tab tracks keeps it when that run ends done', () => {
       init();
       answerStatus(makeStatus(ALL_FRESH));
       land();
       h.registry.set(makeJob({ id: 'OTHER', status: 'running' }));
       el('bpr-run-again')!.click();
       h.fixture.detectChanges();
-      confirmAndStart(makeStatus(ALL_FRESH), 'OTHER');
+      confirmAndStart(makeStatus(ALL_FRESH), 'OTHER', false);
 
       endRun('OTHER', 'succeeded', 3);
       answerStatus(makeStatus(ALL_FRESH));
 
+      expectNoteWithForcedRun();
+    });
+
+    it('a forced start answered created: false for a run only another tab knew keeps it when that run ends done', () => {
+      init();
+      answerStatus(makeStatus(NOT_ALL_FRESH));
+      land();
+      el('bpr-run-again')!.click();
+      h.fixture.detectChanges();
+      confirmAndStart(makeStatus(NOT_ALL_FRESH), 'OTHER_TAB', false);
+      expect(h.startCalls[0].force).toBeTrue();
+      expect(h.component.running).toBeTrue();
+
+      endRun('OTHER_TAB', 'succeeded', 3);
+      answerStatus(makeStatus(ALL_FRESH));
+
+      expect(el('bpr-outcome-done')).not.toBeNull();
+      expect(h.component.modeChanged).toBeTrue();
+      expectNoteWithForcedRun();
+    });
+
+    it('a forced start answered with no created field keeps it when the run ends done', () => {
+      init();
+      answerStatus(makeStatus(ALL_FRESH));
+      land();
+      el('bpr-run-again')!.click();
+      h.fixture.detectChanges();
+      confirmAndStart(makeStatus(ALL_FRESH), 'FORCED1');
+      expect(h.component.running).toBeTrue();
+
+      endRun('FORCED1', 'succeeded', 3);
+      answerStatus(makeStatus(ALL_FRESH));
+
+      expect(el('bpr-outcome-done')).not.toBeNull();
+      expect(h.component.modeChanged).toBeTrue();
       expectNoteWithForcedRun();
     });
 

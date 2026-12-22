@@ -121,7 +121,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   private lostRun: TrackedJob | null = null;
   /** Mode saves landed for the current book; a forced run clears the note only if none landed after its start. */
   private landedCount = 0;
-  /** The forced run this row started, with {@link landedCount} at the moment its start was asked for. */
+  /** The forced run the start reported this row created, with {@link landedCount} when its start was asked for. */
   private forcedRun: { jobId: string; landedCount: number } | null = null;
   private readonly landedSub: Subscription;
 
@@ -614,10 +614,12 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
         } else {
           // A run already in flight comes back started=true with ITS id. The response's estimate is for
           // the plan THIS click would have run, so a run this client already knew is followed as a
-          // reattach: no start-time clock, no estimate.
+          // reattach: no start-time clock, no estimate. Only a run the server says this request created
+          // can clear the mode-change note; a missing `created` keeps the note.
           const created = !this.isKnownRun(resp.jobId);
           this.estimatedSeconds = created && resp.estimatedSeconds > 0 ? resp.estimatedSeconds : null;
-          this.forcedRun = created && consent.force ? { jobId: resp.jobId, landedCount: landedAtStart } : null;
+          this.forcedRun =
+            resp.created === true && consent.force ? { jobId: resp.jobId, landedCount: landedAtStart } : null;
           this.attach(resp.jobId, !created);
         }
         this.cdr.detectChanges();
@@ -634,8 +636,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   /**
    * True when `jobId` names a run this client already knew before the start answered: the run this row
    * last settled, the run its status read reported, or any job the registry holds. A run the start CREATED
-   * has a fresh id none of them can hold. Limit: a run another tab started after this tab's last read also
-   * reads as created; the start response carries no field that tells the two apart.
+   * has a fresh id none of them can hold. A run another tab started after this tab's last read also reads
+   * as unknown, so this decides only the estimate and the reattach; the forced run reads `resp.created`.
    */
   private isKnownRun(jobId: string): boolean {
     if (jobId === this.handledJobId || jobId === this.status?.activeJobId) return true;
