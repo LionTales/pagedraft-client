@@ -10,6 +10,7 @@ import {
 import { RunChromeLang, formatEtaLabel, runChromeLang } from '../../core/i18n/run-strings';
 import { estimateRemainingMs } from '../../core/utils/chunk-eta';
 import { formatRelativeTime } from '../../core/utils/relative-time';
+import { proofreadRefusalOf } from '../../core/utils/proofread-refusal';
 import { chapterDisplayNumber } from '../../core/utils/chapter-number';
 import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-spine/stage-spine.model';
 import { JobProgressInlineComponent } from '../../shared/job-progress-inline/job-progress-inline.component';
@@ -91,6 +92,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   cancelling = false;
   /** The last start/cancel failure, as a string key; cleared by the next attempt. */
   errorKey: 'startFailed' | 'cancelFailed' | null = null;
+  /** The server's sentence for a refused start, shown in place of the generic {@link errorKey} text. */
+  startRefusal: string | null = null;
   /** How the last watched run ended; cleared when a new one starts and on a context switch. */
   outcome: BookProofreadOutcome | null = null;
   /** A start answered "nothing to do" (every chapter turned fresh between the consent and the POST). */
@@ -185,6 +188,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.starting = false;
     this.cancelling = false;
     this.errorKey = null;
+    this.startRefusal = null;
     this.outcome = null;
     this.nothingToDo = false;
     this.estimatedSeconds = null;
@@ -563,6 +567,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     const bookId = this.bookId;
     const lang = this.runLanguage;
     this.errorKey = null;
+    this.startRefusal = null;
     this.nothingToDo = false;
     this.preparingConsent = true;
     this.consentSub?.unsubscribe();
@@ -594,9 +599,11 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     const bookId = this.bookId;
     const lang = this.runLanguage;
     const landedAtStart = this.landedCount;
+    const previousOutcome = this.outcome;
     this.consent = null;
     this.starting = true;
     this.errorKey = null;
+    this.startRefusal = null;
     this.outcome = null;
     this.nothingToDo = false;
     this.startSub?.unsubscribe();
@@ -624,10 +631,14 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
         }
         this.cdr.detectChanges();
       },
-      error: () => {
+      error: err => {
         if (!this.isCurrent(bookId, lang)) return;
         this.starting = false;
         this.errorKey = 'startFailed';
+        this.startRefusal = proofreadRefusalOf(err);
+        // A refusal started nothing, so what the last run left (its download included) still stands. A failed
+        // outcome does not come back: it advises running again, which the refusal has just ruled out.
+        if (this.startRefusal && previousOutcome?.kind !== 'failed') this.outcome = previousOutcome;
         this.cdr.detectChanges();
       },
     });
@@ -655,6 +666,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     const lang = this.runLanguage;
     this.cancelling = true;
     this.errorKey = null;
+    this.startRefusal = null;
     this.cancelSub?.unsubscribe();
     this.cancelSub = this.proofreadService.cancel(bookId, jobId).subscribe({
       // Nothing to do on success: the parent's own terminal (Canceled, or whatever it reached first)

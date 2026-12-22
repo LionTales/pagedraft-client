@@ -181,6 +181,12 @@
   line-height: 1.5;
 }
 
+.tt-fixed {
+  font-size: var(--pd-text-caption);
+  color: var(--pd-text-secondary);
+  line-height: 1.5;
+}
+
 .tt-warn {
   font-size: var(--pd-text-caption);
   color: var(--pd-improve);

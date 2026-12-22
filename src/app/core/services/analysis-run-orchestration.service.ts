@@ -19,6 +19,7 @@ import {
   runChromeLang,
   runString,
 } from '../i18n/run-strings';
+import { proofreadRefusalOf } from '../utils/proofread-refusal';
 
 /** Immutable snapshot of the component state needed for a run. */
 export interface AnalysisRunContext {
@@ -787,7 +788,7 @@ export class AnalysisRunOrchestrationService {
 
   /**
    * Async job-based flow: start an analysis job, poll progress, fetch final result.
-   * Falls back to sync path if the backend doesn't return a jobId or rejects.
+   * Falls back to sync path if the backend doesn't return a jobId or rejects, except for a refused proofread.
    */
   doRunAnalysisAsyncJob(ctx: AnalysisRunContext): Observable<AnalysisRunEvent> {
     const body = this.buildRequestBody(ctx);
@@ -808,7 +809,13 @@ export class AnalysisRunOrchestrationService {
             )
           );
         }),
-        catchError((): Observable<AnalysisRunEvent> => this.doRunAnalysisSync(ctx))
+        // A refused proofread is an answer, not a failed dispatch: the sync route would refuse it again.
+        catchError((err): Observable<AnalysisRunEvent> => {
+          const refusal = proofreadRefusalOf(err);
+          return refusal
+            ? of<AnalysisRunEvent>({ kind: 'error', message: refusal })
+            : this.doRunAnalysisSync(ctx);
+        })
       );
   }
 

@@ -6,6 +6,7 @@ import {
   AnalysisSuggestion,
   CHAPTER_RECAP_RELATIONSHIP,
 } from '../../core/models/analysis';
+import { BookAiTierDto } from '../../core/models/book';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { resolveCardLang } from './card-lang';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
@@ -70,6 +71,9 @@ export class AnalysisRunTabComponent implements OnChanges {
    * active model, so it is stale until that re-read.
    */
   @Output() tierChanged = new EventEmitter<void>();
+
+  /** The tier answer the hosted toggle shows (null after a failed read). Pass-through: the panel owns Run. */
+  @Output() tierRead = new EventEmitter<BookAiTierDto | null>();
 
 
   @Output() proofreadAccept = new EventEmitter<AnalysisSuggestion>();

@@ -3,6 +3,9 @@ import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnInit, O
 import { FormsModule } from '@angular/forms';
 import { Subscription, combineLatest, forkJoin } from 'rxjs';
 import { ANALYSIS_TYPE_LABELS, ANALYSIS_TYPES, STARTABLE_ANALYSIS_TYPES, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, SuggestionOutcome, isConsistencySuggestion, isSetAsideOutcome } from '../../core/models/analysis';
+import { BookAiTierDto } from '../../core/models/book';
+import { fixedTierState, tierRowFor } from '../../core/utils/fixed-tier';
+import { proofreadUnavailableText } from '../../shared/tier-toggle/tier-toggle.component';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { analysisTypeLabelFor, runChromeLang, runString } from '../../core/i18n/run-strings';
 import { AnalysisService } from '../../core/services/analysis.service';
@@ -673,6 +676,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     if (onOrigin) {
       this.heldRunErrorForOrigin = null;
       this.runError = message;
+      this.restoreRunTabAfterFailedRun();
       return;
     }
     // The WHOLE key, not just the unit: a failure held with only (chapter, scene) would be claimed by the
@@ -686,6 +690,19 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       analysisType: this.runOriginAnalysisType,
       message,
     };
+  }
+
+  /**
+   * Starting a run empties the Run tab's lists. A run that failed leaves the earlier result in force, so its
+   * open suggestions go back; without this the tab reads the emptied list as "no changes needed".
+   */
+  private restoreRunTabAfterFailedRun(): void {
+    const result = this.latestResult;
+    if (!result || !this.documentMatchesCurrentContext || !this.documentText) return;
+    const type = result.analysisType || result.type;
+    if (type === 'Proofread') this.restoreProofreadStateFromLatestResult();
+    else if (type === 'LineEdit') this.restoreLineEditStateFromResult(result);
+    else if (type === 'LinguisticAnalysis') this.restoreConsistencyStateFromResult(result);
   }
 
   /** Does the service's owned run belong to the unit on screen? */
@@ -882,7 +899,22 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   get canRun(): boolean {
     if (!this.bookId || !this.chapterId) return false;
-    return true;
+    return !this.proofreadUnavailable;
+  }
+
+  /** The last tier answer the Run tab's toggle showed for this book and language; null = not known. */
+  tierAnswer: BookAiTierDto | null = null;
+
+  /**
+   * The server said the selected task cannot run here because its fixed tier is not set up. Only a definite
+   * answer blocks Run: with no answer (loading, a failed read) the button stays and the server decides.
+   */
+  get proofreadUnavailable(): boolean {
+    return fixedTierState(tierRowFor(this.tierAnswer, this.selectedAnalysisType)) === 'unavailable';
+  }
+
+  get proofreadUnavailableNote(): string {
+    return proofreadUnavailableText(this.panelLang);
   }
 
   /**
@@ -1582,6 +1614,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['bookId'] || changes['bookLanguage']) this.tierAnswer = null;
     if (changes['bookId'] || changes['chapterId'] || changes['sceneId']) {
       // Clear run state so we don't show another chapter's suggestions; history load will restore if available
       this.latestResult = null;

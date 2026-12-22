@@ -630,7 +630,8 @@ export const DASHBOARD_LABELS_EN: Record<DashboardLabelKey, string> = {
       display: flex;
       flex-direction: column;
       gap: var(--pd-space-5);
-      padding: var(--pd-space-2) 0;
+      /* The end padding lets the last row (the settings card) scroll clear of the fixed dock launcher. */
+      padding: var(--pd-space-2) 0 5rem;
       overflow-y: auto;
       max-height: 100%;
       font-family: var(--pd-font-ui);

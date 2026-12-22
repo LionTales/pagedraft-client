@@ -101,7 +101,7 @@
     }
 
     @if (errorKey) {
-      <p class="brev-build-failed" role="alert" data-testid="bpr-error">{{ t(errorKey) }}</p>
+      <p class="brev-build-failed" role="alert" data-testid="bpr-error">{{ startRefusal ?? t(errorKey) }}</p>
     }
 
     <!-- The last watched run's outcome. Failed reads as a fault; partial and canceled as warnings; done as

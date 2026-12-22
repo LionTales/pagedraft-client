@@ -12,6 +12,7 @@ import { Observable, Subscription } from 'rxjs';
 import { AiTierService } from '../../core/services/ai-tier.service';
 import { AiTierReadiness, AiTierValue, BookAiTierDto, BookAiTierTaskDto } from '../../core/models/book';
 import { AiTaskKey, isKnownNoTierTask, resolveAiTaskKey } from '../../core/utils/ai-task-key';
+import { FixedTierState, fixedTierState, tierRowFor } from '../../core/utils/fixed-tier';
 
 /** Which setting this instance addresses: one task's override, or the book-level default seed. */
 export type TierToggleScope = 'task' | 'book';
@@ -58,6 +59,13 @@ export const TIER_TOGGLE_LABELS_HE: Record<string, string> = {
   reasonRouteNotConfigured: 'השכבה המעמיקה אינה מופעלת בשרת הזה כרגע.',
   reasonProviderNotRegistered: 'השכבה המעמיקה אינה זמינה בשרת הזה, ולכן ריצה בה תיכשל.',
   reasonCredentialsMissing: 'לשכבה המעמיקה אין הרשאת גישה בשרת הזה, ולכן ריצה בה תיכשל.',
+
+  // DRAFT Hebrew: proofreading, whose tier nobody chooses.
+  fixedProofreadThinking: 'ההגהה של הספר הזה רצה תמיד בשכבה המעמיקה.',
+  fixedProofreadFast: 'בשפת הספר הזה ההגהה רצה תמיד בשכבה המהירה.',
+  fixedProofreadUnavailable: 'ההגהה אינה זמינה בשרת הזה כרגע: השכבה המעמיקה שבה היא רצה אינה מוגדרת.',
+  checkAgain: 'בדקו שוב',
+  bookDefaultNotProofread: 'ההגהה אינה פועלת לפי ברירת המחדל הזו.',
 };
 
 export const TIER_TOGGLE_LABELS_EN: Record<string, string> = {
@@ -92,6 +100,13 @@ export const TIER_TOGGLE_LABELS_EN: Record<string, string> = {
   reasonRouteNotConfigured: 'The thinking tier is not enabled on this server right now.',
   reasonProviderNotRegistered: 'The thinking tier is not available on this server, so a run on it would fail.',
   reasonCredentialsMissing: 'The thinking tier has no access configured on this server, so a run on it would fail.',
+
+  fixedProofreadThinking: 'Proofreading this book always runs on the thinking tier.',
+  fixedProofreadFast: 'In this book\'s language, proofreading always runs on the fast tier.',
+  fixedProofreadUnavailable:
+    'Proofreading is not available on this server right now: the thinking tier it runs on is not set up.',
+  checkAgain: 'Check again',
+  bookDefaultNotProofread: 'Proofreading does not follow this default.',
 };
 
 /**
@@ -100,6 +115,11 @@ export const TIER_TOGGLE_LABELS_EN: Record<string, string> = {
  * a new key could silently miss on both sides at once.
  */
 export const TIER_TOGGLE_LABEL_KEYS: readonly string[] = Object.keys(TIER_TOGGLE_LABELS_HE);
+
+/** Why Run is refused for a proofread whose tier is not set up; the one source for this control and the panel. */
+export function proofreadUnavailableText(lang: 'he' | 'en'): string {
+  return (lang === 'he' ? TIER_TOGGLE_LABELS_HE : TIER_TOGGLE_LABELS_EN)['fixedProofreadUnavailable'];
+}
 
 /**
  * THE TIER TOGGLE (tier-ux-rework c3). One shared control, mounted once per edit-type run surface and once
@@ -159,6 +179,10 @@ export const TIER_TOGGLE_LABEL_KEYS: readonly string[] = Object.keys(TIER_TOGGLE
  * issued before it landed. Unsubscribing on top of that is this instance DETACHING - it lowers its own
  * spinner and stops it waiting; it never decides anything for the other toggles.
  *
+ * A FIXED TASK HAS NO CONTROL. A row with `tierFixed` (see `fixedTierState`) renders one plain statement of the
+ * server's answer in place of the options, the info, the consent step and every save message, and no handler
+ * writes for it. Consent and provider wording belong to a choice, so they never reach such a row.
+ *
  * A TASK CHANGE DOES NOT RE-FETCH. The DTO carries every user-facing task, so switching the selected analysis
  * type re-derives from the snapshot in hand. Only a book or language change re-reads (the language changes
  * which tasks can move at all).
@@ -201,6 +225,13 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
    * either), and not on a no-op click, which returns before `submit` is ever reached.
    */
   @Output() tierChanged = new EventEmitter<void>();
+
+  /**
+   * The answer this instance now shows, or null when its read failed, for a host that must know whether a fixed
+   * task can run. Raised only when an answer or a failure arrives, never while the inputs are being applied: a
+   * host drops its own copy when it switches book or language.
+   */
+  @Output() tierRead = new EventEmitter<BookAiTierDto | null>();
 
   status: BookAiTierDto | null = null;
   loading = false;
@@ -292,7 +323,10 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
         // it is not a claim that no newer answer exists. One still in flight has not set `status` yet, so a
         // superseded answer can paint here first - and is then replaced through the channel the moment the
         // newer one lands, which is why "briefly stale" is the worst this can be and "blank" is not.
-        if (!this.status) this.status = dto;
+        if (!this.status) {
+          this.status = dto;
+          this.tierRead.emit(dto);
+        }
         this.cdr.detectChanges();
       },
       error: () => {
@@ -300,6 +334,7 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
         this.loading = false;
         this.loadError = true;
         this.cdr.detectChanges();
+        this.tierRead.emit(null);
       },
     });
   }
@@ -313,6 +348,7 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
     // save failure is about this control's own attempt, so neither is the shared channel's to clear.
     this.loadError = false;
     this.cdr.detectChanges();
+    this.tierRead.emit(dto);
   }
 
   /**
@@ -379,9 +415,28 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
 
   /** This task's row on the DTO. Null in book scope, or when the server did not report the task. */
   get taskStatus(): BookAiTierTaskDto | null {
-    const key = this.taskKey;
-    if (!key || !this.status) return null;
-    return (this.status.tasks ?? []).find((t) => t.task === key) ?? null;
+    return this.scope === 'book' ? null : tierRowFor(this.status, this.task);
+  }
+
+  /** How this task is fixed, or null when its tier is the author's to choose (always null in book scope). */
+  get fixedTier(): FixedTierState | null {
+    return fixedTierState(this.taskStatus);
+  }
+
+  /** The statement shown in place of the control. For a fixed task with no sentence of its own, the tier word. */
+  get fixedStatement(): string {
+    const state = this.fixedTier;
+    if (this.taskKey === 'Proofread') {
+      if (state === 'unavailable') return proofreadUnavailableText(this.langKey);
+      if (state === 'thinking') return this.label('fixedProofreadThinking');
+      if (this.readiness === 'languageAlwaysFast') return this.label('fixedProofreadFast');
+    }
+    return this.label(this.selectedTier === 'thinking' ? 'tierThinking' : 'tierFast');
+  }
+
+  /** The book default reaches only tasks that are not fixed, and the control's title alone would imply all. */
+  get proofreadIgnoresDefault(): boolean {
+    return this.scope === 'book' && fixedTierState(tierRowFor(this.status, 'Proofread')) !== null;
   }
 
   /** True once there is a server answer for THIS scope, so the options can render. */
@@ -440,7 +495,8 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
 
   /** True when this task carries its OWN override, so "follow the book default again" is a real action. */
   get canFollowBookDefault(): boolean {
-    return this.scope === 'task' && !!this.taskStatus && this.taskStatus.storedTier !== null && !this.saving;
+    return this.scope === 'task' && !!this.taskStatus && !this.fixedTier
+      && this.taskStatus.storedTier !== null && !this.saving;
   }
 
   /** Accessible name for the radio group: the setting this instance changes. */
@@ -481,7 +537,7 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
    * clickable for keyboard users, so the handler itself must no-op.
    */
   requestThinking(): void {
-    if (!this.canChooseThinking || this.saving || this.selectedTier === 'thinking') return;
+    if (this.fixedTier || !this.canChooseThinking || this.saving || this.selectedTier === 'thinking') return;
     this.saveError = null;
     if (this.status?.consentRequired) {
       this.showConsent = true;
@@ -522,6 +578,8 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
     if (!bookId || this.saving) return;
     const taskKey = this.taskKey;
     if (this.scope === 'task' && !taskKey) return;
+    // Here and not only in the handlers: a sibling's answer can fix the task while the consent step is open.
+    if (this.fixedTier) return;
     const request$ =
       this.scope === 'book'
         ? this.aiTier.setBookDefault(bookId, tier)

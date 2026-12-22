@@ -19,14 +19,9 @@ export class AnalysisService {
    * returned thresholds to match when the server actually chunks. Omitting it yields the conservative dense
    * sizing server-side.
    *
-   * `tier` ('fast' | 'thinking') is OPTIONAL and currently not sent by the analysis panel. The threshold
-   * depends on the num_ctx of the model each task is ROUTED to, so a tier that changed that window would move
-   * both the server's chunking and this endpoint together. At the SHIPPED values it does not: both tiers
-   * resolve Proofread at num_ctx 4096, and the server pins that no-movement result with a test rather than
-   * assuming it (`ChunkThresholdTierParityTests`). The parameter exists so that wiring becomes one argument,
-   * not a refactor, the day a tier entry's window drops below the 3548 crossover where the window bound
-   * starts binding. If that ever changes, the panel MUST start passing the book's tier or long Hebrew
-   * chapters will be routed sync while the server chunks them.
+   * `tier` ('fast' | 'thinking') is OPTIONAL and not sent by the analysis panel. Neither returned value
+   * follows the book's stored tier: the server answers Proofread for the tier it is fixed to whatever is asked,
+   * and LineEdit always runs on the fast tier.
    */
   getChunkThresholds(language?: string, tier?: string): Observable<AnalysisChunkThresholdsDto> {
     const url = '/api/config/analysis-chunk-thresholds';

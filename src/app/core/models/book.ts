@@ -47,7 +47,8 @@ export interface BookAiTierTaskDto {
    * THE TIER THAT WILL ACTUALLY ROUTE for this task, already clamped server-side (be-c01) - NOT the stored
    * setting and NOT "the override else the book default". A task the tier cannot move (LineEdit, BookReview),
    * one whose book language always stays fast (an English book's Proofread) or one whose thinking route an
-   * operator removed reads 'fast' here however the book default is set. Bind the highlighted option to this
+   * operator removed reads 'fast' here however the book default is set. A {@link tierFixed} task is the one
+   * exception: it reads 'thinking' even while the route is not ready, because its run is refused, not moved. Bind the highlighted option to this
    * and never re-derive it: what was ASKED for is `storedTier` + `fallbackActive`.
    */
   effectiveTier: AiTierValue;
@@ -61,6 +62,12 @@ export interface BookAiTierTaskDto {
    * warning there would contradict the option beside it.
    */
   fallbackActive: boolean;
+  /**
+   * No setting moves this task's tier: the book default does not reach it, and a PUT or DELETE naming it is a
+   * 400 `taskTierFixed`. {@link BookAiTierDto.consentRequired} is about a CHOICE, so it never applies here.
+   * Absent on an API that does not fix any task. Read it through `fixedTierState`.
+   */
+  tierFixed?: boolean;
 }
 
 /** GET/PUT/DELETE /api/books/{bookId}/ai-tier. */
