@@ -32,10 +32,10 @@
               {{ label('checkAgain') }}
             </button>
             @if (checking) {
-              <span class="tt-status" data-testid="tier-toggle-checking">{{ label('loading') }}</span>
+              &ngsp;<span class="tt-status" data-testid="tier-toggle-checking">{{ label('loading') }}</span>
             }
             @if (checkFailed) {
-              <span class="tt-error" data-testid="tier-toggle-check-failed">{{ label('loadError') }}</span>
+              &ngsp;<span class="tt-error" data-testid="tier-toggle-check-failed">{{ label('loadError') }}</span>
             }
           }
         </span>

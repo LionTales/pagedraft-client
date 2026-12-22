@@ -227,6 +227,11 @@ describe('TierToggleComponent: a task whose tier is fixed', () => {
     const unready = () => dto(row({ thinkingReadiness: 'routeNotConfigured' }));
     const button = () => el('tier-toggle-check-again') as HTMLButtonElement;
     const busy = () => button().getAttribute('aria-busy');
+    /** The visible space, in px, between the button and the text that follows it on the same line. */
+    const gapAfterButton = (id: string) => {
+      fixture.nativeElement.style.cssText = 'display: block; width: 2000px;';
+      return el(id)!.getBoundingClientRect().left - button().getBoundingClientRect().right;
+    };
     let told: Array<BookAiTierDto | null>;
 
     beforeEach(() => document.body.appendChild(fixture.nativeElement));
@@ -251,6 +256,7 @@ describe('TierToggleComponent: a task whose tier is fixed', () => {
       expect(pressed.getAttribute('aria-disabled')).toBe('true');
       expect(sentence()).toBe(L['fixedProofreadUnavailable']);
       expect(el('tier-toggle-live')!.contains(el('tier-toggle-checking'))).toBeTrue();
+      expect(gapAfterButton('tier-toggle-checking')).toBeGreaterThan(1);
       const [read] = http.match(URL);
       pressed.click();
       expect(http.match(URL).length).toBe(0);
@@ -290,6 +296,7 @@ describe('TierToggleComponent: a task whose tier is fixed', () => {
       fixture.detectChanges();
       expect(sentence()).toBe(L['fixedProofreadUnavailable']);
       expect(el('tier-toggle-check-failed')!.textContent!.trim()).toBe(L['loadError']);
+      expect(gapAfterButton('tier-toggle-check-failed')).toBeGreaterThan(1);
       expect(document.activeElement).toBe(pressed);
       expect(told).withContext('the host keeps the answer it had').toEqual([]);
 
