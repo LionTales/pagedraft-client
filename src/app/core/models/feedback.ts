@@ -243,7 +243,7 @@ export interface FeedbackSuggestionEvidenceDto {
   contextBefore: string | null;
   contextAfter: string | null;
   reason: string | null;
-  /** `Accepted`, `Dismissed`, `Reverted` or `Superseded`; null while nobody has decided. */
+  /** `Accepted`, `Dismissed`, `Reverted`, `Superseded` or `Outdated`; null while it is pending. */
   outcome: string | null;
   createdAt: string;
 }

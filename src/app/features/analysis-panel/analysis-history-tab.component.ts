@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
-import { ANALYSIS_TYPE_LABELS, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, isConsistencySuggestion } from '../../core/models/analysis';
+import { ANALYSIS_TYPE_LABELS, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, isConsistencySuggestion, isSetAsideOutcome } from '../../core/models/analysis';
 import { LineEditParserService, ParsedLineEdit } from '../../core/services/line-edit-parser.service';
 import { SuggestionKeyService } from '../../core/services/suggestion-key.service';
 import { proofreadDiff, isWhitespaceOnlySuggestion } from '../../core/utils/proofread-diff';
@@ -215,7 +215,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
         } else {
           const outcome = (s.outcome || '').toLowerCase();
           if (outcome === 'accepted') status = 'accepted';
-          else if (outcome === 'dismissed' || outcome === 'superseded') status = 'dismissed';
+          else if (isSetAsideOutcome(outcome)) status = 'dismissed';
           else if (outcome === 'reverted') status = 'reverted';
           else status = 'pending';
         }
@@ -273,7 +273,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
         } else {
           const outcome = (s.outcome || '').toLowerCase();
           if (outcome === 'accepted') status = 'accepted';
-          else if (outcome === 'dismissed' || outcome === 'superseded') status = 'dismissed';
+          else if (isSetAsideOutcome(outcome)) status = 'dismissed';
           else if (outcome === 'reverted') status = 'reverted';
           else status = 'pending';
         }
@@ -339,7 +339,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
       } else {
         const outcome = (s.outcome || '').toLowerCase();
         if (outcome === 'accepted') status = 'accepted';
-        else if (outcome === 'dismissed' || outcome === 'superseded') status = 'dismissed';
+        else if (isSetAsideOutcome(outcome)) status = 'dismissed';
         else if (outcome === 'reverted') status = 'reverted';
         else status = 'pending';
       }

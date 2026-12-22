@@ -185,6 +185,25 @@ export function isConsistencySuggestion(s: { category?: string | null } | null |
   return (s?.category ?? '').toLowerCase().startsWith('consistency-');
 }
 
+/** What became of a suggestion, by the server's names. A pending one has none. */
+export type SuggestionOutcome =
+  | 'Accepted'
+  | 'Dismissed'
+  | 'Reverted'
+  | 'Superseded'
+  /** The text under it changed before the author judged it. Written by the app, never by a click on Dismiss. */
+  | 'Outdated';
+
+const SET_ASIDE_OUTCOMES: readonly string[] = ['dismissed', 'superseded', 'outdated'];
+
+/**
+ * True when a suggestion is off the table without having been applied: the author dismissed it, a new run
+ * replaced it, or its text changed under it. These show alike, so every view asks here rather than by name.
+ */
+export function isSetAsideOutcome(outcome: string | null | undefined): boolean {
+  return SET_ASIDE_OUTCOMES.includes((outcome ?? '').toLowerCase());
+}
+
 /** Server-side suggestion DTO returned from the backend. */
 export interface AnalysisSuggestionDto {
   id: string;

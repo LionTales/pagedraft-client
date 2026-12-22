@@ -148,6 +148,7 @@ export type FeedbackStringKey =
   | 'outcomeDismissed'
   | 'outcomeReverted'
   | 'outcomeSuperseded'
+  | 'outcomeOutdated'
   // transitions
   | 'statusTitle'
   | 'statusCurrent'
@@ -270,6 +271,7 @@ export const FEEDBACK_STRINGS_HE: Record<FeedbackStringKey, string> = {
   outcomeDismissed:  'נדחתה',
   outcomeReverted:   'בוטלה אחרי שהוחלה',
   outcomeSuperseded: 'הוחלפה בהרצה חדשה',
+  outcomeOutdated:   'התיישנה, הטקסט השתנה',
 
   statusTitle:       'סטטוס',
   statusCurrent:     'עכשיו',
@@ -386,6 +388,7 @@ export const FEEDBACK_STRINGS_EN: Record<FeedbackStringKey, string> = {
   outcomeDismissed:  'Dismissed',
   outcomeReverted:   'Reverted after it was accepted',
   outcomeSuperseded: 'Replaced by a new run',
+  outcomeOutdated:   'Outdated, the text changed',
 
   statusTitle:       'Status',
   statusCurrent:     'Now',
@@ -425,9 +428,10 @@ const OUTCOME_KEYS: Readonly<Record<string, FeedbackStringKey>> = {
   Dismissed: 'outcomeDismissed',
   Reverted: 'outcomeReverted',
   Superseded: 'outcomeSuperseded',
+  Outdated: 'outcomeOutdated',
 };
 
-/** What the author did with a suggestion, in words. None stored means pending; an unknown token shows as sent. */
+/** What became of a suggestion, in words. None stored means pending; an unknown token shows as sent. */
 export function suggestionOutcomeLabel(lang: ChatChromeLang, outcome: string | null | undefined): string {
   if (!outcome) return feedbackString(lang, 'outcomePending');
   const key = OUTCOME_KEYS[outcome];

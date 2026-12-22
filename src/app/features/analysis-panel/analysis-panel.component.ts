@@ -2,7 +2,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnInit, OnDestroy, Output, SimpleChanges } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Subscription, combineLatest, forkJoin } from 'rxjs';
-import { ANALYSIS_TYPE_LABELS, ANALYSIS_TYPES, STARTABLE_ANALYSIS_TYPES, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, isConsistencySuggestion } from '../../core/models/analysis';
+import { ANALYSIS_TYPE_LABELS, ANALYSIS_TYPES, STARTABLE_ANALYSIS_TYPES, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, SuggestionOutcome, isConsistencySuggestion, isSetAsideOutcome } from '../../core/models/analysis';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { analysisTypeLabelFor, runChromeLang, runString } from '../../core/i18n/run-strings';
 import { AnalysisService } from '../../core/services/analysis.service';
@@ -1391,7 +1391,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   private applyOutcomeToSuggestionDtos(
     suggestionId: string,
-    outcome: 'Accepted' | 'Dismissed' | 'Reverted' | 'Superseded'
+    outcome: SuggestionOutcome
   ): void {
     this.suggestionKeyService.applyOutcomeToSuggestionDtos(
       this.latestResult, this.allAnalyses, suggestionId, outcome
@@ -1522,14 +1522,20 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         return !outcome || outcome === 'pending';
       });
       if (stalePending.length > 0) {
-        const dismissedIds = new Set<string>();
+        // Nobody judged these: the text moved from under them. They leave the list exactly as a dismissed one
+        // does (hence the dismissed key sets), and the stored outcome says it was not a rejection. A card of
+        // this list can have been judged in the History tab, which changes only the result's row, so the row
+        // is asked first: its outcome is never overwritten.
+        const outdatedIds = new Set<string>();
         for (const s of stalePending) {
-          dismissedIds.add(s.id!);
-          this.applyOutcomeToSuggestionDtos(s.id!, 'Dismissed');
-          if (this.bookId && this.chapterId) {
-            this.analysisService
-              .updateSuggestionOutcome(this.bookId, this.chapterId, s.id!, 'Dismissed')
-              .subscribe({ error: () => {} });
+          outdatedIds.add(s.id!);
+          if (!this.findSuggestionDtoById(s.id!)?.outcome) {
+            this.applyOutcomeToSuggestionDtos(s.id!, 'Outdated');
+            if (this.bookId && this.chapterId) {
+              this.analysisService
+                .updateSuggestionOutcome(this.bookId, this.chapterId, s.id!, 'Outdated')
+                .subscribe({ error: () => {} });
+            }
           }
           if (this.latestResult && type === 'Proofread') {
             const key = this.suggestionKeyService.proofreadSuggestionKey(this.latestResult, s);
@@ -1546,10 +1552,10 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
           newStale.delete(s.id!);
         }
         if (type === 'Proofread') {
-          this.proofreadSuggestions = this.proofreadSuggestions.filter(s => !s.id || !dismissedIds.has(s.id));
+          this.proofreadSuggestions = this.proofreadSuggestions.filter(s => !s.id || !outdatedIds.has(s.id));
           source = this.proofreadSuggestions;
         } else if (type === 'LineEdit') {
-          this.lineEditRunSuggestions = this.lineEditRunSuggestions.filter(s => !s.id || !dismissedIds.has(s.id));
+          this.lineEditRunSuggestions = this.lineEditRunSuggestions.filter(s => !s.id || !outdatedIds.has(s.id));
           source = this.lineEditRunSuggestions;
         }
       }
@@ -1711,7 +1717,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /**
    * When we have a Proofread latestResult and document text for the current chapter,
    * restore proofread suggestions and emit ranges so highlights show. The cards come from
-   * {@link proofreadSuggestionsOf}. Filters out suggestions that are already accepted or dismissed so
+   * {@link proofreadSuggestionsOf}. Filters out suggestions that are already accepted or set aside so
    * they don't reappear on Run tab.
    */
   private restoreProofreadStateFromLatestResult(): void {
@@ -1742,8 +1748,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     this.proofreadSuggestions = all.filter(s => {
       const outcome = (s.outcome || '').toLowerCase();
       // Treat Reverted as actionable again on the Run tab:
-      // only hide Accepted, Dismissed, and Superseded.
-      if (outcome === 'accepted' || outcome === 'dismissed' || outcome === 'superseded') return false;
+      // only hide Accepted and the set-aside outcomes.
+      if (outcome === 'accepted' || isSetAsideOutcome(outcome)) return false;
       const key = this.suggestionKeyService.proofreadSuggestionKey(this.latestResult!, s);
       return !this.acceptedProofreadHistoryKeys.has(key) && !this.dismissedProofreadHistoryKeys.has(key);
     });
@@ -1756,8 +1762,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /**
    * Restore Line Edit suggestions for the Run tab from the given result.
    * Prefers server-side suggestions (including outcome), and falls back to structuredResult
-   * when no suggestions DTOs exist. Filters out suggestions that are already accepted,
-   * dismissed, reverted, or superseded so they don't reappear on the Run tab.
+   * when no suggestions DTOs exist. Filters out suggestions that are already accepted or
+   * set aside ({@link isSetAsideOutcome}) so they don't reappear on the Run tab.
    */
   private restoreLineEditStateFromResult(result: AnalysisResultDto): void {
     if ((result.analysisType || result.type) !== 'LineEdit') return;
@@ -1779,7 +1785,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
     this.lineEditRunSuggestions = base.filter(s => {
       const outcome = (s.outcome || '').toLowerCase();
-      if (outcome === 'accepted' || outcome === 'dismissed' || outcome === 'superseded') {
+      if (outcome === 'accepted' || isSetAsideOutcome(outcome)) {
         return false;
       }
       const key = this.suggestionKeyService.lineEditSuggestionKey(result, {
@@ -1797,7 +1803,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * Restore consistency (register/tense/POV) suggestions for the Run tab from a LinguisticAnalysis result.
    * These are navigate-only AnalysisSuggestion rows (empty suggested, category consistency-*). Sourced ONLY
    * from result.suggestions so there is a single source of truth (NOT from the structuredResult chips).
-   * Filters out already accepted/dismissed/superseded items so they don't reappear on the Run tab.
+   * Filters out already accepted or set-aside items so they don't reappear on the Run tab.
    * Keeps null-offset fallback items (descriptive, non-navigable) so the user still sees them.
    */
   private restoreConsistencyStateFromResult(result: AnalysisResultDto): void {
@@ -1808,7 +1814,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
     this.consistencyRunSuggestions = mapped.filter(s => {
       const outcome = (s.outcome || '').toLowerCase();
-      if (outcome === 'accepted' || outcome === 'dismissed' || outcome === 'superseded') {
+      if (outcome === 'accepted' || isSetAsideOutcome(outcome)) {
         return false;
       }
       const key = this.suggestionKeyService.lineEditSuggestionKey(result, {

@@ -104,9 +104,12 @@ describe('feedback-strings (Show C2)', () => {
     });
 
     it('renders every suggestion outcome as a word, and none as pending', () => {
-      const tokens = ['Accepted', 'Dismissed', 'Reverted', 'Superseded'];
-      expect(new Set(tokens.map(t => suggestionOutcomeLabel('he', t))).size).toBe(4);
+      const tokens = ['Accepted', 'Dismissed', 'Reverted', 'Superseded', 'Outdated'];
+      for (const lang of ['he', 'en'] as const) {
+        expect(new Set(tokens.map(t => suggestionOutcomeLabel(lang, t))).size).toBe(tokens.length);
+      }
       for (const t of tokens) expect(suggestionOutcomeLabel('he', t)).not.toBe(t);
+      expect(suggestionOutcomeLabel('en', 'Outdated')).not.toBe('Outdated');
       expect(suggestionOutcomeLabel('en', null)).toBe('Pending');
       expect(suggestionOutcomeLabel('en', 'Escalated')).toBe('Escalated');
     });

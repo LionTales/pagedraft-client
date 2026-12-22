@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { AnalysisResultDto, AnalysisChunkThresholdsDto, RunAnalysisRequest, StartAnalysisJobResponse } from '../models/analysis';
+import { AnalysisResultDto, AnalysisChunkThresholdsDto, RunAnalysisRequest, StartAnalysisJobResponse, SuggestionOutcome } from '../models/analysis';
 import { ActiveAnalysisJobDto } from '../models/active-analysis-job';
 
 @Injectable({ providedIn: 'root' })
@@ -57,12 +57,12 @@ export class AnalysisService {
     return this.http.get<AnalysisResultDto[]>(url);
   }
 
-  /** Update the Outcome for a single server-side suggestion row (Accepted, Dismissed, Reverted, Superseded). */
+  /** Update the Outcome for a single server-side suggestion row ({@link SuggestionOutcome}). */
   updateSuggestionOutcome(
     bookId: string,
     chapterId: string,
     suggestionId: string,
-    outcome: 'Accepted' | 'Dismissed' | 'Reverted' | 'Superseded'
+    outcome: SuggestionOutcome
   ): Observable<void> {
     const url = `/api/books/${bookId}/chapters/${chapterId}/suggestions/${suggestionId}/outcome`;
     return this.http.patch<void>(url, { outcome });
