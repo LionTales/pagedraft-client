@@ -27,6 +27,11 @@
     <p class="register-stale-hint muted" *ngIf="current.characterRegisterStale" data-testid="history-register-stale">
       {{ histLabel('characterRegisterStale') }}
     </p>
+    <!-- Spelling mode changed after this Proofread result was produced. Informational, like the register
+         note above; gated to Proofread because only Proofread results are built under a spelling mode. -->
+    <p class="ktiv-stale-note muted" *ngIf="(current.analysisType || current.type) === 'Proofread' && current.ktivModeStale === true" data-testid="history-ktiv-stale">
+      {{ ktivModeStaleNote }}
+    </p>
     <!-- Proofread (history): unreliable result shows only the warning (no cards, no raw resultText) -->
     <div class="suggestions-block" *ngIf="(current.analysisType || current.type) === 'Proofread' && current.proofreadResultUnreliable">
       <p class="proofread-length-hint muted">{{ histLabel('unreliableProofread') }}</p>
@@ -47,6 +52,7 @@
             *ngFor="let item of filteredProofreadHistoryItemsWithStatus"
             [suggestion]="item.suggestion"
             [lang]="chromeLang"
+            [proofread]="true"
             [readOnly]="item.status !== 'pending'"
             [status]="item.status"
             [loadingExplanation]="!!(item.suggestion.id && explainingSuggestionIds.has(item.suggestion.id))"

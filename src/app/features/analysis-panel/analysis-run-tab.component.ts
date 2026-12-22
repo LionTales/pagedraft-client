@@ -14,11 +14,13 @@ import { LinguisticResultComponent } from './linguistic-result.component';
 import { LiteraryResultComponent } from './literary-result.component';
 import { MarkdownTextComponent } from './markdown-text.component';
 import { TierToggleComponent } from '../../shared/tier-toggle/tier-toggle.component';
+import { KtivModeLockReason, KtivModeToggleComponent } from '../../shared/ktiv-mode-toggle/ktiv-mode-toggle.component';
+import { runString } from '../../core/i18n/run-strings';
 
 @Component({
   selector: 'app-analysis-run-tab',
   standalone: true,
-  imports: [CommonModule, SuggestionCardComponent, LinguisticResultComponent, LiteraryResultComponent, MarkdownTextComponent, TierToggleComponent],
+  imports: [CommonModule, SuggestionCardComponent, LinguisticResultComponent, LiteraryResultComponent, MarkdownTextComponent, TierToggleComponent, KtivModeToggleComponent],
   templateUrl: './analysis-run-tab.component.html',
   styleUrl: './analysis-run-tab.component.scss'
 })
@@ -42,6 +44,8 @@ export class AnalysisRunTabComponent implements OnChanges {
   @Input() bookId: string | null = null;
   @Input() bookLanguage: string | null = null;
   @Input() sceneId: string | null = null;
+  /** Passed to the spelling-mode control; the panel sets it while a whole-book proofread of the book is live. */
+  @Input() ktivLockReason: KtivModeLockReason | null = null;
 
   /**
    * Latest status read for the book's writing-style baseline (null while loading / no book).
@@ -66,6 +70,7 @@ export class AnalysisRunTabComponent implements OnChanges {
    * active model, so it is stale until that re-read.
    */
   @Output() tierChanged = new EventEmitter<void>();
+
 
   @Output() proofreadAccept = new EventEmitter<AnalysisSuggestion>();
   @Output() proofreadDismiss = new EventEmitter<AnalysisSuggestion>();
@@ -234,6 +239,17 @@ export class AnalysisRunTabComponent implements OnChanges {
     const r = this.latestResult;
     if (!r || (r.analysisType || r.type) !== 'Proofread') return false;
     return !!r.proofreadResultUnreliable;
+  }
+
+  /** The shown Proofread result was built under a spelling mode other than the book's current one. */
+  get isProofreadKtivModeStale(): boolean {
+    const r = this.latestResult;
+    return !!r && (r.analysisType || r.type) === 'Proofread' && r.ktivModeStale === true;
+  }
+
+  /** Says the result is mode-stale and that a new Proofread run applies the current mode. */
+  get ktivModeStaleNote(): string {
+    return `${runString(this.chromeLang, 'ktivModeMismatchNote')} ${runString(this.chromeLang, 'ktivModeRerunNote')}`;
   }
 
   get isProofreadWithNoSuggestions(): boolean {

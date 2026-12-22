@@ -24,6 +24,7 @@ import { BookReviewService } from '../../core/services/book-review.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { EMPTY_CHUNK_CLOCK } from '../../core/utils/chunk-eta';
 import { AiTierService } from '../../core/services/ai-tier.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { runString } from '../../core/i18n/run-strings';
 import { AppOverlayService } from '../../core/services/app-overlay.service';
@@ -106,8 +107,11 @@ describe('AnalysisPanelComponent (focused logic)', () => {
   let registryJobs: BehaviorSubject<TrackedJob[]>;
   /** The orchestration service's owned run, same purpose for the SYNC half. */
   let ownedRun: BehaviorSubject<ActiveRunContext | null>;
+  /** The spelling-mode service's landed writes, held open so a spec lands one after the control is gone. */
+  let ktivLanded: Subject<string>;
 
   beforeEach(async () => {
+    ktivLanded = new Subject<string>();
     // `jobById$` is read by the in-panel progress bar (app-job-progress-inline) inside the async banner.
     // Without it on the stub, every async-banner test dies with a TypeError from that grandchild.
     // `jobs$` is a PROPERTY, not a method (the panel derives "is a run in flight for this context?" from
@@ -235,6 +239,7 @@ describe('AnalysisPanelComponent (focused logic)', () => {
           },
         },
         { provide: JobRegistryService, useValue: jobRegistrySpy },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: ktivLanded } },
         // The hosted run tab renders the per-edit-type tier toggle, which injects AiTierService
         // (-> HttpClient). Stubbed so this suite does not fail with a NullInjector error naming HttpClient
         // rather than the grandchild that introduced it.
@@ -323,6 +328,18 @@ describe('AnalysisPanelComponent (focused logic)', () => {
 
     expect(mapped.length).toBe(1);
     expect(mapped[0].suggested).toBe('לשאול');
+  });
+
+  it('mapDtoSuggestions copies ruleId from a checker row and leaves it unset on a model row', () => {
+    const base = makeResultWithSuggestions().suggestions![0];
+    const result = makeResultWithSuggestions({
+      suggestions: [
+        { ...base, id: 'k-1', category: 'ktiv-male', ruleId: 'ktiv-male', orderIndex: 0 },
+        { ...base, id: 'm-1', category: 'word', ruleId: null, orderIndex: 1 },
+      ],
+    });
+    const mapped = (component as any).mapDtoSuggestions(result) as AnalysisSuggestion[];
+    expect(mapped.map(s => s.ruleId)).toEqual(['ktiv-male', undefined]);
   });
 
   describe('whitespace-only stored suggestions are hidden everywhere the panel counts', () => {
@@ -442,6 +459,173 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     (component as any).restoreProofreadStateFromLatestResult();
 
     expect(component['proofreadSuggestions'].length).toBeGreaterThan(0);
+  });
+
+  it('a saved spelling-mode change re-reads the results with a merging read, so their staleness is current', () => {
+    const load = spyOn(component as any, 'loadHistory');
+    component.onKtivModeChanged();
+    expect(load).toHaveBeenCalledOnceWith(true);
+  });
+
+  describe('a spelling-mode write landing on the service', () => {
+    it('re-reads the results for this book with no spelling-mode control mounted', () => {
+      component.selectedAnalysisType = 'LineEdit';
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('app-ktiv-mode-toggle')).toBeNull();
+      const load = spyOn(component as any, 'loadHistory');
+
+      ktivLanded.next('book-1');
+
+      expect(load).toHaveBeenCalledOnceWith(true);
+    });
+
+    it('a write for another book re-reads nothing', () => {
+      const load = spyOn(component as any, 'loadHistory');
+      ktivLanded.next('book-2');
+      expect(load).not.toHaveBeenCalled();
+    });
+
+    it('after a book change, a write landing for the previous book re-reads nothing', () => {
+      component.bookId = 'book-2';
+      component.ngOnChanges({ bookId: new SimpleChange('book-1', 'book-2', false) });
+      const load = spyOn(component as any, 'loadHistory');
+
+      ktivLanded.next('book-1');
+      expect(load).not.toHaveBeenCalled();
+      ktivLanded.next('book-2');
+      expect(load).toHaveBeenCalledOnceWith(true);
+    });
+
+    it('a destroyed panel stops listening', () => {
+      const load = spyOn(component as any, 'loadHistory');
+      fixture.destroy();
+      ktivLanded.next('book-1');
+      expect(load).not.toHaveBeenCalled();
+      expect(ktivLanded.observed).toBeFalse();
+    });
+  });
+
+  describe('the spelling mode is locked while a whole-book proofread of this book is live', () => {
+    function bookRun(status: TrackedJob['status'], bookId = 'book-1'): TrackedJob {
+      return {
+        id: `BP-${bookId}-${status}`,
+        kind: 'book-proofread',
+        bookId,
+        scopeLabel: 'הספר כולו',
+        titleHe: 'הגהת ספר שלם',
+        titleEn: 'Whole-book proofread',
+        status,
+        percent: 0,
+        completedChunks: 0,
+        totalChunks: 3,
+        chunkClock: EMPTY_CHUNK_CLOCK,
+        message: '',
+        startedAt: '2026-08-18T00:00:00.000Z',
+        updatedAt: '2026-08-18T00:00:00.000Z',
+      };
+    }
+
+    function runTabLock(): unknown {
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.directive(AnalysisRunTabComponent)).componentInstance.ktivLockReason;
+    }
+
+    it('locks on a live run of this book and unlocks at its terminal', () => {
+      expect(runTabLock()).toBeNull();
+      registryJobs.next([bookRun('running')]);
+      expect(runTabLock()).toBe('whole-book-proofread');
+      for (const status of ['succeeded', 'failed', 'canceled'] as const) {
+        registryJobs.next([bookRun(status)]);
+        expect(runTabLock()).withContext(status).toBeNull();
+      }
+    });
+
+    it('a pending parent locks too (the run exists before its first chapter)', () => {
+      registryJobs.next([bookRun('pending')]);
+      expect(runTabLock()).toBe('whole-book-proofread');
+    });
+
+    it('another book\'s run, or a chapter proofread of this book, does not lock', () => {
+      registryJobs.next([
+        bookRun('running', 'book-2'),
+        { ...bookRun('running'), id: 'chapter-job', kind: 'proofread', chapterId: 'chap-1', analysisType: 'Proofread' },
+      ]);
+      expect(runTabLock()).toBeNull();
+    });
+
+    it('a book change during the run follows the new book', () => {
+      registryJobs.next([bookRun('running')]);
+      expect(runTabLock()).toBe('whole-book-proofread');
+      component.bookId = 'book-2';
+      expect(runTabLock()).toBeNull();
+    });
+  });
+
+  describe('the server suggestion list is authoritative, an empty one included', () => {
+    // resultText still differs from the document: the model's edits the server withheld by rule.
+    function withheldAll(): AnalysisResultDto {
+      return makeResultWithSuggestions({ resultText: 'Hello friend', suggestions: [] });
+    }
+
+    function withoutList(): AnalysisResultDto {
+      const r = makeResultWithSuggestions({ id: '', resultText: 'Hello friend' });
+      delete (r as Partial<AnalysisResultDto>).suggestions;
+      return r;
+    }
+
+    beforeEach(() => {
+      component.documentText = 'Hello world';
+      component.highlightSuggestionsInDocument = true;
+    });
+
+    it('restore shows zero cards and no highlights for an empty server list', () => {
+      component.latestResult = withheldAll();
+      const emissions: any[][] = [];
+      component.suggestionRangesChange.subscribe((ranges: any[]) => emissions.push(ranges));
+
+      (component as any).restoreProofreadStateFromLatestResult();
+
+      expect(component.proofreadSuggestions).toEqual([]);
+      expect(emissions[emissions.length - 1]).toEqual([]);
+    });
+
+    it('a fresh run result shows zero cards for an empty server list', () => {
+      const result = withheldAll();
+      component.latestResult = result;
+
+      (component as any).applyProofreadOrLineEditResultToRunTab(result);
+
+      expect(component.proofreadSuggestions).toEqual([]);
+    });
+
+    it('a list emptied by the whitespace filter stays empty rather than falling back to the diff', () => {
+      const result = makeResultWithSuggestions({
+        resultText: 'Hello friend',
+        suggestions: [{ ...makeResultWithSuggestions().suggestions![0], id: 'ws', originalText: ' ', suggestedText: '' }],
+      });
+      component.latestResult = result;
+
+      (component as any).restoreProofreadStateFromLatestResult();
+
+      expect(component.proofreadSuggestions).toEqual([]);
+    });
+
+    it('a result with no list (a streaming run built client-side) still diffs resultText on restore', () => {
+      component.latestResult = withoutList();
+
+      (component as any).restoreProofreadStateFromLatestResult();
+
+      expect(component.proofreadSuggestions.map(s => [s.original, s.suggested])).toEqual([['world', 'friend']]);
+    });
+
+    it('a result with no list still diffs resultText on a fresh run result', () => {
+      const result = withoutList();
+      component.latestResult = result;
+
+      (component as any).applyProofreadOrLineEditResultToRunTab(result);
+
+      expect(component.proofreadSuggestions.map(s => [s.original, s.suggested])).toEqual([['world', 'friend']]);
+    });
   });
 
   it('rebuildHistoryFromAllAnalyses filters by historyFilterType and sorts by createdAt', () => {
@@ -3553,6 +3737,7 @@ describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)'
             { jobs$: of([] as TrackedJob[]) },
           ),
         },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -3758,6 +3943,7 @@ describe('AnalysisPanelComponent final-result retry vs a context change (c01)', 
             { jobs$: of([] as TrackedJob[]) },
           ),
         },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -3959,6 +4145,7 @@ describe('AnalysisPanelComponent run-failure banner i18n (c02)', () => {
             { jobs$: of([] as TrackedJob[]) },
           ),
         },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -4111,6 +4298,7 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
             { jobs$: of([] as TrackedJob[]) },
           ),
         },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -4381,6 +4569,7 @@ describe('c01 the registry write outlives the panel (a dispatch that answers aft
         { provide: BookSummaryService, useValue: {} },
         { provide: BookReviewService, useValue: {} },
         { provide: BookProofreadService, useValue: {} },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
