@@ -18,8 +18,9 @@ const LOCK_REASON_KEYS: Record<KtivModeLockReason, RunStringKey> = {
  * (`academy-male`), unchecked keeps the author's spelling (`as-written`). It shows the EFFECTIVE mode, so a
  * book that never chose one shows the app default. Rendered only for a book the server says the mode applies
  * to (a Hebrew book); an English book never reads it. On Hebrew chrome a failed read renders the box disabled
- * in an unknown state, with the failure and a retry. The answer is shared per book through
- * {@link HebrewStyleService}, so every mounted copy shows the same value and a save repaints all of them.
+ * in an unknown state, with the failure and a retry, also over a provisional answer the read left behind.
+ * The answer is shared per book through {@link HebrewStyleService}, so every mounted copy shows the same
+ * value and a save repaints all of them.
  * A choice equal to the app default (`defaultKtivMode`) is stored as null, so the book keeps following the
  * default; any other choice is stored explicitly. A save outlives this control: the service completes it,
  * and a host showing results re-reads them on `HebrewStyleService.landed$`. Unmounting or a book change
@@ -42,9 +43,9 @@ export class KtivModeToggleComponent implements OnChanges, OnDestroy {
    */
   @Input() lockReason: KtivModeLockReason | null = null;
 
-  /** The book's shared answer; null until it is read, and for a book whose read failed. */
+  /** The book's shared answer; null until it is read. Provisional while {@link readFailed}. */
   style: BookHebrewStyleDto | null = null;
-  /** The book's last read failed and no answer has landed since. */
+  /** The book's newest read failed and no newer answer has landed. */
   readFailed = false;
   /** A read of the book is in flight; the retry button is disabled meanwhile. */
   reading = false;
@@ -73,11 +74,11 @@ export class KtivModeToggleComponent implements OnChanges, OnDestroy {
   }
 
   get visible(): boolean {
-    return this.lang === 'he' && !!this.style?.appliesToBook;
+    return this.lang === 'he' && !this.readFailed && !!this.style?.appliesToBook;
   }
 
   get loadFailed(): boolean {
-    return this.lang === 'he' && !this.style && this.readFailed;
+    return this.lang === 'he' && this.readFailed;
   }
 
   get checked(): boolean {

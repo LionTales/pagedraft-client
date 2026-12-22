@@ -88,8 +88,9 @@ describe('HebrewStyleService', () => {
     write.flush(dto());
   });
 
-  it('a read issued before a write and answering after it cannot repaint the book', () => {
+  it('a read issued before a write and answering after it cannot repaint the book, and is no failure', () => {
     const a = mount();
+    const states = readStates();
     const read = reads()[0];
     subs.push(service.setMode('book-1', 'as-written').subscribe());
     http.expectOne(isWrite('book-1')).flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
@@ -97,6 +98,7 @@ describe('HebrewStyleService', () => {
     read.flush(dto({ effectiveKtivMode: 'academy-male' }));
 
     expect(a[a.length - 1]?.effectiveKtivMode).toBe('as-written');
+    expect(states[states.length - 1]).toEqual({ failed: false, reading: false });
   });
 
   it('an older write answering after a newer one cannot repaint the book', () => {
@@ -208,18 +210,80 @@ describe('HebrewStyleService', () => {
     expect(reads('book-2').length).toBe(0);
   });
 
-  it('a read failing while an answer is shown keeps the answer and reports no failure', () => {
-    const a = mount();
+  /** Two overlapping writes whose answers landed newer first; the reconciliation read is left in flight. */
+  function overlappedWrites(): { seen: (BookHebrewStyleDto | null)[]; states: HebrewStyleReadState[] } {
+    const seen = mount();
     const states = readStates();
     reads()[0].flush(dto());
     subs.push(service.setMode('book-1', 'as-written').subscribe());
     subs.push(service.setMode('book-1', 'academy-male').subscribe());
     const [older, newer] = http.match(isWrite('book-1'));
-    older.flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
     newer.flush(dto({ hebrewKtivMode: 'academy-male' }));
+    older.flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
+    expect(states[states.length - 1]).toEqual({ failed: false, reading: true });
+    return { seen, states };
+  }
+
+  it('a failed reconciliation after overlapping writes keeps the answer provisional and reports a failure', () => {
+    const { seen, states } = overlappedWrites();
 
     reads()[0].flush({}, serverError);
-    expect(a[a.length - 1]?.hebrewKtivMode).toBe('academy-male');
+    expect(seen[seen.length - 1]?.effectiveKtivMode).toBe('academy-male');
+    expect(states[states.length - 1]).toEqual({ failed: true, reading: false });
+    mount();
+    expect(reads().length).toBe(0);
+  });
+
+  it('retryRead re-reads a failed reconciliation, and the stored mode replaces the provisional answer', () => {
+    const { seen, states } = overlappedWrites();
+    reads()[0].flush({}, serverError);
+
+    service.retryRead('book-1');
+    const retry = reads();
+    expect(retry.length).toBe(1);
+    expect(states[states.length - 1]).toEqual({ failed: true, reading: true });
+
+    retry[0].flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
+    expect(seen[seen.length - 1]?.effectiveKtivMode).toBe('as-written');
+    expect(states[states.length - 1]).toEqual({ failed: false, reading: false });
+  });
+
+  it('a reconciliation answering an unrecognised mode is a failure too', () => {
+    const { seen, states } = overlappedWrites();
+    reads()[0].flush({ ...dto(), effectiveKtivMode: 'something-else' });
+    expect(seen[seen.length - 1]?.effectiveKtivMode).toBe('academy-male');
+    expect(states[states.length - 1]).toEqual({ failed: true, reading: false });
+  });
+
+  it('a write landing after a failed reconciliation is the stored mode and clears the failure', () => {
+    const { seen, states } = overlappedWrites();
+    reads()[0].flush({}, serverError);
+    subs.push(service.setMode('book-1', 'as-written').subscribe());
+    http.expectOne(isWrite('book-1')).flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
+
+    expect(seen[seen.length - 1]?.effectiveKtivMode).toBe('as-written');
+    expect(states[states.length - 1]).toEqual({ failed: false, reading: false });
+    expect(reads().length).toBe(0);
+  });
+
+  it('a write issued during the reconciliation and landing before it fails leaves no failure', () => {
+    const { seen, states } = overlappedWrites();
+    subs.push(service.setMode('book-1', 'as-written').subscribe());
+    http.expectOne(isWrite('book-1')).flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
+
+    reads()[0].flush({}, serverError);
+    expect(seen[seen.length - 1]?.effectiveKtivMode).toBe('as-written');
+    expect(states[states.length - 1]).toEqual({ failed: false, reading: false });
+  });
+
+  it('a first read failing after a write issued after it landed keeps the write\'s answer and reports no failure', () => {
+    const a = mount();
+    const states = readStates();
+    subs.push(service.setMode('book-1', 'as-written').subscribe());
+    http.expectOne(isWrite('book-1')).flush(dto({ hebrewKtivMode: 'as-written', effectiveKtivMode: 'as-written' }));
+
+    reads()[0].flush({}, serverError);
+    expect(a[a.length - 1]?.effectiveKtivMode).toBe('as-written');
     expect(states[states.length - 1]).toEqual({ failed: false, reading: false });
   });
 
@@ -254,9 +318,18 @@ describe('HebrewStyleService', () => {
     expect(a[a.length - 1]?.defaultKtivMode).toBe('as-written');
   });
 
-  it('an answer whose effective mode is unrecognised is ignored', () => {
+  it('a first answer whose effective mode is unrecognised is ignored and reported as a retryable failure', () => {
     const a = mount();
+    const states = readStates();
     reads()[0].flush({ ...dto(), effectiveKtivMode: 'something-else' });
     expect(a[a.length - 1]).toBeNull();
+    expect(states[states.length - 1]).toEqual({ failed: true, reading: false });
+
+    service.retryRead('book-1');
+    const retry = reads();
+    expect(retry.length).toBe(1);
+    retry[0].flush(dto());
+    expect(a[a.length - 1]?.effectiveKtivMode).toBe('academy-male');
+    expect(states[states.length - 1]).toEqual({ failed: false, reading: false });
   });
 });

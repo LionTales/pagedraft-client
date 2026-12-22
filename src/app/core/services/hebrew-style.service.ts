@@ -4,8 +4,10 @@ import { BookHebrewStyleDto, HebrewKtivMode, normalizeHebrewKtivMode } from '../
 import { BookService } from './book.service';
 
 /**
- * A book's read, apart from its answer. `failed`: the last read failed and no answer has landed since; it is
- * never an answer and clears when one lands. `reading`: a read is in flight.
+ * A book's read, apart from its answer. `failed`: the newest read settled without a usable answer and no
+ * answer issued after it has landed; it clears when one lands. An answer held from before that read is then
+ * provisional, since the server may hold another mode, so a host shows the failure and its retry instead.
+ * `reading`: a read is in flight.
  */
 export interface HebrewStyleReadState {
   readonly failed: boolean;
@@ -20,7 +22,7 @@ interface BookStyleChannel {
   watchers: number;
   /** Monotonic stamp handed to every request for the book, reads and writes alike. */
   seq: number;
-  /** Stamp of the answer in {@link answer$}; an answer older than it never repaints. */
+  /** Stamp of the answer in {@link answer$}, 0 before one; an answer older than it never repaints. */
   acceptedStamp: number;
   pending: number;
   /** A write was issued while another was outstanding; the book is read again once every write settles. */
@@ -38,9 +40,9 @@ interface BookStyleChannel {
  * a newer one. Per-control state (saving, a failed save) stays in the control that made the call.
  * A write runs to its end whatever its caller does, repainting every watcher and reaching {@link landed$};
  * two writes that overlap may commit in either order on the server, so once both settle the book is read
- * again. A failed read is kept per book on {@link readState}, never as an answer, and {@link retryRead}
- * reads again. The entry for a book lives while a control watches it or a request is outstanding, so a
- * later visit always reads again.
+ * again. A read that fails or answers an unrecognised mode is kept per book on {@link readState}, never as
+ * an answer, and {@link retryRead} reads again. The entry for a book lives while a control watches it or a
+ * request is outstanding, so a later visit always reads again.
  */
 @Injectable({ providedIn: 'root' })
 export class HebrewStyleService {
@@ -57,8 +59,8 @@ export class HebrewStyleService {
 
   /**
    * The book's current answer: null until the first read lands, then every accepted read and write. A watch
-   * of a book with no answer, no read in flight and no failed read starts the read; a failed read leaves
-   * null and is reported on {@link readState}.
+   * of a book with no answer, no read in flight and no failed read starts the read; a failed read is
+   * reported on {@link readState}, never as an answer.
    */
   watch(bookId: string): Observable<BookHebrewStyleDto | null> {
     return new Observable<BookHebrewStyleDto | null>((subscriber) => {
@@ -89,8 +91,8 @@ export class HebrewStyleService {
   }
 
   /**
-   * Reads a book whose last read failed again. A no-op while a read for the book is in flight, when the book
-   * has an answer or no read failed, and when nobody watches the book.
+   * Reads a book whose last read failed again, also when it holds a provisional answer. A no-op while a read
+   * for the book is in flight, when no read failed, and when nobody watches the book.
    */
   retryRead(bookId: string): void {
     const channel = this.channels.get(bookId);
@@ -145,16 +147,16 @@ export class HebrewStyleService {
   private startRead(bookId: string, channel: BookStyleChannel): void {
     const stamp = ++channel.seq;
     setReadState(channel, { failed: channel.readState$.value.failed, reading: true });
+    // The read failed unless it, or a request issued after it, left an accepted answer: an error, an
+    // unrecognised answer and a cached answer older than the read all count as failed.
+    const settle = () => {
+      channel.read = null;
+      setReadState(channel, { failed: channel.acceptedStamp < stamp, reading: false });
+    };
     const read = this.books.getHebrewStyle(bookId).subscribe({
       next: (dto) => this.accept(bookId, channel, stamp, dto),
-      error: () => {
-        channel.read = null;
-        setReadState(channel, { failed: channel.answer$.value === null, reading: false });
-      },
-      complete: () => {
-        channel.read = null;
-        setReadState(channel, { failed: channel.readState$.value.failed, reading: false });
-      },
+      error: settle,
+      complete: settle,
     });
     // A source that settles synchronously has already run its callbacks; keep only a read still in flight.
     if (!read.closed) channel.read = read;

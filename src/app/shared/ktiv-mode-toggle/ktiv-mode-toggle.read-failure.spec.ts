@@ -326,6 +326,81 @@ describe('KtivModeToggleComponent with the real HebrewStyleService: a failed rea
     });
   });
 
+  describe('(6a) the first answer names an unrecognised mode', () => {
+    it('shows the failure with its retry, and the answer to the retry replaces it', () => {
+      const control = mount();
+      answer(books.reads[0], { ...style(), effectiveKtivMode: 'something-else' as HebrewKtivMode });
+      expectFailureShown(control);
+
+      click(control);
+      expect(books.reads.length).toBe(2);
+      answer(books.reads[1], AS_WRITTEN);
+      control.detectChanges();
+      expect(q(control, 'ktiv-mode-load-failed')).toBeNull();
+      expect(box(control).checked).toBeFalse();
+    });
+  });
+
+  describe('(6b) the read after two overlapping writes fails', () => {
+    /** A control showing academy-male from writes that landed newer first; the re-read is held open. */
+    function overlapped(): ComponentFixture<KtivModeToggleComponent> {
+      const control = mount();
+      answer(books.reads[0], style());
+      subs.push(service.setMode('book-1', 'as-written').subscribe());
+      subs.push(service.setMode('book-1', 'academy-male').subscribe());
+      answer(books.writes[1], style({ hebrewKtivMode: 'academy-male' }));
+      answer(books.writes[0], AS_WRITTEN);
+      control.detectChanges();
+      expect(books.reads.length).toBe(2);
+      expect(box(control).checked).toBeTrue();
+      return control;
+    }
+
+    it('shows the failure in place of the provisional box, and a retry shows the stored mode', () => {
+      const control = overlapped();
+      fail(books.reads[1]);
+      expectFailureShown(control);
+
+      click(control);
+      expect(books.reads.length).toBe(3);
+      expectFailureShown(control, true);
+      answer(books.reads[2], AS_WRITTEN);
+      control.detectChanges();
+      expect(q(control, 'ktiv-mode-load-failed')).toBeNull();
+      expect(box(control).checked).toBeFalse();
+    });
+
+    it('a second control joining the failure shows it too, and its retry reads once for both', () => {
+      const first = overlapped();
+      fail(books.reads[1]);
+      const second = mount();
+      expect(books.reads.length).toBe(2);
+      expectFailureShown(second);
+
+      click(second);
+      first.componentInstance.retryRead();
+      expect(books.reads.length).toBe(3);
+      answer(books.reads[2], AS_WRITTEN);
+      first.detectChanges();
+      second.detectChanges();
+      expect(box(first).checked).toBeFalse();
+      expect(box(second).checked).toBeFalse();
+    });
+
+    it('as the last watcher leaving during it: the re-read is cancelled and a later visit reads again', () => {
+      const control = overlapped();
+      const reconcile = books.reads[1];
+      control.destroy();
+      expect(reconcile.cancelled).toBeTrue();
+
+      const again = mount();
+      expect(books.reads.length).toBe(3);
+      answer(books.reads[2], AS_WRITTEN);
+      again.detectChanges();
+      expect(box(again).checked).toBeFalse();
+    });
+  });
+
   describe('(6) teardown during the retry', () => {
     it('as the last watcher: no throw, the read is cancelled, and a later visit reads again', () => {
       const control = failedControl();

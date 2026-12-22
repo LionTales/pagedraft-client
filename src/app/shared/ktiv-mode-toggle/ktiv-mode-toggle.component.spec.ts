@@ -425,14 +425,29 @@ describe('KtivModeToggleComponent', () => {
       expect(service.retried).toEqual([]);
     });
 
-    it('an answer replaces the failure with the box', () => {
+    it('an answer that clears the failure replaces it with the box', () => {
       bind('book-1', 'he');
       service.readState$.next({ failed: true, reading: false });
       fixture.detectChanges();
       service.answer$.next(style());
+      service.readState$.next({ failed: false, reading: false });
       fixture.detectChanges();
       expect(q('ktiv-mode-load-failed')).toBeNull();
       expect(box().checked).toBeTrue();
+    });
+
+    it('over a provisional answer: the failure and its retry show, never the box', () => {
+      bind('book-1', 'he');
+      service.answer$.next(style());
+      fixture.detectChanges();
+      expect(box().checked).toBeTrue();
+
+      service.readState$.next({ failed: true, reading: false });
+      fixture.detectChanges();
+      expect(q('ktiv-mode-toggle')).toBeNull();
+      expect(q('ktiv-mode-load-failed')).not.toBeNull();
+      (q('ktiv-mode-retry') as HTMLButtonElement).click();
+      expect(service.retried).toEqual(['book-1']);
     });
 
     it('a non-Hebrew chrome renders nothing', () => {
