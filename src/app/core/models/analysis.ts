@@ -32,6 +32,11 @@ export interface AnalysisResultDto {
    * .../analyze`); true only on a read-back route (`getHistory`, `getByJob`).
    */
   characterRegisterStale?: boolean;
+  /**
+   * True on a Hebrew Proofread result built under a spelling mode other than the book's current one. Computed
+   * at read time; false on a fresh result and on every other type or language.
+   */
+  ktivModeStale?: boolean;
   /** Active/Archived status of this analysis result. */
   status?: string | null;
   /** Server-side suggestions for this analysis run (Proofread and Line Edit). */
@@ -166,6 +171,7 @@ export interface AnalysisSuggestion {
   contextBefore?: string;
   contextAfter?: string;
   stale?: boolean;
+  ruleId?: string | null;
 }
 
 /**
@@ -194,6 +200,8 @@ export interface AnalysisSuggestionDto {
   orderIndex: number;
   contextBefore?: string | null;
   contextAfter?: string | null;
+  /** The deterministic rule that produced this suggestion; null for a model suggestion. */
+  ruleId?: string | null;
 }
 
 export interface AnalysisProgressDto {

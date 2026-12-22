@@ -2,6 +2,32 @@ import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { AnalysisSuggestion, isConsistencySuggestion } from '../../core/models/analysis';
 import { getSuggestionDiffFragments, DiffFragment } from '../../core/utils/proofread-diff';
+import { RunStringKey, runString } from '../../core/i18n/run-strings';
+
+/**
+ * The label of every Category a Proofread suggestion can carry: the API's `HebrewRuleRegistry` rule ids and
+ * edit-class codes, the two vocabularies of one Category field. Must hold every id and code that registry
+ * lists. The class code `ktiv` is any vav/yod spelling change, so it takes the neutral spelling label;
+ * `ktiv-male` is the Academy full-spelling rule. A code missing here shows no chip on a Proofread card.
+ */
+const PROOFREAD_CATEGORY_KEYS: Readonly<Record<string, RunStringKey>> = {
+  'ktiv-male': 'categoryKtiv',
+  'ktiv-consistency': 'categoryKtivConsistency',
+  'shape-final-letter': 'categoryOrt',
+  'niqqud-preserve': 'categoryNiqqud',
+  'maqaf-preserve': 'categoryMaqaf',
+  'maqaf-typographic': 'categoryMaqaf',
+  niqqud: 'categoryNiqqud',
+  maqaf: 'categoryMaqaf',
+  quote: 'categoryQuote',
+  ktiv: 'categorySpelling',
+  spc: 'categorySpc',
+  pun: 'categoryPun',
+  dup: 'categoryDup',
+  ort: 'categoryOrt',
+  rewrite: 'categoryRewrite',
+  word: 'categoryWord'
+};
 
 /**
  * Localized labels for the consistency sub-categories (he/en). Hoisted to a module-level const so
@@ -39,8 +65,8 @@ const CONSISTENCY_SUB_LABELS: Record<'he' | 'en', Record<string, string>> = {
         <span
           class="suggestion-category"
           [ngClass]="'suggestion-category category-' + (suggestion.category || '').toLowerCase() + ' kind-' + kindClass"
-          *ngIf="suggestion.category">
-          {{ getCategoryLabel(suggestion.category) }}
+          *ngIf="categoryLabel as label">
+          {{ label }}
         </span>
         <span class="sev-meta" *ngIf="!navigateOnly && hasChange">
           <span class="sev-dot" aria-hidden="true"></span>
@@ -452,6 +478,8 @@ export class SuggestionCardComponent implements OnChanges {
   @Input() suggestion!: AnalysisSuggestion;
   /** Display language for localized labels such as category chips. Defaults to 'en' so all existing usages are unaffected. */
   @Input() lang: 'he' | 'en' = 'en';
+  /** True on a Proofread card: its chip reads the Proofread vocabulary and shows only for a known code. */
+  @Input() proofread = false;
   /** When true, show status badge (Accepted/Dismissed) and hide action buttons. Used in History tab. */
   @Input() readOnly = false;
   /** In read-only mode: 'accepted' | 'dismissed' | 'reverted' | 'pending'. */
@@ -616,11 +644,24 @@ export class SuggestionCardComponent implements OnChanges {
     return map[this.status ?? 'pending'] ?? map['pending'];
   }
 
-  getCategoryLabel(category: string): string {
+  /** The chip's text, or null when the card shows no chip. */
+  get categoryLabel(): string | null {
+    return this.suggestion?.category ? this.getCategoryLabel(this.suggestion.category) : null;
+  }
+
+  /**
+   * A Proofread card labels only the Proofread vocabulary, in the card's language, and returns null for any
+   * other code. Every other card labels the consistency sub-categories in its language and the line-edit
+   * categories in English, falling back to the raw code.
+   */
+  getCategoryLabel(category: string): string | null {
     const key = (category || '').toLowerCase();
 
-    // Localized labels for the consistency sub-categories (he/en); module-level const (see top of file)
-    // so the dictionary is not rebuilt on every call.
+    if (this.proofread) {
+      const runKey = Object.prototype.hasOwnProperty.call(PROOFREAD_CATEGORY_KEYS, key) ? PROOFREAD_CATEGORY_KEYS[key] : undefined;
+      return runKey ? runString(this.lang, runKey) : null;
+    }
+
     if (key in CONSISTENCY_SUB_LABELS[this.lang]) {
       return CONSISTENCY_SUB_LABELS[this.lang][key];
     }
@@ -636,7 +677,6 @@ export class SuggestionCardComponent implements OnChanges {
       style: 'Style'
     };
 
-    // Fallback to English mapping or the raw key.
     return enLabels[key] ?? category;
   }
 }

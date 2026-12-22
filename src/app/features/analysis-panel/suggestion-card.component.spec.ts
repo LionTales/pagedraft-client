@@ -158,6 +158,94 @@ describe('SuggestionCardComponent', () => {
     });
   });
 
+  describe('Proofread category chip', () => {
+    // The API's whole Proofread Category vocabulary: the six HebrewRuleRegistry rule ids, then its ten edit-class codes.
+    const PROOFREAD_VOCABULARY: ReadonlyArray<{ code: string; he: string; en: string }> = [
+      { code: 'ktiv-male', he: 'כתיב מלא', en: 'Full spelling' },
+      { code: 'ktiv-consistency', he: 'עקביות הכתיב', en: 'Spelling consistency' },
+      { code: 'shape-final-letter', he: 'אות סופית', en: 'Final letter form' },
+      { code: 'niqqud-preserve', he: 'ניקוד', en: 'Niqqud' },
+      { code: 'maqaf-preserve', he: 'מקף', en: 'Maqaf' },
+      { code: 'maqaf-typographic', he: 'מקף', en: 'Maqaf' },
+      { code: 'niqqud', he: 'ניקוד', en: 'Niqqud' },
+      { code: 'maqaf', he: 'מקף', en: 'Maqaf' },
+      { code: 'quote', he: 'מירכאות', en: 'Quotation marks' },
+      { code: 'ktiv', he: 'כתיב', en: 'Spelling' },
+      { code: 'spc', he: 'רווחים', en: 'Spacing' },
+      { code: 'pun', he: 'פיסוק', en: 'Punctuation' },
+      { code: 'dup', he: 'מילה כפולה', en: 'Repeated word' },
+      { code: 'ort', he: 'אות סופית', en: 'Final letter form' },
+      { code: 'rewrite', he: 'ניסוח מחדש', en: 'Rewrite' },
+      { code: 'word', he: 'מילה', en: 'Word' },
+    ];
+
+    function renderProofreadChip(category: string | undefined, lang: 'he' | 'en', ruleId?: string | null): HTMLElement | null {
+      component.suggestion = buildSuggestion({ id: 'pf-1', original: 'כול', suggested: 'כל', category, ruleId });
+      component.lang = lang;
+      component.proofread = true;
+      component.ngOnChanges({ suggestion: new SimpleChange(undefined, component.suggestion, true) });
+      fixture.detectChanges();
+      return fixture.debugElement.query(By.css('.suggestion-category'))?.nativeElement ?? null;
+    }
+
+    it('covers sixteen distinct codes', () => {
+      expect(new Set(PROOFREAD_VOCABULARY.map(row => row.code)).size).toBe(16);
+    });
+
+    for (const row of PROOFREAD_VOCABULARY) {
+      for (const lang of ['he', 'en'] as const) {
+        it(`labels ${row.code} as "${row[lang]}" in ${lang}`, () => {
+          const chip = renderProofreadChip(row.code, lang);
+          expect(chip).withContext(row.code).not.toBeNull();
+          expect(chip!.textContent!.trim()).toBe(row[lang]);
+        });
+      }
+    }
+
+    it('labels the classifier ktiv class and the Academy ktiv-male rule differently in both languages', () => {
+      for (const lang of ['he', 'en'] as const) {
+        const broad = renderProofreadChip('ktiv', lang)!.textContent!.trim();
+        const academy = renderProofreadChip('ktiv-male', lang)!.textContent!.trim();
+        expect(broad).withContext(lang).not.toBe(academy);
+      }
+    });
+
+    it('reads an upper-case code as its lower-case code', () => {
+      expect(renderProofreadChip('PUN', 'en')!.textContent!.trim()).toBe('Punctuation');
+    });
+
+    for (const lang of ['he', 'en'] as const) {
+      it(`shows no chip for an unknown code in ${lang}`, () => {
+        expect(renderProofreadChip('not-a-proofread-code', lang)).toBeNull();
+      });
+
+      it(`shows no chip for an inherited object key in ${lang}`, () => {
+        expect(renderProofreadChip('constructor', lang)).toBeNull();
+      });
+
+      it(`shows no chip for a line-edit category on a Proofread card in ${lang}`, () => {
+        expect(renderProofreadChip('style', lang)).toBeNull();
+      });
+
+      it(`labels a stored ktiv-male row that carries no ruleId in ${lang}`, () => {
+        const chip = renderProofreadChip('ktiv-male', lang, undefined);
+        expect(chip!.textContent!.trim()).toBe(lang === 'he' ? 'כתיב מלא' : 'Full spelling');
+      });
+
+      it(`shows no chip for a stored row with no category in ${lang}`, () => {
+        expect(renderProofreadChip(undefined, lang)).toBeNull();
+      });
+    }
+
+    it('keeps the line-edit and consistency labels on a card that is not a Proofread card', () => {
+      component.proofread = false;
+      component.lang = 'he';
+      expect(component.getCategoryLabel('style')).toBe('Style');
+      expect(component.getCategoryLabel('consistency-pov')).toBe('נקודת מבט');
+      expect(component.getCategoryLabel('pun')).toBe('pun');
+    });
+  });
+
   // =========================================================================
   // navigate-only: clicking Show emits showInDocument with the suggestion
   // =========================================================================
