@@ -5,6 +5,7 @@ import { NEVER } from 'rxjs';
 import { AnalysisRunTabComponent } from './analysis-run-tab.component';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
 import { AiTierService } from '../../core/services/ai-tier.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import {
   ANALYSIS_TYPE_LABELS,
   AnalysisResultDto,
@@ -12,6 +13,7 @@ import {
   CHAPTER_RECAP_RELATIONSHIP,
 } from '../../core/models/analysis';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
+import { RUN_STRINGS_EN, RUN_STRINGS_HE } from '../../core/i18n/run-strings';
 
 function makeLinguisticResult(
   structuredResult: string | null,
@@ -93,6 +95,7 @@ describe('AnalysisRunTabComponent', () => {
       providers: [
         // Linguistic results never parse as Line Edit; stub keeps the test isolated.
         { provide: LineEditParserService, useValue: { getLineEdit: () => null } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         // The run tab hosts the per-edit-type tier toggle, which injects AiTierService (-> HttpClient).
         // Without this stub every test in this suite fails with a NullInjector error naming HttpClient
         // rather than the child that introduced it.
@@ -119,6 +122,85 @@ describe('AnalysisRunTabComponent', () => {
   function query(selector: string) {
     return fixture.debugElement.query(By.css(selector));
   }
+
+  describe('spelling mode', () => {
+    function proofread(overrides: Partial<AnalysisResultDto> = {}): AnalysisResultDto {
+      return {
+        id: 'r-pr',
+        chapterId: 'chap-1',
+        jobId: null,
+        type: 'Proofread',
+        analysisType: 'Proofread',
+        resultText: 'text',
+        createdAt: new Date().toISOString(),
+        language: 'he',
+        suggestions: [],
+        ...overrides,
+      } as AnalysisResultDto;
+    }
+
+    it('mounts the spelling-mode control beside the tier toggle on Proofread, bound to the book', () => {
+      component.bookId = 'book-1';
+      component.bookLanguage = 'he';
+      component.selectedAnalysisType = 'Proofread';
+      fixture.detectChanges();
+
+      const controls = fixture.debugElement.queryAll(By.css('app-ktiv-mode-toggle'));
+      expect(controls.length).toBe(1);
+      expect(controls[0].componentInstance.bookId).toBe('book-1');
+      expect(controls[0].componentInstance.bookLanguage).toBe('he');
+      expect(controls[0].nativeElement.previousElementSibling.tagName.toLowerCase()).toBe('app-tier-toggle');
+    });
+
+    it('hands the panel\'s lock reason to the spelling-mode control, and null when there is none', () => {
+      component.bookId = 'book-1';
+      component.selectedAnalysisType = 'Proofread';
+      component.ktivLockReason = 'whole-book-proofread';
+      fixture.detectChanges();
+      expect(query('app-ktiv-mode-toggle').componentInstance.lockReason).toBe('whole-book-proofread');
+
+      component.ktivLockReason = null;
+      fixture.detectChanges();
+      expect(query('app-ktiv-mode-toggle').componentInstance.lockReason).toBeNull();
+    });
+
+    it('does not mount it for any other edit type', () => {
+      component.bookId = 'book-1';
+      component.selectedAnalysisType = 'LineEdit';
+      fixture.detectChanges();
+      expect(query('app-ktiv-mode-toggle')).toBeNull();
+    });
+
+    it('notes a Proofread result built under the other spelling mode and says to run Proofread again, in the book\'s language and direction', () => {
+      component.bookLanguage = 'he';
+      component.selectedAnalysisType = 'Proofread';
+      component.latestResult = proofread({ ktivModeStale: true });
+      fixture.detectChanges();
+
+      const note = query('[data-testid="ktiv-mode-stale-note"]');
+      expect(note).not.toBeNull();
+      expect(note.nativeElement.getAttribute('dir')).toBe('rtl');
+      expect(note.nativeElement.textContent.trim()).toBe(`${RUN_STRINGS_HE.ktivModeMismatchNote} ${RUN_STRINGS_HE.ktivModeRerunNote}`);
+    });
+
+    it('shows no note on a result built under the current mode', () => {
+      component.selectedAnalysisType = 'Proofread';
+      component.latestResult = proofread({ ktivModeStale: false });
+      fixture.detectChanges();
+      expect(query('[data-testid="ktiv-mode-stale-note"]')).toBeNull();
+    });
+
+    it('a Hebrew result under English chrome shows the English note, left to right (the note follows the book language)', () => {
+      component.bookLanguage = 'en';
+      component.selectedAnalysisType = 'Proofread';
+      component.latestResult = proofread({ language: 'he', ktivModeStale: true });
+      fixture.detectChanges();
+
+      const note = query('[data-testid="ktiv-mode-stale-note"]');
+      expect(note.nativeElement.getAttribute('dir')).toBe('ltr');
+      expect(note.nativeElement.textContent.trim()).toBe(`${RUN_STRINGS_EN.ktivModeMismatchNote} ${RUN_STRINGS_EN.ktivModeRerunNote}`);
+    });
+  });
 
   describe('per-edit-type tier toggle', () => {
     it('mounts one toggle bound to the book and to the CURRENTLY selected analysis type', () => {
@@ -449,6 +531,23 @@ describe('AnalysisRunTabComponent', () => {
       expect(query('[data-testid="run-markdown-result"]')).toBeNull();
       expect(query('.suggestions-block')).not.toBeNull();
     });
+
+    for (const [lang, label] of [['he', 'רווחים'], ['en', 'Spacing']] as const) {
+      it(`a Proofread card labels its class code in the book language (${lang}) and hides an unknown code`, () => {
+        component.bookLanguage = lang;
+        component.latestResult = makeProofreadResult({ proofreadResultUnreliable: false, language: lang });
+        component.selectedAnalysisType = 'Proofread';
+        component.proofreadSuggestions = [
+          { id: 'p-1', original: 'a  b', suggested: 'a b', category: 'spc', startOffset: 0, endOffset: 4 },
+          { id: 'p-2', original: 'teh', suggested: 'the', category: 'spelling', startOffset: 5, endOffset: 8 },
+        ];
+        component.streamingText = '';
+        fixture.detectChanges();
+
+        const chips = fixture.debugElement.queryAll(By.css('.suggestions-block .suggestion-category'));
+        expect(chips.map(c => c.nativeElement.textContent.trim())).toEqual([label]);
+      });
+    }
   });
 
   describe('consistency suggestions in Run tab', () => {
@@ -726,6 +825,52 @@ describe('AnalysisRunTabComponent', () => {
       const finalizing = query('.proofread-finalizing');
       expect(finalizing).not.toBeNull();
       expect(finalizing.nativeElement.textContent).toContain('Finalizing');
+    });
+
+    // A result whose suggestion list was over the server's cap arrives with no list (or, in academy-male, the
+    // deterministic spelling checker's cards alone), a resultText that differs from the input, and the
+    // unreliable flag. It must read as the unreliable warning, never as a clean pass or an ordinary short run.
+    it('CAPPED + empty list: the unreliable warning renders and "looks clean" does NOT', () => {
+      component.bookLanguage = 'en';
+      component.latestResult = makeProofreadResult({
+        proofreadResultUnreliable: true,
+        resultText: 'A rewritten section whose edits were too many to review.',
+      });
+      component.selectedAnalysisType = 'Proofread';
+      component.proofreadSuggestions = [];
+      component.streamingText = '';
+      fixture.detectChanges();
+
+      expect(component.isProofreadWithNoSuggestions).toBe(true);
+      expect(query('.proofread-length-hint').nativeElement.textContent)
+        .toContain(component.runLabel('unreliableProofread'));
+      expect(query('.proofread-all-good')).toBeNull();
+      expect(query('[data-testid="run-markdown-result"]')).toBeNull();
+    });
+
+    it('CAPPED + only the spelling checker\'s cards: the warning renders, the cards and "looks clean" do NOT', () => {
+      component.bookLanguage = 'en';
+      component.latestResult = makeProofreadResult({ proofreadResultUnreliable: true, resultText: 'Rewritten.' });
+      component.selectedAnalysisType = 'Proofread';
+      component.proofreadSuggestions = [{ ...oneSuggestion, category: 'KtivMale' }];
+      component.streamingText = '';
+      fixture.detectChanges();
+
+      expect(query('.proofread-length-hint')).not.toBeNull();
+      expect(suggestionCards().length).toBe(0);
+      expect(query('.proofread-all-good')).toBeNull();
+    });
+
+    it('CLEAN control for the capped cells: the same empty list on a reliable result says "looks clean"', () => {
+      component.bookLanguage = 'en';
+      component.latestResult = makeProofreadResult({ proofreadResultUnreliable: false, resultText: 'Clean text.' });
+      component.selectedAnalysisType = 'Proofread';
+      component.proofreadSuggestions = [];
+      component.streamingText = '';
+      fixture.detectChanges();
+
+      expect(query('.proofread-all-good').nativeElement.textContent).toContain(component.runLabel('noChangesNeeded'));
+      expect(query('.proofread-length-hint')).toBeNull();
     });
 
     it('FINALIZING cleared: once finalizing ends with no suggestions, "looks clean" renders', () => {

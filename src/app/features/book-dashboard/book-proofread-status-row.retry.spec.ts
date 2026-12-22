@@ -9,11 +9,12 @@
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, NEVER } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 
 import { BookProofreadStatusRowComponent } from './book-proofread-status-row.component';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob, TrackMeta } from '../../core/services/job-registry.service';
 import {
   BookProofreadFailedChapter, BookProofreadStatusDto, StartBookProofreadResponse,
@@ -112,6 +113,7 @@ describe('BookProofreadStatusRowComponent: retry the failed chapters (c20)', () 
     await TestBed.configureTestingModule({
       imports: [BookProofreadStatusRowComponent],
       providers: [
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         { provide: BookProofreadService, useValue: service },
         { provide: JobRegistryService, useValue: registry },
       ],

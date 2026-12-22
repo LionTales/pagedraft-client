@@ -25,6 +25,12 @@ export interface StartBookProofreadResponse {
   estimatedChunks: number;
   /** Estimated wall-clock seconds for the whole run. */
   estimatedSeconds: number;
+  /**
+   * True only when THIS request created the run `jobId` names; false when `started === true` hands back a
+   * run already in flight. Absent from an API that predates the field, so read only `created === true`
+   * as "this request's run".
+   */
+  created?: boolean;
 }
 
 /**

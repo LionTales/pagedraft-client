@@ -10,6 +10,7 @@ import { LinguisticResultComponent } from './linguistic-result.component';
 import { LiteraryResultComponent } from './literary-result.component';
 import { MarkdownTextComponent } from './markdown-text.component';
 import { resolveCardLang } from './card-lang';
+import { runString } from '../../core/i18n/run-strings';
 
 @Component({
   selector: 'app-analysis-history-tab',
@@ -71,6 +72,11 @@ export class AnalysisHistoryTabComponent implements OnChanges {
   /** Book-scoped chrome language ('he' default, 'en' for an English book). */
   get chromeLang(): 'he' | 'en' {
     return (this.bookLanguage?.trim().toLowerCase() || 'he').startsWith('en') ? 'en' : 'he';
+  }
+
+  /** Same sentence the Run tab shows for a result built under another spelling mode. */
+  get ktivModeStaleNote(): string {
+    return runString(this.chromeLang, 'ktivModeMismatchNote');
   }
 
   /** Localized History-tab chrome strings (he default, en fallback). Keeps he/en parity. */
@@ -164,15 +170,21 @@ export class AnalysisHistoryTabComponent implements OnChanges {
       suggested: dto.suggestedText,
       reason: dto.reason ?? undefined,
       category: dto.category ?? undefined,
+      ruleId: dto.ruleId ?? undefined,
       explanation: dto.explanation ?? undefined,
       outcome: dto.outcome ?? undefined
     }));
   }
 
+  /**
+   * A result carrying a `suggestions` array shows the server's list as sent, an empty one included: the
+   * server withholds suggestions by rule while `resultText` keeps the model's raw edits. Only a result with
+   * no list (a streaming run's client-built row) is diffed here.
+   */
   get proofreadSuggestionsForHistory(): AnalysisSuggestion[] {
     const current = this.currentHistoryItem;
     if (!current || (current.analysisType || current.type) !== 'Proofread') return [];
-    if (current.suggestions && current.suggestions.length) {
+    if (Array.isArray(current.suggestions)) {
       return this.mapDtoSuggestionsForHistory(current);
     }
     if (!current.resultText) return [];

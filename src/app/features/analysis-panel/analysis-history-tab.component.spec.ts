@@ -1,10 +1,12 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { AnalysisHistoryTabComponent } from './analysis-history-tab.component';
-import { ANALYSIS_TYPES, ANALYSIS_TYPE_LABELS, AnalysisResultDto } from '../../core/models/analysis';
+import { ANALYSIS_TYPES, ANALYSIS_TYPE_LABELS, AnalysisResultDto, AnalysisSuggestionDto } from '../../core/models/analysis';
 import { LinguisticAnalysis } from '../../core/models/language-engine';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
 import { SuggestionKeyService } from '../../core/services/suggestion-key.service';
+import { proofreadDiff } from '../../core/utils/proofread-diff';
+import { runString } from '../../core/i18n/run-strings';
 
 
 function makeLinguisticResult(
@@ -462,6 +464,24 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
 
       expect(fixture.debugElement.query(By.css('.proofread-length-hint'))).toBeNull();
     });
+
+    it('an empty server list shows no suggestions even when resultText differs from the document', () => {
+      component.documentText = 'teh dropped raw text';
+      loadResult(makeProofreadResult({ suggestions: [] }));
+
+      expect(component.proofreadSuggestionsForHistory).toEqual([]);
+    });
+
+    it('a result with no list (a streaming run built client-side) is diffed against the document', () => {
+      component.documentText = 'teh dropped raw text';
+      const result = makeProofreadResult({ id: '' });
+      delete (result as Partial<AnalysisResultDto>).suggestions;
+      loadResult(result);
+
+      const shown = component.proofreadSuggestionsForHistory;
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(proofreadDiff('teh dropped raw text', 'the dropped raw text'));
+    });
   });
 
   describe('linguistic-view section visibility', () => {
@@ -672,7 +692,7 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
   // not the default English.
 
   describe('f01: proofread history card renders Hebrew labels for a Hebrew book', () => {
-    function makeProofreadResultWithSuggestion(language: string): AnalysisResultDto {
+    function makeProofreadResultWithSuggestion(language: string, suggestion: Partial<AnalysisSuggestionDto> = {}): AnalysisResultDto {
       return {
         id: 'r-pf-lang',
         chapterId: 'chap-1',
@@ -703,10 +723,37 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
             orderIndex: 0,
             contextBefore: null,
             contextAfter: null,
+            ...suggestion,
           }
         ],
       };
     }
+
+    it('copies ruleId from a checker row and leaves it unset on a model row', () => {
+      const checker = makeProofreadResultWithSuggestion('he', { category: 'ktiv-male', ruleId: 'ktiv-male' });
+      expect((component as any).mapDtoSuggestionsForHistory(checker)[0].ruleId).toBe('ktiv-male');
+      const model = makeProofreadResultWithSuggestion('he', { category: 'word', ruleId: null });
+      expect((component as any).mapDtoSuggestionsForHistory(model)[0].ruleId).toBeUndefined();
+    });
+
+    it('a proofread history card labels its class code in the book language', () => {
+      component.bookLanguage = 'he';
+      loadResult(makeProofreadResultWithSuggestion('he', { category: 'pun' }));
+      const chip = fixture.debugElement.query(By.css('.suggestions-list .suggestion-category'));
+      expect(chip.nativeElement.textContent.trim()).toBe('פיסוק');
+
+      component.bookLanguage = 'en';
+      loadResult(makeProofreadResultWithSuggestion('en', { id: 'ps-lang-2', category: 'pun' }));
+      const enChip = fixture.debugElement.query(By.css('.suggestions-list .suggestion-category'));
+      expect(enChip.nativeElement.textContent.trim()).toBe('Punctuation');
+    });
+
+    it('a proofread history card with an unknown code shows no chip', () => {
+      component.bookLanguage = 'he';
+      loadResult(makeProofreadResultWithSuggestion('he', { category: 'not-a-proofread-code' }));
+      expect(fixture.debugElement.query(By.css('.suggestions-list app-suggestion-card'))).not.toBeNull();
+      expect(fixture.debugElement.query(By.css('.suggestions-list .suggestion-category'))).toBeNull();
+    });
 
     it('chromeLang returns "he" when bookLanguage is "he"', () => {
       component.bookLanguage = 'he';
@@ -919,6 +966,62 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
       // Standing convention: no em-dash in any user-facing string.
       expect(he).not.toContain('—');
       expect(en).not.toContain('—');
+    });
+  });
+
+  describe('ktiv-mode staleness marker', () => {
+    const MARKER = '[data-testid="history-ktiv-stale"]';
+
+    function makeResult(overrides: Partial<AnalysisResultDto> = {}): AnalysisResultDto {
+      return {
+        id: 'r-ktiv',
+        chapterId: 'chap-1',
+        jobId: null,
+        type: 'Proofread',
+        analysisType: 'Proofread',
+        resultText: 'a past proofread',
+        createdAt: new Date().toISOString(),
+        scope: 'Chapter',
+        structuredResult: null,
+        sceneId: null,
+        bookId: 'book-1',
+        language: 'he',
+        status: 'Active',
+        proofreadNoChangesHint: false,
+        suggestions: [],
+        ...overrides,
+      };
+    }
+
+    it('shows the Hebrew note on a stale Proofread result in a Hebrew book', () => {
+      component.bookLanguage = 'he';
+      loadResult(makeResult({ ktivModeStale: true }));
+      const el = fixture.debugElement.query(By.css(MARKER));
+      expect(el).not.toBeNull();
+      expect((el.nativeElement.textContent || '').trim()).toBe(runString('he', 'ktivModeMismatchNote'));
+    });
+
+    it('shows the English note on a stale Hebrew Proofread result under English chrome, with no own direction', () => {
+      component.bookLanguage = 'en';
+      loadResult(makeResult({ ktivModeStale: true, language: 'he' }));
+      const el = fixture.debugElement.query(By.css(MARKER));
+      expect(el).not.toBeNull();
+      expect((el.nativeElement.textContent || '').trim()).toBe(runString('en', 'ktivModeMismatchNote'));
+      expect(el.nativeElement.getAttribute('dir')).not.toBe('rtl');
+    });
+
+    it('shows nothing when the Proofread result is not stale or the flag is absent', () => {
+      component.bookLanguage = 'he';
+      loadResult(makeResult({ ktivModeStale: false }));
+      expect(fixture.debugElement.query(By.css(MARKER))).toBeNull();
+      loadResult(makeResult());
+      expect(fixture.debugElement.query(By.css(MARKER))).toBeNull();
+    });
+
+    it('shows nothing on a non-Proofread result even when the flag is true', () => {
+      component.bookLanguage = 'he';
+      loadResult(makeResult({ analysisType: 'Synopsis', type: 'Synopsis', ktivModeStale: true }));
+      expect(fixture.debugElement.query(By.css(MARKER))).toBeNull();
     });
   });
 });

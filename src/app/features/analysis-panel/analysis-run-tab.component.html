@@ -14,6 +14,22 @@
     (tierChanged)="tierChanged.emit()">
   </app-tier-toggle>
 
+  <!-- The book's spelling mode acts on Proofread only; the control renders nothing on a non-Hebrew book. -->
+  <app-ktiv-mode-toggle
+    *ngIf="selectedAnalysisType === 'Proofread'"
+    [bookId]="bookId"
+    [bookLanguage]="bookLanguage"
+    [lockReason]="ktivLockReason">
+  </app-ktiv-mode-toggle>
+
+  <p
+    class="ktiv-stale-note muted"
+    *ngIf="selectedAnalysisType === 'Proofread' && isProofreadKtivModeStale && !streamingText"
+    [attr.dir]="baselineDir"
+    data-testid="ktiv-mode-stale-note">
+    {{ ktivModeStaleNote }}
+  </p>
+
   <!-- THE RELATIONSHIP STATEMENT, on the surface rather than only in a guide.
        Rendered whenever the recap pass is the selected one, before and after any run, because the
        confusion it answers ("did running this build my book briefs?") is at its worst BEFORE the run.
@@ -39,6 +55,7 @@
         *ngFor="let s of proofreadSuggestions"
         [suggestion]="s"
         [lang]="chromeLang"
+        [proofread]="true"
         [stale]="s.stale || !!(s.id && staleSuggestionIds.has(s.id))"
         [loadingExplanation]="!!(s.id && explainingSuggestionIds.has(s.id))"
         (accept)="proofreadAccept.emit(s)"

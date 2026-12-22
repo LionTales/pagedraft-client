@@ -7,6 +7,7 @@ import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { analysisTypeLabelFor, runChromeLang, runString } from '../../core/i18n/run-strings';
 import { AnalysisService } from '../../core/services/analysis.service';
 import { StyleBaselineService } from '../../core/services/style-baseline.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import {
   AnalysisJobContext,
   JobRegistryService,
@@ -25,6 +26,7 @@ import { proofreadDiff, isWhitespaceOnlySuggestion } from '../../core/utils/proo
 import { normalizeTextForAnalysis } from '../../core/utils/normalize-text-for-analysis';
 import { SuggestionCardComponent } from './suggestion-card.component';
 import { AnalysisRunTabComponent } from './analysis-run-tab.component';
+import { KtivModeLockReason } from '../../shared/ktiv-mode-toggle/ktiv-mode-toggle.component';
 import { AnalysisHistoryTabComponent } from './analysis-history-tab.component';
 import { AnalysisVersionsTabComponent } from './analysis-versions-tab.component';
 import { JobProgressInlineComponent } from '../../shared/job-progress-inline/job-progress-inline.component';
@@ -355,6 +357,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       suggested: dto.suggestedText,
       reason: dto.reason ?? undefined,
       category: dto.category ?? undefined,
+      ruleId: dto.ruleId ?? undefined,
       explanation: dto.explanation ?? undefined,
       outcome: dto.outcome ?? undefined,
       contextBefore: dto.contextBefore ?? undefined,
@@ -362,6 +365,20 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     }));
 
     return mapped;
+  }
+
+  /**
+   * A Proofread result's cards. A result that carries a `suggestions` array is the server's list and is
+   * shown exactly as sent, an empty one included: the server withholds suggestions by rule (the shape and
+   * mark guards, the book's spelling mode) while `resultText` still holds the model's raw edits, so a
+   * client diff of it would show them again. Only a result with NO list (the synthetic row a streaming
+   * run builds client-side) falls back to diffing `resultText` against the document. null = nothing to
+   * derive (no list and no document or result text).
+   */
+  private proofreadSuggestionsOf(result: AnalysisResultDto): AnalysisSuggestion[] | null {
+    if (Array.isArray(result.suggestions)) return this.mapDtoSuggestions(result);
+    if (this.documentText && result.resultText) return proofreadDiff(this.documentText, result.resultText);
+    return null;
   }
 
   // Run state that OUTLIVES this instance. Every tab or mode switch destroys this panel while the run it
@@ -420,7 +437,13 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadChunkThresholds();
     this.watchRunState();
+    this.ktivLandedSub = this.hebrewStyle.landed$.subscribe((bookId) => {
+      if (bookId === this.bookId) this.onKtivModeChanged();
+    });
   }
+
+  /** A spelling-mode write landed; listened to on the service so a save whose control unmounted still counts. */
+  private ktivLandedSub: Subscription | null = null;
 
   /**
    * The (book, chapter, scene, type) unit this panel is currently SHOWING. The same tuple
@@ -457,6 +480,18 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   /** The most recent emission of each owner, so {@link deriveRunState} can be re-run without one. */
   private lastJobsSnapshot: TrackedJob[] = [];
+
+  /**
+   * The spelling mode is locked while the registry holds a non-terminal whole-book proofread of this book.
+   * The registry knows a run this client started or found on a book load (`reattach`); a run another tab
+   * started later, or one whose poll this client lost, reads as not live here.
+   */
+  get ktivLockReason(): KtivModeLockReason | null {
+    const bookId = this.bookId;
+    const live = !!bookId && this.lastJobsSnapshot.some(j =>
+      j.kind === 'book-proofread' && j.bookId === bookId && !isTerminal(j.status));
+    return live ? 'whole-book-proofread' : null;
+  }
   private lastOwnedRunSnapshot: ActiveRunContext | null = null;
 
   /**
@@ -729,6 +764,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     // NO service-wide poll teardown here: the poll belongs to the RUN and the run to the service, so
     // stopping it from a dying view would make an unmount cancel a live analysis.
     this.runStateSub?.unsubscribe();
+    this.ktivLandedSub?.unsubscribe();
     this.clearProofreadFinalizeRetryTimer();
     // The history read writes ONLY this instance's fields, so an answer arriving after the view is
     // gone can reach nothing. Unlike the run (which the service owns and which must survive an unmount),
@@ -795,6 +831,15 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   /**
+   * A spelling-mode write for this book landed, from any control. Each result's `ktivModeStale` is computed by
+   * the server at read time against the mode then in force, so the shown results are re-read; the merging read
+   * keeps this session's card state.
+   */
+  onKtivModeChanged(): void {
+    this.loadHistory(true);
+  }
+
+  /**
    * Drop the current (book, language)'s writing-style snapshot and cancel any status GET still in flight
    * for it, so a late answer for a superseded context cannot repaint the pointer on the new one.
    */
@@ -826,6 +871,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     private suggestionAnchorService: SuggestionAnchorService,
     private styleBaselineService: StyleBaselineService,
     private jobRegistry: JobRegistryService,
+    private hebrewStyle: HebrewStyleService,
     /**
      * The Show pointer's button opens the dock through this. `providedIn: 'root'` with no dependencies
      * of its own, so specs need no provider for it (a non-root dependency would NullInjector).
@@ -1664,10 +1710,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   /**
    * When we have a Proofread latestResult and document text for the current chapter,
-   * restore proofread suggestions and emit ranges so highlights show.
-   * Prefers server-side suggestions (which carry id, explanation, outcome) and falls back
-   * to client-side proofreadDiff for legacy/streaming runs that lack persisted suggestions.
-   * Filters out suggestions that are already accepted or dismissed so they don't reappear on Run tab.
+   * restore proofread suggestions and emit ranges so highlights show. The cards come from
+   * {@link proofreadSuggestionsOf}. Filters out suggestions that are already accepted or dismissed so
+   * they don't reappear on Run tab.
    */
   private restoreProofreadStateFromLatestResult(): void {
     if (!this.latestResult) return;
@@ -1691,14 +1736,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       return;
     }
 
-    let all: AnalysisSuggestion[];
-    if (this.latestResult.suggestions && this.latestResult.suggestions.length) {
-      all = this.mapDtoSuggestions(this.latestResult);
-    } else if (this.documentText && this.latestResult.resultText) {
-      all = proofreadDiff(this.documentText, this.latestResult.resultText);
-    } else {
-      return;
-    }
+    const all = this.proofreadSuggestionsOf(this.latestResult);
+    if (!all) return;
 
     this.proofreadSuggestions = all.filter(s => {
       const outcome = (s.outcome || '').toLowerCase();
@@ -2414,14 +2453,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         this.emitSuggestionRanges();
         return;
       }
-      let all: AnalysisSuggestion[] = [];
-      const mapped = this.mapDtoSuggestions(result);
-      if (mapped.length) {
-        all = mapped;
-      } else if (this.documentText && result.resultText) {
-        all = proofreadDiff(this.documentText, result.resultText);
-      }
-      this.proofreadSuggestions = all;
+      this.proofreadSuggestions = this.proofreadSuggestionsOf(result) ?? [];
       this.hasRestoredProofreadForCurrentContext = true;
       this.offsetsDirty = true;
       this.emitSuggestionRanges();

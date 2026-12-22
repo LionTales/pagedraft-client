@@ -126,7 +126,29 @@ export type RunStringKey =
   | 'etaTotalLessThanMinute'
   | 'etaTotalMinute'
   | 'etaTotalMinutes'
-  | 'etaTotalHours';
+  | 'etaTotalHours'
+  // ── Hebrew spelling mode and suggestion category labels ──
+  | 'ktivCheckboxLabel'
+  | 'ktivCheckboxInfo'
+  | 'ktivModeMismatchNote'
+  | 'ktivModeRerunNote'
+  | 'ktivInfoAria'
+  | 'ktivSaveFailed'
+  | 'ktivLockedWholeBookRun'
+  | 'ktivLoadFailed'
+  | 'ktivLoadRetry'
+  | 'categoryKtiv'
+  | 'categorySpelling'
+  | 'categoryKtivConsistency'
+  | 'categoryNiqqud'
+  | 'categoryMaqaf'
+  | 'categoryQuote'
+  | 'categoryPun'
+  | 'categorySpc'
+  | 'categoryDup'
+  | 'categoryOrt'
+  | 'categoryRewrite'
+  | 'categoryWord';
 
 /**
  * Hebrew run strings. DRAFT he - needs native review.
@@ -181,6 +203,29 @@ export const RUN_STRINGS_HE: Record<RunStringKey, string> = {
   etaTotalMinute:         'זמן משוער: כדקה',
   etaTotalMinutes:        'זמן משוער: כ-{minutes} דקות',
   etaTotalHours:          'זמן משוער: כ-{hours} שעות',
+
+  // DRAFT he - needs native review.
+  ktivCheckboxLabel:      'אכיפת הכתיב המלא של האקדמיה',
+  ktivCheckboxInfo:       'כשהאפשרות מסומנת, ההצעות פועלות לפי כללי הכתיב המלא של האקדמיה ללשון העברית. כשהיא לא מסומנת, הכתיב של הכותב נשמר כפי שהוא.',
+  ktivModeMismatchNote:   'התוצאה הזו נבנתה במצב כתיב אחר מזה שמוגדר לספר עכשיו.',
+  ktivModeRerunNote:      'כדי להחיל את מצב הכתיב הנוכחי, יש להריץ שוב הגהה.',
+  ktivInfoAria:           'מידע על מצב הכתיב',
+  ktivSaveFailed:         'שמירת מצב הכתיב נכשלה. נסו שוב.',
+  ktivLockedWholeBookRun: 'אי אפשר לשנות את מצב הכתיב בזמן שהגהת ספר שלם רצה.',
+  ktivLoadFailed:         'טעינת מצב הכתיב נכשלה.',
+  ktivLoadRetry:          'נסו שוב',
+  categoryKtiv:           'כתיב מלא',
+  categorySpelling:       'כתיב',
+  categoryKtivConsistency: 'עקביות הכתיב',
+  categoryNiqqud:         'ניקוד',
+  categoryMaqaf:          'מקף',
+  categoryQuote:          'מירכאות',
+  categoryPun:            'פיסוק',
+  categorySpc:            'רווחים',
+  categoryDup:            'מילה כפולה',
+  categoryOrt:            'אות סופית',
+  categoryRewrite:        'ניסוח מחדש',
+  categoryWord:           'מילה',
 };
 
 export const RUN_STRINGS_EN: Record<RunStringKey, string> = {
@@ -227,6 +272,28 @@ export const RUN_STRINGS_EN: Record<RunStringKey, string> = {
   etaTotalMinute:         'Estimated time: about 1 minute',
   etaTotalMinutes:        'Estimated time: about {minutes} minutes',
   etaTotalHours:          'Estimated time: about {hours} hours',
+
+  ktivCheckboxLabel:      "Enforce the Academy's full spelling (ktiv male)",
+  ktivCheckboxInfo:       "When checked, suggestions follow the full-spelling rules of the Academy of the Hebrew Language. When unchecked, the author's spelling is kept as written.",
+  ktivModeMismatchNote:   "This result was built under a different spelling mode than the one set for the book now.",
+  ktivModeRerunNote:      'Run Proofread again to apply the current spelling mode.',
+  ktivInfoAria:           'About the spelling mode',
+  ktivSaveFailed:         'Could not save the spelling mode. Try again.',
+  ktivLockedWholeBookRun: 'The spelling mode cannot change while a whole-book proofread is running.',
+  ktivLoadFailed:         'Could not load the spelling mode.',
+  ktivLoadRetry:          'Retry',
+  categoryKtiv:           'Full spelling',
+  categorySpelling:       'Spelling',
+  categoryKtivConsistency: 'Spelling consistency',
+  categoryNiqqud:         'Niqqud',
+  categoryMaqaf:          'Maqaf',
+  categoryQuote:          'Quotation marks',
+  categoryPun:            'Punctuation',
+  categorySpc:            'Spacing',
+  categoryDup:            'Repeated word',
+  categoryOrt:            'Final letter form',
+  categoryRewrite:        'Rewrite',
+  categoryWord:           'Word',
 };
 
 /** Substitution parameters for a run string. Values are stringified as-is. */

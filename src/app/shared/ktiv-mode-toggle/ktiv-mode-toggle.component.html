@@ -1,0 +1,75 @@
+@if (visible) {
+  <div class="ktiv-toggle" [attr.dir]="dir" data-testid="ktiv-mode-toggle">
+    <label class="kt-label">
+      <input
+        #box
+        type="checkbox"
+        class="kt-box"
+        [class.locked]="!!lockReason"
+        [checked]="checked"
+        [disabled]="saving || !!lockReason"
+        [attr.aria-busy]="saving"
+        [attr.aria-describedby]="describedBy"
+        data-testid="ktiv-mode-checkbox"
+        (change)="onToggle(box)">
+      <span class="kt-text">{{ t('ktivCheckboxLabel') }}</span>
+    </label>
+
+    <!-- Info: hover or focus on a pointer device, a tap pins it on touch. The panel stays in the DOM so the
+         checkbox's aria-describedby reaches it without a hover. -->
+    <span class="kt-info-wrap">
+      <button
+        type="button"
+        class="kt-info"
+        [attr.aria-label]="t('ktivInfoAria')"
+        [attr.aria-expanded]="infoOpen"
+        [attr.aria-controls]="popoverId"
+        data-testid="ktiv-mode-info"
+        (click)="toggleInfo()">
+        ?
+      </button>
+      <span
+        class="kt-popover"
+        [class.open]="infoOpen"
+        role="tooltip"
+        [id]="popoverId"
+        data-testid="ktiv-mode-info-popover">
+        {{ t('ktivCheckboxInfo') }}
+      </span>
+    </span>
+
+    @if (lockReason) {
+      <span class="kt-locked" [id]="lockId" data-testid="ktiv-mode-locked">{{ lockText }}</span>
+    }
+
+    @if (saveFailed) {
+      <span class="kt-error" role="alert" data-testid="ktiv-mode-save-error">{{ t('ktivSaveFailed') }}</span>
+    }
+  </div>
+} @else if (loadFailed) {
+  <div class="ktiv-toggle" [attr.dir]="dir" data-testid="ktiv-mode-load-failed">
+    <label class="kt-label">
+      <input
+        type="checkbox"
+        class="kt-box"
+        disabled
+        [indeterminate]="true"
+        [attr.aria-describedby]="loadErrorId"
+        data-testid="ktiv-mode-load-failed-box">
+      <span class="kt-text">{{ t('ktivCheckboxLabel') }}</span>
+    </label>
+    <span class="kt-error">
+      <span [id]="loadErrorId" data-testid="ktiv-mode-load-error">{{ t('ktivLoadFailed') }}</span>
+      <button
+        type="button"
+        class="kt-link"
+        [disabled]="reading"
+        [attr.aria-busy]="reading"
+        [attr.aria-describedby]="loadErrorId"
+        data-testid="ktiv-mode-retry"
+        (click)="retryRead()">
+        {{ t('ktivLoadRetry') }}
+      </button>
+    </span>
+  </div>
+}

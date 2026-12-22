@@ -174,3 +174,10 @@
   border-inline-start: 2px solid var(--pd-border);
   line-height: var(--pd-lh-caption);
 }
+// A result built under the book's other spelling mode: an aside like the recap note, in the warning tone.
+.ktiv-stale-note {
+  margin: 0;
+  padding-inline-start: var(--pd-space-3);
+  border-inline-start: 2px solid var(--pd-improve);
+  line-height: var(--pd-lh-caption);
+}

@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
-import { BookDto, BookDetailDto, BookProfileDto } from '../models/book';
+import { BookDto, BookDetailDto, BookHebrewStyleDto, BookProfileDto, HebrewKtivMode } from '../models/book';
 
 @Injectable({ providedIn: 'root' })
 export class BookService {
@@ -25,6 +25,16 @@ export class BookService {
   /** POST /api/books/{bookId}/profile/refresh — re-summarize stale chapters and rebuild profile. */
   refreshProfile(bookId: string, language: string = 'he'): Observable<BookProfileDto> {
     return this.http.post<BookProfileDto>(`${this.base}/${bookId}/profile/refresh`, { language });
+  }
+
+  /** GET /api/books/{bookId}/hebrew-style. Mounted surfaces read it through `HebrewStyleService`, which shares one answer per book. */
+  getHebrewStyle(bookId: string): Observable<BookHebrewStyleDto> {
+    return this.http.get<BookHebrewStyleDto>(`${this.base}/${bookId}/hebrew-style`);
+  }
+
+  /** PATCH /api/books/{bookId}/hebrew-style. null clears the stored mode, so the book follows the app default. */
+  patchHebrewStyle(bookId: string, hebrewKtivMode: HebrewKtivMode | null): Observable<BookHebrewStyleDto> {
+    return this.http.patch<BookHebrewStyleDto>(`${this.base}/${bookId}/hebrew-style`, { hebrewKtivMode });
   }
 
   /** POST /api/books/{bookId}/summarize — summarize (stale) chapters only. */

@@ -1,0 +1,136 @@
+// Same row anatomy and info affordance as the tier toggle beside it. Every inline size is logical, so RTL
+// is structural.
+
+:host {
+  display: block;
+}
+
+// The popover's containing block is the whole row, so `max-inline-size: 100%` keeps it inside the narrow
+// scrolling column that hosts the row in either writing direction.
+.ktiv-toggle {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pd-space-2);
+  font-family: var(--pd-font-ui);
+}
+
+.kt-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--pd-space-2);
+  min-inline-size: 0;
+  font-size: var(--pd-text-caption);
+  color: var(--pd-text);
+  cursor: pointer;
+}
+
+.kt-text {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.kt-box {
+  flex: none;
+  margin: 0;
+  accent-color: var(--pd-primary-700);
+  cursor: pointer;
+}
+
+.kt-box:disabled {
+  cursor: progress;
+}
+
+.kt-box.locked:disabled {
+  cursor: not-allowed;
+}
+
+.kt-box:disabled + .kt-text {
+  color: var(--pd-text-secondary);
+}
+
+.kt-info-wrap {
+  display: inline-flex;
+  align-self: stretch;
+  align-items: center;
+}
+
+.kt-info {
+  inline-size: 1.15rem;
+  block-size: 1.15rem;
+  padding: 0;
+  border: 1px solid var(--pd-border-strong);
+  border-radius: 50%;
+  background: var(--pd-surface);
+  color: var(--pd-text-secondary);
+  font-family: var(--pd-font-ui);
+  font-size: var(--pd-text-caption);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.kt-popover {
+  position: absolute;
+  inset-block-start: calc(100% + var(--pd-space-1));
+  inset-inline-start: 0;
+  z-index: 20;
+  inline-size: max-content;
+  max-inline-size: min(18rem, 100%);
+  padding: var(--pd-space-2) var(--pd-space-3);
+  border: 1px solid var(--pd-border-strong);
+  border-radius: var(--pd-radius-md);
+  background: var(--pd-surface);
+  box-shadow: var(--pd-shadow-1);
+  font-size: var(--pd-text-caption);
+  color: var(--pd-text-secondary);
+  line-height: 1.5;
+  text-align: start;
+  // visibility, not display, so the opacity transition runs; aria-describedby may reference hidden content.
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--pd-dur-fast) var(--pd-ease);
+}
+
+.kt-info-wrap:hover .kt-popover,
+.kt-info:focus-visible + .kt-popover,
+.kt-popover.open {
+  opacity: 1;
+  visibility: visible;
+}
+
+.kt-locked {
+  flex: 1 0 100%;
+  font-size: var(--pd-text-caption);
+  color: var(--pd-text-secondary);
+  line-height: 1.5;
+}
+
+.kt-error {
+  flex: 1 0 100%;
+  font-size: var(--pd-text-caption);
+  color: var(--pd-cut);
+  line-height: 1.5;
+}
+
+// The retry beside a failed read, styled as the tier toggle's.
+.kt-link {
+  border: none;
+  background: none;
+  padding: 0;
+  // The error text and the button are sibling elements, so no text space separates them.
+  margin-inline-start: 0.35em;
+  color: var(--pd-text-link);
+  font-family: var(--pd-font-ui);
+  font-size: var(--pd-text-caption);
+  cursor: pointer;
+}
+
+.kt-link:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.kt-link:disabled {
+  color: var(--pd-text-secondary);
+  cursor: progress;
+}

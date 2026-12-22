@@ -33,6 +33,7 @@ import { orientationStorageKey } from './orientation-store';
 import { stageGuideLink } from '../../shared/stage-spine/stage-guide';
 import { EMPTY_CHUNK_CLOCK } from '../../core/utils/chunk-eta';
 import { AiTierService } from '../../core/services/ai-tier.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { StyleBaselineService } from '../../core/services/style-baseline.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { TierToggleComponent } from '../../shared/tier-toggle/tier-toggle.component';
@@ -129,6 +130,7 @@ describe('BookDashboardComponent (wb3-c01 host)', () => {
             applyEdits: () => NEVER,
           },
         },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         // Transitive dep of the hosted tier toggles: the book-default row at the foot of the dashboard AND
         // the one inside the hosted review status row (NullInjector guard). Without this every test in
         // this suite fails with "No provider for HttpClient".
@@ -1539,6 +1541,7 @@ describe('BookDashboardComponent tier-change refresh (tier-ux-rework fixes c04)'
         },
         // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -1663,6 +1666,7 @@ describe('BookDashboardComponent book-scoped chrome i18n parity', () => {
         },
         // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -1827,6 +1831,7 @@ describe('BookDashboardComponent issues no extra whole-book server call, now tha
         },
         // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -1936,6 +1941,7 @@ describe('BookDashboardComponent watches bookLanguage and drops stale responses 
         },
         // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -2117,6 +2123,7 @@ describe('BookDashboardComponent surfaces localized error messages, not transpor
         },
         // Transitive dep of the hosted character-register child.
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -2294,6 +2301,7 @@ describe('BookDashboardComponent survives an in-session language change with loa
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -2442,6 +2450,7 @@ describe('BookDashboardComponent finding 19: the chapter breakdown reads an expl
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: { watch: () => NEVER, refresh: () => NEVER, get: () => NEVER, setTask: () => NEVER, setBookDefault: () => NEVER, clearTask: () => NEVER },
@@ -2574,6 +2583,7 @@ describe('BookDashboardComponent w6: first-run orientation', () => {
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
@@ -3094,6 +3104,7 @@ describe('BookDashboardComponent - the ask card is gone and Show is pointed to (
           useValue: { getChapterSummary: () => NEVER, updateChapterSummary: () => NEVER, rederiveChapterSummary: () => NEVER },
         },
         { provide: CharacterRegisterService, useValue: { getRegister: () => NEVER, applyEdits: () => NEVER } },
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         {
           provide: AiTierService,
           useValue: {
