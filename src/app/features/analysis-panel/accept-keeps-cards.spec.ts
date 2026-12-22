@@ -1,0 +1,280 @@
+/**
+ * Accepting one suggestion while others are open. The editor applies the correction in a later task, so the
+ * corrected text reaches the panel after the accept has returned; the host below behaves the same way. Driven
+ * through the real panel, tab, cards, widget and services.
+ */
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideRouter } from '@angular/router';
+import { NEVER, of, throwError } from 'rxjs';
+
+import { AnalysisPanelComponent } from './analysis-panel.component';
+import { SuggestionCardComponent } from './suggestion-card.component';
+import { AnalysisResultDto, AnalysisSuggestion } from '../../core/models/analysis';
+import { AnalysisService } from '../../core/services/analysis.service';
+import { DocumentVersionService } from '../../core/services/document-version.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
+import { JobRegistryService } from '../../core/services/job-registry.service';
+import { StyleBaselineService } from '../../core/services/style-baseline.service';
+import { FeedbackWidgetComponent } from '../../shared/feedback-widget/feedback-widget.component';
+import { ApplyCorrectionEvent } from '../language-engine/issue-panel.component';
+
+/** `gamma` occurs twice, so only its position tells the two apart. */
+const TEXT = 'alpha beta gamma delta gamma omega';
+type Row = [id: string, original: string, start: number, suggested?: string];
+const ALPHA: Row = ['alpha', 'alpha', 0];
+const BETA: Row = ['beta', 'beta', 6, 'better'];
+const SECOND_GAMMA: Row = ['gamma-2', 'gamma', 23];
+const OMEGA: Row = ['omega', 'omega', 29];
+
+for (const type of ['Proofread', 'LineEdit']) {
+  describe(`Accepting one ${type} card`, () => {
+    let fixture: ComponentFixture<AnalysisPanelComponent>;
+    let http: HttpTestingController;
+    let rows: Row[];
+    let writes: string[];
+    let patchFails: boolean;
+    let corrections: ApplyCorrectionEvent[];
+    /** What the editor is told to highlight, in order, as the words each range covers in the text of that moment. */
+    let highlighted: string[][];
+    let documentText: string;
+    /** How the host answers a correction: applies it, or leaves the text alone and says so now or later. */
+    let editor: 'applies' | 'skips' | 'fails-later';
+
+    beforeEach(() => {
+      rows = [ALPHA, BETA, SECOND_GAMMA, OMEGA];
+      writes = [];
+      patchFails = false;
+      corrections = [];
+      highlighted = [];
+      documentText = TEXT;
+      editor = 'applies';
+      TestBed.configureTestingModule({
+        imports: [AnalysisPanelComponent],
+        providers: [
+          provideHttpClient(),
+          provideHttpClientTesting(),
+          provideRouter([]),
+          {
+            provide: AnalysisService,
+            useValue: {
+              getChunkThresholds: () => NEVER,
+              getHistory: (_book: string, chapterId: string) => of([result(chapterId)]),
+              updateSuggestionOutcome: (_b: string, _c: string, id: string, outcome: string) => {
+                writes.push(`${id}:${outcome}`);
+                return patchFails ? throwError(() => new Error('refused')) : of(undefined);
+              },
+            },
+          },
+          { provide: DocumentVersionService, useValue: { list: () => of([]) } },
+          { provide: StyleBaselineService, useValue: { getStyleBaselineStatus: () => NEVER } },
+          { provide: JobRegistryService, useValue: { track: () => undefined, jobById$: () => of(null), jobs$: of([]) } },
+          { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, landed$: NEVER } },
+        ],
+      });
+      http = TestBed.inject(HttpTestingController);
+    });
+
+    function result(chapterId: string): AnalysisResultDto {
+      return {
+        id: `r-${chapterId}`, chapterId, type, analysisType: type, status: 'Active', language: 'en',
+        createdAt: '2026-01-01T00:00:00Z', resultText: type === 'LineEdit' ? '{"suggestions":[]}' : TEXT,
+        suggestions: rows.map(([id, originalText, startOffset, suggestedText], orderIndex) => ({
+          id, analysisResultId: `r-${chapterId}`, originalText, suggestedText: suggestedText ?? `${originalText}X`,
+          startOffset, endOffset: startOffset + originalText.length, category: 'word', orderIndex, outcome: null,
+        })),
+      } as unknown as AnalysisResultDto;
+    }
+
+    function open(): void {
+      fixture = TestBed.createComponent(AnalysisPanelComponent);
+      const panel = fixture.componentInstance;
+      panel.selectedAnalysisType = type;
+      panel.suggestionRangesChange.subscribe(ranges =>
+        highlighted.push(ranges.map(r => documentText.slice(r.startOffset, r.endOffset))));
+      panel.applyCorrection.subscribe(event => {
+        corrections.push(event);
+        if (editor === 'skips') {
+          event.notApplied?.();
+          return;
+        }
+        setTimeout(() => {
+          if (editor === 'fails-later') event.notApplied?.();
+          else show(documentText.slice(0, event.startOffset) + event.text + documentText.slice(event.endOffset));
+        });
+      });
+      const inputs = { bookId: 'b', chapterId: 'c', bookLanguage: 'en', documentChapterId: 'c', documentText };
+      for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+      fixture.detectChanges();
+      highlighted = [];
+    }
+
+    function show(text: string): void {
+      documentText = text;
+      fixture.componentRef.setInput('documentText', text);
+      fixture.detectChanges();
+    }
+
+    function cards(): SuggestionCardComponent[] {
+      return fixture.debugElement.queryAll(By.directive(SuggestionCardComponent)).map(d => d.componentInstance);
+    }
+
+    const ids = () => cards().map(c => c.suggestion.id);
+    const wordAt = (s: AnalysisSuggestion) => documentText.slice(s.startOffset!, s.endOffset!);
+
+    function press(button: 'accept' | 'dismiss', id: string): void {
+      const card = fixture.debugElement.queryAll(By.directive(SuggestionCardComponent))
+        .find(d => (d.componentInstance as SuggestionCardComponent).suggestion.id === id)!;
+      (card.nativeElement.querySelector(`.btn-${button}`) as HTMLButtonElement).click();
+      fixture.detectChanges();
+    }
+
+    function widget(id: string): FeedbackWidgetComponent {
+      return fixture.debugElement.queryAll(By.directive(FeedbackWidgetComponent))
+        .map(d => d.componentInstance as FeedbackWidgetComponent).find(w => w.targetId === id)!;
+    }
+
+    function voteDownAndStartNote(id: string): void {
+      widget(id).vote('down');
+      http.expectOne(r => r.method === 'POST' && r.url === '/api/feedback').flush({ id: 'fb', verdict: 'down', text: null });
+      widget(id).noteDraft = 'half a note';
+      fixture.detectChanges();
+    }
+
+    function expectVoteAndDraftKept(id: string): void {
+      expect(widget(id).noteDraft).toBe('half a note');
+      expect(widget(id).verdict).toBe('down');
+    }
+
+    it('keeps the other cards, a vote and a note on them, and moves their ranges to the corrected text', fakeAsync(() => {
+      open();
+      voteDownAndStartNote('gamma-2');
+      const kept = cards().filter(c => c.suggestion.id !== 'beta');
+
+      press('accept', 'beta');
+
+      expect(ids()).withContext('before the text arrives').toEqual(['alpha', 'gamma-2', 'omega']);
+      expectVoteAndDraftKept('gamma-2');
+      expect(highlighted.flat()).withContext('no range is shown before the text arrives').toEqual([]);
+
+      tick();
+
+      expect(documentText).toBe('alpha better gamma delta gamma omega');
+      expect(cards()).withContext('the same card instances').toEqual(kept);
+      expectVoteAndDraftKept('gamma-2');
+      expect(cards().map(c => [c.suggestion.startOffset, wordAt(c.suggestion), c.stale]))
+        .toEqual([[0, 'alpha', false], [25, 'gamma', false], [31, 'omega', false]]);
+      expect(highlighted.at(-1)).toEqual(['alpha', 'gamma', 'omega']);
+      expect(writes).toEqual(['beta:Accepted']);
+    }));
+
+    it('moves the ranges, and sets aside a card the accept broke, also while highlights are switched off', fakeAsync(() => {
+      rows = [ALPHA, BETA, ['overlap', 'beta gamma', 6], SECOND_GAMMA, OMEGA];
+      open();
+      fixture.componentInstance.highlightSuggestionsInDocument = false;
+      press('accept', 'beta');
+      tick();
+      expect(cards().map(c => wordAt(c.suggestion))).toEqual(['alpha', 'gamma', 'omega']);
+      expect(highlighted.flat()).toEqual([]);
+    }));
+
+    it('ignores a second accept until the text arrives, and shows no range for a dismiss made meanwhile', fakeAsync(() => {
+      open();
+      press('accept', 'beta');
+      press('accept', 'omega');
+      press('dismiss', 'alpha');
+
+      expect(corrections.length).toBe(1);
+      expect(ids()).toEqual(['gamma-2', 'omega']);
+      expect(highlighted.flat()).toEqual([]);
+
+      tick();
+      press('accept', 'omega');
+      tick();
+
+      expect(documentText).toBe('alpha better gamma delta gamma omegaX');
+      expect(writes).toEqual(['beta:Accepted', 'alpha:Dismissed', 'omega:Accepted']);
+      expect(highlighted.at(-1)).toEqual(['gamma']);
+    }));
+
+    for (const failure of ['skips', 'fails-later'] as const) {
+      it(`keeps the other cards usable when the text never arrives (the editor ${failure})`, fakeAsync(() => {
+        editor = failure;
+        open();
+        voteDownAndStartNote('gamma-2');
+        press('accept', 'beta');
+        tick();
+        fixture.detectChanges();
+
+        expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+        expectVoteAndDraftKept('gamma-2');
+        expect(highlighted.at(-1)).toEqual(['alpha', 'gamma', 'omega']);
+
+        editor = 'applies';
+        press('accept', 'omega');
+        tick();
+        expect(documentText).toBe('alpha beta gamma delta gamma omegaX');
+      }));
+    }
+
+    it('keeps the other cards when storing the outcome fails', fakeAsync(() => {
+      patchFails = true;
+      open();
+      voteDownAndStartNote('gamma-2');
+      press('accept', 'beta');
+      tick();
+      expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+      expectVoteAndDraftKept('gamma-2');
+    }));
+
+    it('sets aside a card whose own words the accept replaced', fakeAsync(() => {
+      rows = [ALPHA, BETA, ['overlap', 'beta gamma', 6], OMEGA];
+      open();
+      press('accept', 'beta');
+      expect(ids()).toEqual(['alpha', 'overlap', 'omega']);
+      tick();
+      expect(ids()).toEqual(['alpha', 'omega']);
+      expect(writes).toEqual(['beta:Accepted', 'overlap:Outdated']);
+      expect(highlighted.at(-1)).toEqual(['alpha', 'omega']);
+    }));
+
+    it('leaves nothing waiting after a chapter switch made before the text arrives', fakeAsync(() => {
+      open();
+      press('accept', 'beta');
+      const abandoned = corrections[0];
+      editor = 'fails-later';
+
+      // The new chapter holds the same text, so no change of text ends the wait.
+      rows = [['next', 'omega', 29], ['next-2', 'alpha', 0]];
+      for (const [name, value] of Object.entries({ chapterId: 'c2', documentChapterId: 'c2' })) {
+        fixture.componentRef.setInput(name, value);
+      }
+      fixture.detectChanges();
+      expect(ids()).toEqual(['next', 'next-2']);
+      expect(highlighted.at(-1)).toEqual(['omega', 'alpha']);
+
+      editor = 'applies';
+      press('accept', 'next');
+      expect(corrections.length).withContext('the new chapter accepts at once').toBe(2);
+      highlighted = [];
+      abandoned.notApplied!();
+      expect(highlighted).withContext('the old correction does not answer for the new one').toEqual([]);
+      http.match(() => true);
+      fixture.destroy();
+      tick();
+    }));
+
+    it('does nothing when the panel is gone before the editor answers', fakeAsync(() => {
+      editor = 'fails-later';
+      open();
+      press('accept', 'beta');
+      fixture.destroy();
+      highlighted = [];
+      expect(() => tick()).not.toThrow();
+      expect(highlighted).toEqual([]);
+      expect(writes).toEqual(['beta:Accepted']);
+    }));
+  });
+}

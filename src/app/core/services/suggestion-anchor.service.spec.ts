@@ -187,4 +187,17 @@ describe('SuggestionAnchorService', () => {
       expect(results[1].stale).toBeTrue();
     });
   });
+
+  it('carryAcrossEdit moves only the ranges after the edit whose own words are where the edit put them', () => {
+    const at = (original: string, startOffset?: number) =>
+      ({ original, suggested: '', startOffset, endOffset: startOffset == null ? undefined : startOffset + original.length });
+    const before = 'no one no two no';
+    const list = [at('no', 0), at('one', 3), at('no', 7), at('no', 14), at('two', 9), at('two')];
+
+    service.carryAcrossEdit(list, before, 'no eleven no two no');
+
+    // The edit replaced `one`; the fifth range did not cover its words before the edit either.
+    expect(list.map(s => s.startOffset)).toEqual([0, 3, 10, 17, 9, undefined]);
+    expect(list[2].endOffset).toBe(12);
+  });
 });

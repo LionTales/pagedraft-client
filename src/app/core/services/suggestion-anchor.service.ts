@@ -49,6 +49,25 @@ export class SuggestionAnchorService {
     return { ...suggestion, relocatedStart: start, relocatedEnd: end, stale: true };
   }
 
+  /**
+   * Move, in place, the ranges that lie after an edit by the length the edit added or removed. Unlike a search
+   * by text this is exact for a phrase that occurs more than once. A range the edit touched is left as it is,
+   * for the relocation pass to judge.
+   */
+  carryAcrossEdit(suggestions: AnalysisSuggestion[], before: string, after: string): void {
+    const max = Math.min(before.length, after.length);
+    let tail = 0;
+    while (tail < max && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+    const editEnd = before.length - tail;
+    const delta = after.length - before.length;
+    for (const s of suggestions) {
+      if (s.startOffset == null || s.endOffset == null || s.startOffset < editEnd) continue;
+      if (after.slice(s.startOffset + delta, s.endOffset + delta) !== normalizeTextForAnalysis(s.original)) continue;
+      s.startOffset += delta;
+      s.endOffset += delta;
+    }
+  }
+
   private findAllOccurrences(text: string, needle: string): number[] {
     const positions: number[] = [];
     let idx = text.indexOf(needle);

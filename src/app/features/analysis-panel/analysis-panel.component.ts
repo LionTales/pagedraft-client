@@ -314,6 +314,14 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   private offsetsDirty = false;
   /** Snapshot of documentText at the time analysis results were loaded or last relocated; used to detect edits. */
   private lastAnalysisDocumentText = '';
+  /**
+   * The accepted correction whose text has not reached {@link documentText} yet; null = none. The editor applies
+   * a correction in a later task, so until then the open suggestions' ranges describe the text before it: no
+   * range is emitted, and a second accept is ignored because the editor would build it on the uncorrected
+   * document and lose the first. Ends when the text changes, when the editor reports `notApplied`, or on a
+   * context change.
+   */
+  private correctionAwaitingText: object | null = null;
   /** IDs of suggestions currently being explained via the Why? button (empty = none loading). */
   explainingSuggestionIds = new Set<string>();
   /** IDs of suggestions whose originalText can no longer be found in the document (stale after user edit). */
@@ -777,6 +785,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       this.isRunning = false;
       this.emitRunFinished();
     }
+    // An editor answer that comes after this must not re-anchor cards, or store an outcome for them.
+    this.correctionAwaitingText = null;
     this.runSubscription?.unsubscribe();
     // NO service-wide poll teardown here: the poll belongs to the RUN and the run to the service, so
     // stopping it from a dying view would make an unmount cancel a live analysis.
@@ -1231,26 +1241,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   onLineEditAccept(suggestion: AnalysisSuggestion, current: AnalysisResultDto): void {
-    if (suggestion.stale || (suggestion.id && this.staleSuggestionIds.has(suggestion.id))) return;
-    const startOffset = suggestion.startOffset;
-    const endOffset = suggestion.endOffset;
-    if (startOffset != null && endOffset != null) {
-      this.applyCorrection.emit({
-        text: suggestion.suggested,
-        startOffset,
-        endOffset,
-        originalText: suggestion.original,
-        analysisId: current.id,
-        suggestionId: suggestion.id
-      });
-    } else {
-      this.applyCorrection.emit({
-        text: suggestion.suggested,
-        originalText: suggestion.original,
-        analysisId: current.id,
-        suggestionId: suggestion.id
-      });
-    }
+    if (this.correctionAwaitingText || suggestion.stale || (suggestion.id && this.staleSuggestionIds.has(suggestion.id))) return;
+    this.lineEditRunSuggestions = this.lineEditRunSuggestions.filter(x => x !== suggestion);
+    this.emitCorrection(suggestion, current.id);
     const key = this.suggestionKeyService.lineEditSuggestionKey(current, {
       original: suggestion.original,
       suggested: suggestion.suggested
@@ -1263,8 +1256,40 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         .updateSuggestionOutcome(this.bookId, this.chapterId, suggestion.id, 'Accepted')
         .subscribe({ error: () => {} });
     }
-    this.lineEditRunSuggestions = [];
-    this.hasRestoredLineEditForCurrentContext = false;
+    this.emitSuggestionRanges();
+  }
+
+  /**
+   * Hand an accepted card to the editor and wait for the corrected text. The card must already be off its list:
+   * `notApplied` can answer inside the emit, and it shows the ranges of the cards that are left.
+   */
+  private emitCorrection(s: AnalysisSuggestion, analysisId: string | undefined): void {
+    const correction = {};
+    this.correctionAwaitingText = correction;
+    this.applyCorrection.emit({
+      text: s.suggested,
+      ...(s.startOffset != null && s.endOffset != null ? { startOffset: s.startOffset, endOffset: s.endOffset } : {}),
+      originalText: s.original,
+      analysisId,
+      suggestionId: s.id,
+      notApplied: () => {
+        if (this.correctionAwaitingText !== correction) return;
+        this.correctionAwaitingText = null;
+        this.emitSuggestionRanges();
+      }
+    });
+  }
+
+  /** The corrected text arrived: move the open suggestions onto it, then show their ranges again. */
+  private adoptCorrectedText(previousText: string): void {
+    this.correctionAwaitingText = null;
+    const before = this.lastAnalysisDocumentText || previousText;
+    for (const list of [this.proofreadSuggestions, this.lineEditRunSuggestions]) {
+      this.suggestionAnchorService.carryAcrossEdit(list, before, this.documentText);
+    }
+    this.offsetsDirty = true;
+    // Not left to the emit: with highlights switched off it returns before re-anchoring.
+    this.reanchorShownSuggestions();
     this.emitSuggestionRanges();
   }
 
@@ -1357,24 +1382,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   onProofreadAccept(s: AnalysisSuggestion): void {
-    if (s.stale || (s.id && this.staleSuggestionIds.has(s.id))) return;
-    if (s.startOffset != null && s.endOffset != null) {
-      this.applyCorrection.emit({
-        text: s.suggested,
-        startOffset: s.startOffset,
-        endOffset: s.endOffset,
-        originalText: s.original,
-        analysisId: this.latestResult?.id ?? undefined,
-        suggestionId: s.id
-      });
-    } else {
-      this.applyCorrection.emit({
-        text: s.suggested,
-        originalText: s.original,
-        analysisId: this.latestResult?.id ?? undefined,
-        suggestionId: s.id
-      });
-    }
+    if (this.correctionAwaitingText || s.stale || (s.id && this.staleSuggestionIds.has(s.id))) return;
+    this.proofreadSuggestions = this.proofreadSuggestions.filter(x => x !== s);
+    this.emitCorrection(s, this.latestResult?.id ?? undefined);
     if (this.latestResult) {
       const key = this.suggestionKeyService.proofreadSuggestionKey(this.latestResult, s);
       this.acceptedProofreadHistoryKeys = new Set([...this.acceptedProofreadHistoryKeys, key]);
@@ -1386,8 +1396,6 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
           .subscribe({ error: () => {} });
       }
     }
-    this.proofreadSuggestions = [];
-    this.hasRestoredProofreadForCurrentContext = false;
     this.emitSuggestionRanges();
     this.cdr.detectChanges();
   }
@@ -1502,13 +1510,28 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /**
    * Emit current suggestion ranges so the editor can show highlights.
    * For Proofread, uses proofreadSuggestions; for Line Edit, uses lineEditRunSuggestions.
-   * When highlightSuggestionsInDocument is false, emits [].
+   * Emits [] when highlightSuggestionsInDocument is false, and while an accepted correction's text is awaited.
    */
   private emitSuggestionRanges(): void {
     if (!this.highlightSuggestionsInDocument) {
       this.suggestionRangesChange.emit([]);
       return;
     }
+    const ranges = this.reanchorShownSuggestions()
+      .filter(s => !s.stale && s.startOffset != null && s.endOffset != null)
+      .map(s => ({
+        suggestionId: s.id,
+        startOffset: s.startOffset!,
+        endOffset: s.endOffset!
+      }));
+    this.suggestionRangesChange.emit(this.correctionAwaitingText ? [] : ranges);
+  }
+
+  /**
+   * The open suggestions of the result on screen. If the text moved since the last pass, they are first
+   * relocated in place, and those whose text is gone are set aside.
+   */
+  private reanchorShownSuggestions(): AnalysisSuggestion[] {
     const type = this.latestResult?.analysisType || this.latestResult?.type;
     let source: AnalysisSuggestion[] = [];
     if (type === 'Proofread') {
@@ -1523,8 +1546,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     } else if (type === 'LinguisticAnalysis') {
       source = this.consistencyRunSuggestions;
     } else {
-      this.suggestionRangesChange.emit([]);
-      return;
+      return [];
     }
 
     if (this.offsetsDirty && this.documentText) {
@@ -1596,15 +1618,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       this.offsetsDirty = false;
       this.lastAnalysisDocumentText = this.documentText;
     }
-
-    const ranges = source
-      .filter(s => !s.stale && s.startOffset != null && s.endOffset != null)
-      .map(s => ({
-        suggestionId: s.id,
-        startOffset: s.startOffset!,
-        endOffset: s.endOffset!
-      }));
-    this.suggestionRangesChange.emit(ranges);
+    return source;
   }
 
   /** Called when the user toggles "Highlight suggestion words in document"; re-emit so editor updates. */
@@ -1652,6 +1666,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       this.hasRestoredConsistencyForCurrentContext = false;
       this.offsetsDirty = false;
       this.lastAnalysisDocumentText = '';
+      this.correctionAwaitingText = null;
       this.explainingSuggestionIds.clear();
       this.staleSuggestionIds = new Set();
       // Clear versions so we don't show versions from another chapter/scene.
@@ -1690,6 +1705,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     if (changes['documentText']) {
       if (this.lastAnalysisDocumentText && this.documentText !== this.lastAnalysisDocumentText) {
         this.offsetsDirty = true;
+      }
+      if (this.correctionAwaitingText && this.documentText) {
+        this.adoptCorrectedText(changes['documentText'].previousValue ?? '');
       }
       // Only restore when we have no suggestions yet and document text is for the current chapter/scene,
       // and we haven't already restored for this context (avoids re-diffing on every edit). Skip while a

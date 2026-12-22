@@ -256,6 +256,55 @@ describe('EditorPageComponent (focused logic)', () => {
     expect(sfdtSpy.replacePlainTextInSfdt).not.toHaveBeenCalled();
   }));
 
+  describe('onApplyCorrection answers an emitter that waits for the corrected text', () => {
+    let notApplied: jasmine.Spy;
+
+    function apply(stale = false): void {
+      notApplied = jasmine.createSpy('notApplied');
+      anchorSpy.relocateOne.and.returnValue({ relocatedStart: 6, relocatedEnd: 11, stale } as any);
+      component.onApplyCorrection({ text: 'earth', startOffset: 6, endOffset: 11, originalText: stale ? 'gone' : 'world', notApplied });
+    }
+
+    it('stays silent when the text changes, and applies no highlight before that', fakeAsync(() => {
+      editorTextSpy.refreshDocumentPlainText.and.returnValue('Hello earth');
+      apply();
+      component.applySuggestionHighlights([{ startOffset: 0, endOffset: 5 }]);
+      expect(sfdtSpy.applyHighlightRangesToSfdt).not.toHaveBeenCalled();
+      tick(400);
+      expect(component.currentDocumentPlainText).toBe('Hello earth');
+      expect(notApplied).not.toHaveBeenCalled();
+    }));
+
+    it('says so at once when it skips the correction or has no document', () => {
+      apply(true);
+      expect(notApplied).toHaveBeenCalledTimes(1);
+      component.selectedChapterId = null;
+      apply();
+      expect(notApplied).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so when building or opening the corrected document fails', fakeAsync(() => {
+      const logged = spyOn(console, 'error');
+      sfdtSpy.replacePlainTextInSfdt.and.throwError('bad document');
+      apply();
+      expect(notApplied).toHaveBeenCalledTimes(1);
+      expect(logged).toHaveBeenCalled();
+
+      sfdtSpy.replacePlainTextInSfdt.and.returnValue(SAMPLE_SFDT);
+      mockDocEditor.documentEditor.open.and.throwError('cannot open');
+      apply();
+      expect(() => tick()).toThrowError('cannot open');
+      expect(notApplied).toHaveBeenCalledTimes(1);
+    }));
+
+    it('says so when the text comes back the same, once highlights can be applied again', fakeAsync(() => {
+      apply();
+      notApplied.and.callFake(() => expect((component as any).isOpeningDocument).toBeFalse());
+      tick(400);
+      expect(notApplied).toHaveBeenCalledTimes(1);
+    }));
+  });
+
   it('onApplyCorrection injects _scroll_target bookmark into the corrected SFDT', () => {
     anchorSpy.relocateOne.and.returnValue({
       original: 'world',

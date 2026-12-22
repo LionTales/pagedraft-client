@@ -18,6 +18,11 @@ export interface ApplyCorrectionEvent {
   skipCreatingVersion?: boolean;
   /** Optional: stable id of the AnalysisSuggestion row that produced this correction (for linking document versions). */
   suggestionId?: string;
+  /**
+   * The editor calls this when the correction leaves the document text as it was (skipped or failed), so an
+   * emitter waiting for the corrected text can stop waiting. Every other outcome changes the text.
+   */
+  notApplied?: () => void;
 }
 
 @Component({

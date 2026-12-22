@@ -2077,7 +2077,10 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
   onApplyCorrection(event: ApplyCorrectionEvent): void {
-    if (!this.docEditor?.documentEditor || !this.selectedChapterId) return;
+    if (!this.docEditor?.documentEditor || !this.selectedChapterId) {
+      event.notApplied?.();
+      return;
+    }
     try {
       // Text that will actually be applied to the document (normalized to stay
       // consistent with analysis offsets and plain-text views).
@@ -2119,6 +2122,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
               'Suggestion skipped: original text no longer found in current document.',
               'Original:', event.originalText
             );
+            event.notApplied?.();
             return;
           }
           startOffset = idx;
@@ -2148,6 +2152,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       }
 
       this.isOpeningDocument = true;
+      const textBefore = this.currentDocumentPlainText;
       setTimeout(() => {
         try {
           if (this.docEditor?.documentEditor && this.selectedChapterId) {
@@ -2189,10 +2194,12 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           }
         } finally {
           this.isOpeningDocument = false;
+          if (this.currentDocumentPlainText === textBefore) event.notApplied?.();
         }
       }, 0);
     } catch (err) {
       console.error('Failed to apply correction', err);
+      event.notApplied?.();
     }
   }
 
