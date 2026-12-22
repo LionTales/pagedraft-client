@@ -29,7 +29,7 @@
         {{ isRunningForCurrentContext ? panelLabel('running') : panelLabel('run') }}
       </button>
     </div>
-    <p class="run-error" *ngIf="runError">{{ runError }}</p>
+    <p class="run-error" *ngIf="shownRunError">{{ shownRunError }}</p>
     <!-- The Run tab states the reason itself; on the other tabs the disabled button needs it here. -->
     <p class="run-unavailable" *ngIf="proofreadUnavailable && activeSubTab !== 'run'" data-testid="run-unavailable">
       {{ proofreadUnavailableNote }}
@@ -121,7 +121,7 @@
     [latestResult]="latestResult"
     [lastRunDurationLabel]="lastRunDurationLabel"
     [streamingText]="streamingText"
-    [proofreadFinalizing]="proofreadFinalizing"
+    [proofreadFinalizing]="proofreadFinalizing || runOutcomePending"
     [explainingSuggestionIds]="explainingSuggestionIds"
     [staleSuggestionIds]="staleSuggestionIds"
     [bookId]="bookId"

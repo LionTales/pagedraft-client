@@ -213,6 +213,18 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   activeSubTab: 'run' | 'history' | 'versions' = 'run';
   /** Error message from last run (e.g. "Proofread text is too long"); cleared on next run or success. */
   runError: string | null = null;
+  /** The analysis type {@link runError} is about; null = shown under every type. */
+  private runErrorType: string | null = null;
+
+  /** {@link runError} while the type it belongs to is the selected one; it waits, unshown, under another type. */
+  get shownRunError(): string | null {
+    return this.runErrorType === null || this.runErrorType === this.selectedAnalysisType ? this.runError : null;
+  }
+
+  private setRunError(message: string | null, analysisType: string | null = null): void {
+    this.runError = message;
+    this.runErrorType = analysisType;
+  }
   /** Latest result shown on Run tab (set when run completes or streaming completes). */
   latestResult: AnalysisResultDto | null = null;
   /** Proofread suggestions populated from server-side AnalysisSuggestion rows; shown on Run tab with Accept/Dismiss. */
@@ -266,6 +278,12 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * that row arrives would expose an unreliable run's bogus deletion flood, so we wait/retry instead.
    */
   private proofreadFinalizeRetriesLeft = 0;
+  /**
+   * True while history is being re-read after a run whose answer was lost, so the server may hold a newer
+   * result than {@link latestResult}. Until a read answers, the emptied Run tab must not read as "no changes
+   * needed". Whichever read answers first resolves it, and a list it left empty gets the earlier cards back.
+   */
+  runOutcomePending = false;
   private proofreadFinalizeRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly proofreadFinalizeMaxRetries = 3;
   private readonly proofreadFinalizeRetryMs = 600;
@@ -296,7 +314,10 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * streaming result for its persisted row (see loadHistory).
    */
   private analysisResultIdsBeforeRun = new Set<string>();
-  /** Human-readable duration label for the last completed run (e.g. "45s", "2m 10s"). */
+  /**
+   * How long the run that produced the result on screen took (e.g. "45s", "2m 10s"). null when this panel did
+   * not see that run succeed: a run that failed leaves an earlier result on screen, whose time this is not.
+   */
   lastRunDurationLabel: string | null = null;
   /** Line Edit suggestions for the current Run tab (from server-side AnalysisSuggestion rows). */
   lineEditRunSuggestions: AnalysisSuggestion[] = [];
@@ -640,7 +661,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       && held.sceneId === (ctx.sceneId ?? null)
       && held.analysisType === ctx.analysisType) {
       this.heldRunErrorForOrigin = null;
-      this.runError = held.message;
+      this.setRunError(held.message, held.analysisType);
       return;
     }
     const terminal = this.orchestrationService.takeUnheardRunTerminal({
@@ -653,7 +674,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     // The message only. Nothing here claims the run is still running or has produced anything, so the
     // spinner flags are left exactly as this instance found them - a fresh mount has them down already,
     // and a live run for this unit is impossible (see above).
-    this.runError = terminal.message;
+    this.setRunError(terminal.message, terminal.analysisType);
   }
 
   /**
@@ -677,14 +698,17 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     message: string;
   } | null = null;
 
-  private recordRunErrorForOrigin(message: string): void {
+  /** `resultMayExist` is the event's own flag: the server is asked what is current before anything goes back. */
+  private recordRunErrorForOrigin(message: string, resultMayExist = false): void {
     const originKnown = this.runOriginChapterId !== null;
     const onOrigin = !originKnown
       || (this.runOriginChapterId === this.chapterId && this.runOriginSceneId === (this.sceneId ?? null));
     if (onOrigin) {
       this.heldRunErrorForOrigin = null;
-      this.runError = message;
-      this.restoreRunTabAfterFailedRun();
+      this.setRunError(message, this.runOriginAnalysisType);
+      this.runOutcomePending = resultMayExist;
+      if (resultMayExist) this.loadHistory(true);
+      else this.restoreRunTabAfterFailedRun();
       return;
     }
     // The WHOLE key, not just the unit: a failure held with only (chapter, scene) would be claimed by the
@@ -702,15 +726,16 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   /**
    * Starting a run empties the Run tab's lists. A run that failed leaves the earlier result in force, so its
-   * open suggestions go back; without this the tab reads the emptied list as "no changes needed".
+   * open suggestions go back; without this the tab reads the emptied list as "no changes needed". A list that
+   * already holds cards is left alone: a history read filled it, and the author may be working on them.
    */
   private restoreRunTabAfterFailedRun(): void {
     const result = this.latestResult;
     if (!result || !this.documentMatchesCurrentContext || !this.documentText) return;
     const type = result.analysisType || result.type;
-    if (type === 'Proofread') this.restoreProofreadStateFromLatestResult();
-    else if (type === 'LineEdit') this.restoreLineEditStateFromResult(result);
-    else if (type === 'LinguisticAnalysis') this.restoreConsistencyStateFromResult(result);
+    if (type === 'Proofread' && !this.proofreadSuggestions.length) this.restoreProofreadStateFromLatestResult();
+    else if (type === 'LineEdit' && !this.lineEditRunSuggestions.length) this.restoreLineEditStateFromResult(result);
+    else if (type === 'LinguisticAnalysis' && !this.consistencyRunSuggestions.length) this.restoreConsistencyStateFromResult(result);
   }
 
   /** Does the service's owned run belong to the unit on screen? */
@@ -1639,7 +1664,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       // before anything reads `isRunningForCurrentContext`: neither owner emits on an @Input change.
       // `runError` belongs to the unit it was raised on and is cleared BEFORE the re-derive, so a notice
       // `refreshRunStateForContext` claims for the new unit survives.
-      this.runError = null;
+      this.setRunError(null);
+      this.runOutcomePending = false;
       this.refreshRunStateForContext();
       this.asyncJobInFlight = this.asyncBannerActiveForRun && this.isRunningForCurrentContext;
       this.proofreadSuggestions = [];
@@ -2051,30 +2077,36 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
             }
           }
           if (shouldUpdateLatest) {
+            const previousId = this.latestResult?.id;
+            const isOtherResult = previousId !== latestCandidate.id;
+            // The time on screen is the replaced result's. A synthetic result has no id, and its row is the same run.
+            if (isOtherResult && previousId) this.lastRunDurationLabel = null;
             this.latestResult = latestCandidate;
             const latestType = this.latestResult.analysisType || this.latestResult.type;
             if (this.documentMatchesCurrentContext && this.documentText) {
-              // Avoid clobbering in-progress Run tab work: when the user is on the Run tab,
-              // only auto-restore if we don't already have suggestions for that type.
+              // On the Run tab the cards of the SAME result are left as they are: a vote or a half-written
+              // note lives on them. Cards of another result are replaced, or acting on one would be stored
+              // against a superseded row.
               if (
                 latestType === 'Proofread' &&
-                (this.activeSubTab !== 'run' || this.proofreadSuggestions.length === 0 || !!this.latestResult.proofreadResultUnreliable)
+                (isOtherResult || this.activeSubTab !== 'run' || this.proofreadSuggestions.length === 0 || !!this.latestResult.proofreadResultUnreliable)
               ) {
                 this.restoreProofreadStateFromLatestResult();
               } else if (
                 latestType === 'LineEdit' &&
-                (this.activeSubTab !== 'run' || this.lineEditRunSuggestions.length === 0)
+                (isOtherResult || this.activeSubTab !== 'run' || this.lineEditRunSuggestions.length === 0)
               ) {
                 this.restoreLineEditStateFromResult(this.latestResult);
               } else if (
                 latestType === 'LinguisticAnalysis' &&
-                (this.activeSubTab !== 'run' || this.consistencyRunSuggestions.length === 0)
+                (isOtherResult || this.activeSubTab !== 'run' || this.consistencyRunSuggestions.length === 0)
               ) {
                 this.restoreConsistencyStateFromResult(this.latestResult);
               }
             }
           }
         }
+        this.resolveRunOutcome();
         this.cdr.detectChanges();
       },
       error: () => {
@@ -2100,9 +2132,20 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         ) {
           this.restoreProofreadStateFromLatestResult();
         }
+        this.resolveRunOutcome();
         this.cdr.detectChanges();
       }
     });
+  }
+
+  /**
+   * A history read answered. If it was awaited after a lost run and brought no newer cards (no new result, or
+   * the read failed too), the earlier ones go back; the next read that finds a newer result replaces them.
+   */
+  private resolveRunOutcome(): void {
+    if (!this.runOutcomePending) return;
+    this.runOutcomePending = false;
+    this.restoreRunTabAfterFailedRun();
   }
 
   /** Recompute activeAnalyses and history from the current allAnalyses, honoring the given history filter. */
@@ -2202,7 +2245,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     // why the four move together.
     this.runOriginBookId = this.bookId ?? null;
     this.runOriginAnalysisType = this.selectedAnalysisType;
-    this.runError = null;
+    this.setRunError(null);
+    this.runOutcomePending = false;
     this.streamingText = '';
     this.proofreadSuggestions = [];
     this.lineEditRunSuggestions = [];
@@ -2269,15 +2313,13 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
           this.asyncBannerActiveForRun = false;
           // The panel's `.run-error` banner is book-scoped chrome, so it composes from the SAME run-string
           // map the orchestration service and the run dialog use, never a hardcoded English literal.
-          this.runError = runString(this.panelLang, 'runFailed', {
-            type: analysisTypeLabelFor(this.panelLang, this.selectedAnalysisType),
-          });
-          this.lastRunDurationLabel = this.orchestrationService.formatRunDuration(this.runStartedAt, this.language);
+          this.recordRunErrorForOrigin(runString(this.panelLang, 'runFailed', {
+            type: analysisTypeLabelFor(this.panelLang, this.runOriginAnalysisType ?? this.selectedAnalysisType),
+          }));
         } else if (event.rawStatus === 'canceled') {
           this.isRunning = false;
           this.asyncJobInFlight = false;
           this.asyncBannerActiveForRun = false;
-          this.lastRunDurationLabel = this.orchestrationService.formatRunDuration(this.runStartedAt, this.language);
         }
         break;
       case 'sync-result':
@@ -2322,8 +2364,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         // Routed through the ORIGIN check, as the success case is ({@link resultBelongsToRunOrigin}; see
         // {@link recordRunErrorForOrigin}): writing `runError` straight from here banners a chapter A
         // failure on chapter B.
-        this.recordRunErrorForOrigin(event.message);
-        this.lastRunDurationLabel = this.orchestrationService.formatRunDuration(this.runStartedAt, this.language);
+        this.recordRunErrorForOrigin(event.message, event.resultMayExist === true);
         break;
       case 'run-finished':
       case 'result-dropped':
@@ -2380,7 +2421,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       return;
     }
 
-    this.runError = null;
+    this.setRunError(null);
+    this.runOutcomePending = false;
     this.allAnalyses = [result, ...this.allAnalyses];
     this.rebuildHistoryFromAllAnalyses();
     this.latestResult = result;
@@ -2473,7 +2515,6 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     this.isRunning = false;
     this.asyncJobInFlight = false;
     this.asyncBannerActiveForRun = false;
-    this.lastRunDurationLabel = this.orchestrationService.formatRunDuration(this.runStartedAt, this.language);
     this.emitRunFinished();
     this.cdr.detectChanges();
   }

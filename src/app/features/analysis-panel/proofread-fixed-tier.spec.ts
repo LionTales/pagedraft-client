@@ -180,6 +180,7 @@ describe('AnalysisPanelComponent: Proofread on a fixed tier', () => {
       expect(runButton().disabled).toBeFalse();
       expect(cards()).toBe(1);
       expect(root().textContent).not.toContain('אין צורך בשינויים');
+      expect(root().querySelector('.run-duration')).withContext('the refused run\'s time is not the earlier result\'s').toBeNull();
     });
   }
 
@@ -196,6 +197,7 @@ describe('AnalysisPanelComponent: Proofread on a fixed tier', () => {
       run();
       expect(root().querySelector('.run-error')).not.toBeNull();
       expect(cards()).toBe(1);
+      expect(root().querySelector('.run-duration')).toBeNull();
     });
   }
 
