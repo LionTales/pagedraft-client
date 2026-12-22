@@ -8,11 +8,13 @@
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { By } from '@angular/platform-browser';
+import { BehaviorSubject, Observable, Subject, NEVER } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 
 import { BookProofreadStatusRowComponent, outcomeOf } from './book-proofread-status-row.component';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob, TrackMeta } from '../../core/services/job-registry.service';
 import { BookProofreadStatusDto, StartBookProofreadResponse } from '../../core/models/book-proofread';
 import { PROOFREAD_STRINGS_EN, PROOFREAD_STRINGS_HE, proofreadString } from '../../core/i18n/proofread-strings';
@@ -121,6 +123,7 @@ describe('BookProofreadStatusRowComponent (c6)', () => {
     await TestBed.configureTestingModule({
       imports: [BookProofreadStatusRowComponent],
       providers: [
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         { provide: BookProofreadService, useValue: service },
         { provide: JobRegistryService, useValue: registry },
       ],
@@ -176,6 +179,15 @@ describe('BookProofreadStatusRowComponent (c6)', () => {
   it('renders nothing until the status has answered', () => {
     init('he');
     expect(el('book-proofread-row')).toBeNull();
+  });
+
+  it('carries the book\'s spelling-mode control, bound to the book and its language', () => {
+    init('he');
+    answerStatus(makeStatus());
+    const control = fixture.debugElement.query(By.css('app-ktiv-mode-toggle'));
+    expect(control).not.toBeNull();
+    expect(control.componentInstance.bookId).toBe('book-1');
+    expect(control.componentInstance.bookLanguage).toBe('he');
   });
 
   for (const lang of ['he', 'en'] as const) {

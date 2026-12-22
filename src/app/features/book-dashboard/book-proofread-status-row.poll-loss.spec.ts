@@ -16,10 +16,11 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, Subject, of } from 'rxjs';
+import { Observable, Subject, of, NEVER } from 'rxjs';
 
 import { BookProofreadStatusRowComponent } from './book-proofread-status-row.component';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService } from '../../core/services/job-registry.service';
 import { AnalysisProgressService } from '../../core/services/analysis-progress.service';
 import { AnalysisService } from '../../core/services/analysis.service';
@@ -95,6 +96,7 @@ describe('BookProofreadStatusRowComponent: a lost poll (c01)', () => {
     await TestBed.configureTestingModule({
       imports: [BookProofreadStatusRowComponent],
       providers: [
+        { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         JobRegistryService,
         { provide: AnalysisProgressService, useValue: progressStub },
         { provide: AnalysisService, useValue: { getActiveAnalysisJobs: () => of([]) } },

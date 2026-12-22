@@ -41,18 +41,7 @@
             }
           </span>
         }
-        @if (allFresh) {
-          <!-- Every chapter is fresh: nothing a normal run would do. The forced re-run is the explicit,
-               separately labelled path, and its consent says it replaces the current suggestions. -->
-          <button
-            type="button"
-            class="pd-btn pd-btn-ghost sb-action"
-            data-testid="bpr-run-again"
-            [disabled]="blocked || preparingConsent"
-            (click)="openConsent(true)">
-            {{ t('runAgainButton') }}
-          </button>
-        } @else {
+        @if (!allFresh) {
           <button
             type="button"
             class="pd-btn pd-btn-primary sb-action"
@@ -62,11 +51,28 @@
             {{ t('startButton') }}
           </button>
         }
+        @if (allFresh || showModeChangedNote) {
+          <!-- The forced re-run: the only run left when every chapter is fresh, and the run that applies a
+               changed spelling mode to every chapter (a normal run skips fresh ones). Its consent says it
+               replaces the current suggestions. -->
+          <button
+            type="button"
+            class="pd-btn pd-btn-ghost sb-action"
+            data-testid="bpr-run-again"
+            [disabled]="blocked || preparingConsent"
+            (click)="openConsent(true)">
+            {{ t('runAgainButton') }}
+          </button>
+        }
         @if (blocked) {
           <span class="sb-hint-inline muted" data-testid="bpr-blocked">{{ blockedReason }}</span>
         }
       }
     </div>
+
+    <!-- The book's spelling mode, the setting this run proofreads under; locked while the run starts or runs.
+         Renders nothing on a non-Hebrew book. -->
+    <app-ktiv-mode-toggle [bookId]="bookId" [bookLanguage]="bookLanguage" [lockReason]="ktivLockReason"></app-ktiv-mode-toggle>
 
     @if (running) {
       <app-job-progress-inline [jobId]="runJobId"></app-job-progress-inline>
@@ -85,9 +91,12 @@
     @if (unreliableText && !running) {
       <p class="sb-cross-model-warning" data-testid="bpr-unreliable">{{ unreliableText }}</p>
     }
+    @if (showModeChangedNote) {
+      <p class="sb-cross-model-warning" data-testid="bpr-mode-changed">{{ t('modeChangedNote') }}</p>
+    }
 
-    <!-- c20: "nothing to do" would contradict the failed-chapters note below, so it yields to it. -->
-    @if ((nothingToDo || allFresh) && !running && !consent && !outcome && failedChapters.length === 0) {
+    <!-- "Nothing to do" would contradict the failed-chapters note and the spelling-mode note, so it yields to both. -->
+    @if ((nothingToDo || allFresh) && !running && !consent && !outcome && failedChapters.length === 0 && !showModeChangedNote) {
       <p class="sb-what" data-testid="bpr-nothing-to-do">{{ t('nothingToDo') }}</p>
     }
 
@@ -154,7 +163,7 @@
         }
         <!-- The retry consent carries force=false and skipped=0, so neither note below applies to it. -->
         @if (consent.force) {
-          <p class="sb-consent-body" data-testid="bpr-consent-rerun">{{ t('consentRerun') }}</p>
+          <p class="sb-consent-body" data-testid="bpr-consent-rerun">{{ t(consent.someDue ? 'consentRerunDue' : 'consentRerun') }}</p>
         } @else if (consent.skipped > 0) {
           <p class="sb-consent-body" data-testid="bpr-consent-skipped">{{ tCount('consentSkipped', consent.skipped, { skipped: consent.skipped }) }}</p>
         }

@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy
 import { Subscription, take } from 'rxjs';
 import { BookProofreadFailedChapter, BookProofreadStatusDto } from '../../core/models/book-proofread';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
+import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob, isTerminal } from '../../core/services/job-registry.service';
 import {
   ProofreadCountKey, ProofreadStringKey, ProofreadStringParams, proofreadCountString, proofreadString,
@@ -12,6 +13,7 @@ import { formatRelativeTime } from '../../core/utils/relative-time';
 import { chapterDisplayNumber } from '../../core/utils/chapter-number';
 import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-spine/stage-spine.model';
 import { JobProgressInlineComponent } from '../../shared/job-progress-inline/job-progress-inline.component';
+import { KtivModeLockReason, KtivModeToggleComponent } from '../../shared/ktiv-mode-toggle/ktiv-mode-toggle.component';
 import { ExportKindId } from '../export/export-kinds';
 
 /** How the LAST run this row watched ended. Derived from the parent job's terminal (see {@link outcomeOf}). */
@@ -28,6 +30,8 @@ export type BookProofreadOutcome =
 export interface BookProofreadConsent {
   force: boolean;
   onlyFailed?: boolean;
+  /** A forced consent while a normal run would still plan chapters, so not every chapter is proofread. */
+  someDue?: boolean;
   chapters: number;
   skipped: number;
   /** The server's whole-run estimate for THIS plan (forced or not), off the same status read. 0 = none. */
@@ -55,7 +59,7 @@ const EMPTY_JOB_ID = '00000000-0000-0000-0000-000000000000';
 @Component({
   selector: 'app-book-proofread-status-row',
   standalone: true,
-  imports: [JobProgressInlineComponent],
+  imports: [JobProgressInlineComponent, KtivModeToggleComponent],
   templateUrl: './book-proofread-status-row.component.html',
   styleUrl: './book-status-row.scss',
 })
@@ -93,6 +97,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   nothingToDo = false;
   /** The server's whole-run estimate from THIS session's start; null for a run found by reattach. */
   estimatedSeconds: number | null = null;
+  /** A spelling-mode save for this book landed and no forced run has re-proofread every chapter since. */
+  modeChanged = false;
 
   private statusSub: Subscription | null = null;
   private consentSub: Subscription | null = null;
@@ -113,12 +119,25 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
    * or settles it as failed (not active, or the read itself failed: the window always resolves).
    */
   private lostRun: TrackedJob | null = null;
+  /** Mode saves landed for the current book; a forced run clears the note only if none landed after its start. */
+  private landedCount = 0;
+  /** The forced run this row started, with {@link landedCount} at the moment its start was asked for. */
+  private forcedRun: { jobId: string; landedCount: number } | null = null;
+  private readonly landedSub: Subscription;
 
   constructor(
     private proofreadService: BookProofreadService,
     private jobRegistry: JobRegistryService,
     private cdr: ChangeDetectorRef,
-  ) {}
+    hebrewStyle: HebrewStyleService,
+  ) {
+    this.landedSub = hebrewStyle.landed$.subscribe(bookId => {
+      if (bookId !== this.bookId || this.lang !== 'he') return;
+      this.landedCount++;
+      this.modeChanged = true;
+      this.cdr.detectChanges();
+    });
+  }
 
   /** The language the run is keyed on (book language, default 'he'). */
   private get runLanguage(): string {
@@ -143,6 +162,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.landedSub.unsubscribe();
     this.unsubscribeAll();
   }
 
@@ -171,6 +191,9 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.handledJobId = null;
     this.handledJobLost = false;
     this.lostRun = null;
+    this.modeChanged = false;
+    this.landedCount = 0;
+    this.forcedRun = null;
   }
 
   /** Read the run status and attach to an in-flight run the server reports. Public for the host. */
@@ -270,6 +293,11 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.handledJobId = job.id;
     this.handledJobLost = job.endedBy === 'poll-error';
     this.outcome = outcomeOf(job);
+    const forced = this.forcedRun;
+    if (forced?.jobId === job.id) {
+      this.forcedRun = null;
+      if (this.outcome.kind === 'done' && forced.landedCount === this.landedCount) this.modeChanged = false;
+    }
     this.runJobId = null;
     this.runJob = null;
     this.cancelling = false;
@@ -285,6 +313,15 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     // A lost run awaiting its status verdict still reads as running, never as a premature failure.
     if (this.lostRun?.id === this.runJobId) return true;
     return !this.runJob || !isTerminal(this.runJob.status);
+  }
+
+  /**
+   * The spelling mode is locked from the start POST to the run's terminal (a lost run awaiting its verdict
+   * counts as running). An open consent does not lock it: no run exists yet, and a mode chosen before the
+   * confirm covers the whole run.
+   */
+  get ktivLockReason(): KtivModeLockReason | null {
+    return this.starting || this.running ? 'whole-book-proofread' : null;
   }
 
   /** Chapters proofread so far and planned, off the registry's parent job. */
@@ -378,6 +415,17 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   /** The book holds at least one covered chapter (so the idle "what this does" hint is not for it). */
   get hasCoverage(): boolean {
     return (this.status?.chaptersWithActiveProofread ?? 0) > 0;
+  }
+
+  /**
+   * The server's plan and status ignore the spelling mode, so after a mode save lands (`landed$`, this
+   * Hebrew book) the row says the covered chapters follow the previous mode, in place of "nothing to do",
+   * and offers the forced run beside Start; shown while the book has coverage and no run is starting or
+   * running. Cleared when a forced run this row started ends done with no save landing after its start, on
+   * a book change and on destroy: any other run leaves the chapters it skipped in the old mode.
+   */
+  get showModeChangedNote(): boolean {
+    return this.modeChanged && this.hasCoverage && !this.running && !this.starting;
   }
 
   /**
@@ -478,7 +526,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.prepareConsent(s => {
       if (force) {
         const chapters = typeof s.forcePlannedChapters === 'number' ? s.forcePlannedChapters : s.chaptersWithText;
-        return { force: true, chapters, skipped: 0, estimatedSeconds: s.forceEstimatedSeconds ?? 0 };
+        const someDue = this.plannedChapters > 0;
+        return { force: true, someDue, chapters, skipped: 0, estimatedSeconds: s.forceEstimatedSeconds ?? 0 };
       }
       if (this.plannedChapters > 0) {
         const chapters = this.plannedChapters;
@@ -544,6 +593,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     if (!consent || !this.bookId || this.starting || this.running) return;
     const bookId = this.bookId;
     const lang = this.runLanguage;
+    const landedAtStart = this.landedCount;
     this.consent = null;
     this.starting = true;
     this.errorKey = null;
@@ -567,6 +617,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
           // reattach: no start-time clock, no estimate.
           const created = !this.isKnownRun(resp.jobId);
           this.estimatedSeconds = created && resp.estimatedSeconds > 0 ? resp.estimatedSeconds : null;
+          this.forcedRun = created && consent.force ? { jobId: resp.jobId, landedCount: landedAtStart } : null;
           this.attach(resp.jobId, !created);
         }
         this.cdr.detectChanges();
