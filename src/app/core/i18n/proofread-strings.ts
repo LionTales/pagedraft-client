@@ -81,7 +81,11 @@ export type ProofreadStringKey =
   // c02 (be-c05 split): a chapter whose current result is flagged unreliable is NOT 'edited since'; it
   // needs proofreading again. 'staleNote' now names edited chapters only (or the old mixed count, older API).
   | 'unreliableNote'
-  | 'unreliableNoteOne';
+  | 'unreliableNoteOne'
+  // The book's spelling mode changed after its chapters were proofread; the forced consent when some
+  // chapters are still due ('consentRerun' says every chapter is proofread).
+  | 'modeChangedNote'
+  | 'consentRerunDue';
 
 // DRAFT he - needs native review
 export const PROOFREAD_STRINGS_HE: Record<ProofreadStringKey, string> = {
@@ -140,6 +144,10 @@ export const PROOFREAD_STRINGS_HE: Record<ProofreadStringKey, string> = {
   // DRAFT he - needs native review
   unreliableNote:            '{count} פרקים צריכים הגהה חוזרת: תוצאת ההגהה האחרונה שלהם סומנה כלא אמינה.',
   unreliableNoteOne:         'פרק אחד צריך הגהה חוזרת: תוצאת ההגהה האחרונה שלו סומנה כלא אמינה.',
+
+  // DRAFT he - needs native review
+  modeChangedNote:           'מצב הכתיב של הספר השתנה. הצעות התיקון הקיימות נבנו לפי מצב הכתיב הקודם. כדי להחיל את המצב הנוכחי, יש להגיה שוב את כל הספר.',
+  consentRerunDue:           'גם פרקים שכבר הוגהו יוגהו שוב, והצעות התיקון הקיימות בהם יוחלפו.',
 };
 
 export const PROOFREAD_STRINGS_EN: Record<ProofreadStringKey, string> = {
@@ -195,6 +203,9 @@ export const PROOFREAD_STRINGS_EN: Record<ProofreadStringKey, string> = {
 
   unreliableNote:            '{count} chapters need proofreading again: their last proofread was flagged unreliable.',
   unreliableNoteOne:         '1 chapter needs proofreading again: its last proofread was flagged unreliable.',
+
+  modeChangedNote:           "The book's spelling mode changed. The existing suggestions follow the previous spelling mode. To apply the current mode, proofread the whole book again.",
+  consentRerunDue:           'Chapters already proofread are proofread again, and their existing suggestions are replaced.',
 };
 
 /** Substitution parameters for a proofread string. Values are stringified as-is. */
