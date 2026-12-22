@@ -19,6 +19,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, Subject, of, NEVER } from 'rxjs';
 
 import { BookProofreadStatusRowComponent } from './book-proofread-status-row.component';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService } from '../../core/services/job-registry.service';
@@ -103,6 +104,7 @@ describe('BookProofreadStatusRowComponent: a lost poll (c01)', () => {
         { provide: BookSummaryService, useValue: {} },
         { provide: BookReviewService, useValue: {} },
         { provide: StyleBaselineService, useValue: {} },
+        { provide: AiTierService, useValue: { reread: () => NEVER } },
         { provide: BookProofreadService, useValue: proofread },
       ],
     }).compileComponents();

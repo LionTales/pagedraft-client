@@ -1,14 +1,16 @@
 import {
   ChangeDetectorRef,
   Component,
+  ElementRef,
   EventEmitter,
   Input,
   OnChanges,
   OnDestroy,
   Output,
   SimpleChanges,
+  ViewChild,
 } from '@angular/core';
-import { Observable, Subscription } from 'rxjs';
+import { Observable, Subscription, timeout } from 'rxjs';
 import { AiTierService } from '../../core/services/ai-tier.service';
 import { AiTierReadiness, AiTierValue, BookAiTierDto, BookAiTierTaskDto } from '../../core/models/book';
 import { AiTaskKey, isKnownNoTierTask, resolveAiTaskKey } from '../../core/utils/ai-task-key';
@@ -18,6 +20,9 @@ import { FixedTierState, fixedTierState, tierRowFor } from '../../core/utils/fix
 export type TierToggleScope = 'task' | 'book';
 
 let popoverSeq = 0;
+
+/** How long "Check again" waits for the server before the button is offered again. */
+export const CHECK_AGAIN_BUDGET_MS = 15_000;
 
 /**
  * Localized chrome for {@link TierToggleComponent.label}. DRAFT Hebrew (the two tier words in particular):
@@ -236,6 +241,10 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
   status: BookAiTierDto | null = null;
   loading = false;
   loadError = false;
+  /** A "Check again" read is open. The last answer and the pressed button stay on screen meanwhile. */
+  checking = false;
+  /** The last "Check again" got no answer; what is shown is the answer from before it. */
+  checkFailed = false;
   saving = false;
   saveError: string | null = null;
   /** True while the inline opt-in confirm for the thinking tier is open (consentRequired deployments). */
@@ -245,6 +254,9 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
 
   /** Unique per instance so several toggles on one page do not share an aria-describedby target. */
   readonly popoverId = `tier-toggle-info-${++popoverSeq}`;
+
+  @ViewChild('checkAgainButton') private checkAgainButton?: ElementRef<HTMLButtonElement>;
+  @ViewChild('liveRegion') private liveRegion?: ElementRef<HTMLElement>;
 
   /** The single in-flight READ, held so this instance can detach from it (see `cancelRead`). */
   private readSub: Subscription | null = null;
@@ -297,6 +309,7 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
     this.cancelRead();
     this.status = null;
     this.loadError = false;
+    this.checkFailed = false;
     this.stopWatching();
     if (!bookId) {
       this.loading = false;
@@ -339,21 +352,51 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
     });
   }
 
+  /**
+   * The re-read behind "Check again". Unlike {@link reload} it keeps the answer in hand, so the button is never
+   * taken from under the focus and a failed or silent server leaves the last known state with a way to ask again.
+   * The host is told nothing on failure: what it knew still stands. A press while one is open is ignored.
+   */
+  checkAgain(): void {
+    const bookId = this.bookId;
+    if (!bookId || this.checking) return;
+    this.cancelRead();
+    this.checking = true;
+    this.checkFailed = false;
+    const end = (failed: boolean) => {
+      this.checking = false;
+      this.checkFailed = failed;
+      this.cdr.detectChanges();
+    };
+    // The answer paints through the channel (see `accept`); reaching `next` here means it was superseded.
+    this.readSub = this.aiTier.refresh(bookId).pipe(timeout(CHECK_AGAIN_BUDGET_MS)).subscribe({
+      next: () => end(false),
+      error: () => end(true),
+    });
+  }
+
   /** Paints an answer the service accepted as current for this book, whichever toggle's call produced it. */
   private accept(bookId: string, dto: BookAiTierDto): void {
     if (this.bookId !== bookId) return; // the host switched books while the channel was still hooked up
+    // An accepted answer is never older than an open check, so it settles the check whoever asked for it.
+    if (this.checking) this.cancelRead();
+    this.checkFailed = false;
+    const checkButton = this.checkAgainButton?.nativeElement;
+    const buttonHadFocus = !!checkButton && document.activeElement === checkButton;
     this.status = dto;
     // A server answer IS a load result, so a stale "could not load / retry" line beside real data would be a
     // lie. Nothing else per-instance is touched: `loading` still means "a read of MINE is in flight", and a
     // save failure is about this control's own attempt, so neither is the shared channel's to clear.
     this.loadError = false;
     this.cdr.detectChanges();
+    // The answer took the focused button away: the sentence that replaced it takes the focus.
+    if (buttonHadFocus && !this.checkAgainButton) this.liveRegion?.nativeElement.focus();
     this.tierRead.emit(dto);
   }
 
   /**
-   * Detaches from the in-flight read, if any, and lowers `loading` with it. `loading` means "a read is in
-   * flight", and `reload()` is the only place that raises it, so clearing it here makes that an invariant
+   * Detaches from the in-flight read, if any, and lowers `loading` and `checking` with it. Each means "a read is
+   * in flight" and is raised only by `reload()` / `checkAgain()`, so clearing them here makes that an invariant
    * every call site inherits instead of a line each caller must remember to copy. It does NOT cancel the
    * request for other instances: the shared read is aborted only when its last subscriber detaches, and
    * whether its answer may still repaint anyone is the service's decision, not this instance's.
@@ -362,6 +405,7 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
     this.readSub?.unsubscribe();
     this.readSub = null;
     this.loading = false;
+    this.checking = false;
   }
 
   private stopWatching(): void {

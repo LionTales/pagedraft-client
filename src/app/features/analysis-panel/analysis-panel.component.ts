@@ -4,10 +4,12 @@ import { FormsModule } from '@angular/forms';
 import { Subscription, combineLatest, forkJoin } from 'rxjs';
 import { ANALYSIS_TYPE_LABELS, ANALYSIS_TYPES, STARTABLE_ANALYSIS_TYPES, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, SuggestionOutcome, isConsistencySuggestion, isSetAsideOutcome } from '../../core/models/analysis';
 import { BookAiTierDto } from '../../core/models/book';
-import { fixedTierState, tierRowFor } from '../../core/utils/fixed-tier';
+import { fixedTierState, refusalAfter, tierRowFor } from '../../core/utils/fixed-tier';
 import { proofreadUnavailableText } from '../../shared/tier-toggle/tier-toggle.component';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { analysisTypeLabelFor, runChromeLang, runString } from '../../core/i18n/run-strings';
+import { proofreadString } from '../../core/i18n/proofread-strings';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { AnalysisService } from '../../core/services/analysis.service';
 import { StyleBaselineService } from '../../core/services/style-baseline.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
@@ -215,15 +217,18 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   runError: string | null = null;
   /** The analysis type {@link runError} is about; null = shown under every type. */
   private runErrorType: string | null = null;
+  /** {@link runError} is the server's refusal of a proofread whose tier is not set up. See {@link settleRefusal}. */
+  private runErrorIsRefusal = false;
 
   /** {@link runError} while the type it belongs to is the selected one; it waits, unshown, under another type. */
   get shownRunError(): string | null {
     return this.runErrorType === null || this.runErrorType === this.selectedAnalysisType ? this.runError : null;
   }
 
-  private setRunError(message: string | null, analysisType: string | null = null): void {
+  private setRunError(message: string | null, analysisType: string | null = null, isRefusal = false): void {
     this.runError = message;
     this.runErrorType = analysisType;
+    this.runErrorIsRefusal = isRefusal;
   }
   /** Latest result shown on Run tab (set when run completes or streaming completes). */
   latestResult: AnalysisResultDto | null = null;
@@ -661,7 +666,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       && held.sceneId === (ctx.sceneId ?? null)
       && held.analysisType === ctx.analysisType) {
       this.heldRunErrorForOrigin = null;
-      this.setRunError(held.message, held.analysisType);
+      this.setRunError(held.message, held.analysisType, held.isRefusal);
       return;
     }
     const terminal = this.orchestrationService.takeUnheardRunTerminal({
@@ -674,7 +679,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     // The message only. Nothing here claims the run is still running or has produced anything, so the
     // spinner flags are left exactly as this instance found them - a fresh mount has them down already,
     // and a live run for this unit is impossible (see above).
-    this.setRunError(terminal.message, terminal.analysisType);
+    this.setRunError(terminal.message, terminal.analysisType, terminal.proofreadRefused);
+    // No surface heard this refusal, so no surface has re-read the tier for it either.
+    if (terminal.proofreadRefused) this.rereadTierAfterRefusal();
   }
 
   /**
@@ -696,16 +703,21 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     sceneId: string | null;
     analysisType: string | null;
     message: string;
+    isRefusal: boolean;
   } | null = null;
 
-  /** `resultMayExist` is the event's own flag: the server is asked what is current before anything goes back. */
-  private recordRunErrorForOrigin(message: string, resultMayExist = false): void {
+  /**
+   * `resultMayExist` is the event's own flag: the server is asked what is current before anything goes back.
+   * `isRefusal` re-reads the tier, which belongs to the book, so another chapter of it on screen needs it too.
+   */
+  private recordRunErrorForOrigin(message: string, resultMayExist = false, isRefusal = false): void {
+    if (isRefusal && (this.runOriginBookId ?? this.bookId) === this.bookId) this.rereadTierAfterRefusal();
     const originKnown = this.runOriginChapterId !== null;
     const onOrigin = !originKnown
       || (this.runOriginChapterId === this.chapterId && this.runOriginSceneId === (this.sceneId ?? null));
     if (onOrigin) {
       this.heldRunErrorForOrigin = null;
-      this.setRunError(message, this.runOriginAnalysisType);
+      this.setRunError(message, this.runOriginAnalysisType, isRefusal);
       this.runOutcomePending = resultMayExist;
       if (resultMayExist) this.loadHistory(true);
       else this.restoreRunTabAfterFailedRun();
@@ -721,6 +733,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       sceneId: this.runOriginSceneId,
       analysisType: this.runOriginAnalysisType,
       message,
+      isRefusal,
     };
   }
 
@@ -816,6 +829,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     // NO service-wide poll teardown here: the poll belongs to the RUN and the run to the service, so
     // stopping it from a dying view would make an unmount cancel a live analysis.
     this.runStateSub?.unsubscribe();
+    this.refusalRereadSub?.unsubscribe();
     this.ktivLandedSub?.unsubscribe();
     this.clearProofreadFinalizeRetryTimer();
     // The history read writes ONLY this instance's fields, so an answer arriving after the view is
@@ -924,6 +938,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     private styleBaselineService: StyleBaselineService,
     private jobRegistry: JobRegistryService,
     private hebrewStyle: HebrewStyleService,
+    private aiTier: AiTierService,
     /**
      * The Show pointer's button opens the dock through this. `providedIn: 'root'` with no dependencies
      * of its own, so specs need no provider for it (a non-root dependency would NullInjector).
@@ -939,6 +954,45 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   /** The last tier answer the Run tab's toggle showed for this book and language; null = not known. */
   tierAnswer: BookAiTierDto | null = null;
+
+  /** The one tier read a refused proofread asks for; its answer reaches the Run button on every sub-tab. */
+  private refusalRereadSub: Subscription | null = null;
+
+  /**
+   * The toggle's answer. While a refusal's own re-read is open the refusal waits for that one: an answer to an
+   * older read may describe the server as it was before it refused.
+   */
+  onTierRead(answer: BookAiTierDto | null): void {
+    this.tierAnswer = answer;
+    if (!this.refusalRereadSub || this.refusalRereadSub.closed) this.settleRefusal(answer);
+  }
+
+  /** One read per refusal, superseding an open one. It starts no run, and a failed read changes nothing. */
+  private rereadTierAfterRefusal(): void {
+    if (!this.bookId) return;
+    this.refusalRereadSub?.unsubscribe();
+    this.refusalRereadSub = this.aiTier.reread(this.bookId).subscribe((answer) => {
+      this.tierAnswer = answer;
+      this.settleRefusal(answer);
+      this.cdr.detectChanges();
+    });
+  }
+
+  /**
+   * Keep the refusal and the tier answer from saying two things, or one thing twice. Still not set up: the tier
+   * line (or the note under Run) states the reason, so the refusal goes. Able to run now: the refusal is no longer
+   * true, and what is left to say is that the run did not start.
+   */
+  private settleRefusal(answer: BookAiTierDto | null): void {
+    const after = refusalAfter(answer);
+    if (after === null) return;
+    const message = after === 'over' ? proofreadString(this.panelLang, 'startFailed') : null;
+    if (this.runErrorIsRefusal) this.setRunError(message, this.runErrorType);
+    const held = this.heldRunErrorForOrigin;
+    if (held?.isRefusal && held.bookId === this.bookId) {
+      this.heldRunErrorForOrigin = message === null ? null : { ...held, message, isRefusal: false };
+    }
+  }
 
   /**
    * The server said the selected task cannot run here because its fixed tier is not set up. Only a definite
@@ -1653,7 +1707,12 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
 
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['bookId'] || changes['bookLanguage']) this.tierAnswer = null;
+    if (changes['bookId'] || changes['bookLanguage']) {
+      this.tierAnswer = null;
+      this.refusalRereadSub?.unsubscribe();
+      // The refusal was about proofreading in the language the book had.
+      if (this.runErrorIsRefusal) this.setRunError(null);
+    }
     if (changes['bookId'] || changes['chapterId'] || changes['sceneId']) {
       // Clear run state so we don't show another chapter's suggestions; history load will restore if available
       this.latestResult = null;
@@ -2364,7 +2423,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         // Routed through the ORIGIN check, as the success case is ({@link resultBelongsToRunOrigin}; see
         // {@link recordRunErrorForOrigin}): writing `runError` straight from here banners a chapter A
         // failure on chapter B.
-        this.recordRunErrorForOrigin(event.message, event.resultMayExist === true);
+        this.recordRunErrorForOrigin(event.message, event.resultMayExist === true, event.proofreadRefused === true);
         break;
       case 'run-finished':
       case 'result-dropped':

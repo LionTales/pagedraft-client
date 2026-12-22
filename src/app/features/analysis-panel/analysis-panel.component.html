@@ -130,7 +130,7 @@
     [ktivLockReason]="ktivLockReason"
     [styleBaselineStatus]="styleBaselineStatus"
     (openStyleBaselineHome)="openStyleBaselineHome.emit()"
-    (tierRead)="tierAnswer = $event"
+    (tierRead)="onTierRead($event)"
     (tierChanged)="onTierChanged()"
     (proofreadAccept)="onProofreadAccept($event)"
     (proofreadDismiss)="onProofreadDismiss($event)"

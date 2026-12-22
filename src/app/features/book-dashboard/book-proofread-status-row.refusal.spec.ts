@@ -1,15 +1,19 @@
 /**
  * A whole-book proofread the server refuses (409 `proofreadUnavailable`): the row shows the server's own sentence once,
- * in place of the generic start failure, is left ready to try again, and keeps what earlier runs produced.
+ * in place of the generic start failure, is left ready to try again, and keeps what earlier runs produced. It asks for
+ * the book's tier once, and the answer decides whether the sentence is still true.
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { NEVER, Observable, of, throwError } from 'rxjs';
 import { BookProofreadStatusRowComponent } from './book-proofread-status-row.component';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService } from '../../core/services/job-registry.service';
+import { AiTierService } from '../../core/services/ai-tier.service';
+import { BookAiTierDto } from '../../core/models/book';
 import { BookProofreadStatusDto } from '../../core/models/book-proofread';
 import { PROOFREAD_STRINGS_EN, PROOFREAD_STRINGS_HE } from '../../core/i18n/proofread-strings';
 
@@ -39,7 +43,7 @@ describe('BookProofreadStatusRowComponent: a refused start', () => {
     calls = [];
     const start = (name: string) => () => { calls.push(name); return reply; };
     await TestBed.configureTestingModule({
-      imports: [BookProofreadStatusRowComponent],
+      imports: [BookProofreadStatusRowComponent, HttpClientTestingModule],
       providers: [
         { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
         { provide: BookProofreadService, useValue: {
@@ -61,6 +65,7 @@ describe('BookProofreadStatusRowComponent: a refused start', () => {
     fixture.detectChanges();
   }
 
+  const reads = () => TestBed.inject(HttpTestingController).match((r) => r.url.endsWith('/ai-tier'));
   const el = (id: string) => (fixture.nativeElement as HTMLElement).querySelector<HTMLElement>(`[data-testid="${id}"]`);
 
   function press(id: string): void {
@@ -125,6 +130,89 @@ describe('BookProofreadStatusRowComponent: a refused start', () => {
       press('bpr-start');
       press('bpr-consent-confirm');
       expect(el('bpr-error')!.textContent!.trim()).toBe(PROOFREAD_STRINGS_EN.startFailed);
+    }
+    expect(reads().length).withContext('only a refusal re-reads the tier').toBe(0);
+  });
+
+  describe('the tier re-read', () => {
+    const answer = (thinkingReadiness: string): BookAiTierDto => ({
+      bookId: 'book-1', tier: 'fast', thinkingReadiness: 'ready', fallbackActive: false, consentRequired: false,
+      tasks: [{
+        task: 'Proofread', storedTier: null, effectiveTier: 'thinking', thinkingReadiness, fallbackActive: false, tierFixed: true,
+      }],
+    } as BookAiTierDto);
+
+    function refuse(): void {
+      reply = throwError(() => refusal(SENTENCE.en));
+      press('bpr-start');
+      press('bpr-consent-confirm');
+    }
+    const error = () => el('bpr-error')?.textContent?.trim() ?? null;
+
+    beforeEach(() => init('en'));
+
+    it('still not set up: one read, the sentence stays once, Start stays, and every tier control hears the answer', () => {
+      const heard: BookAiTierDto[] = [];
+      const other = TestBed.inject(AiTierService).watch('book-1').subscribe((a) => heard.push(a));
+      refuse();
+      const [read, ...more] = reads();
+      expect(more).toEqual([]);
+      const dto = answer('routeNotConfigured');
+      read.flush(dto);
+      fixture.detectChanges();
+      expect(heard).toEqual([dto]);
+      expect(error()).toBe(SENTENCE.en);
+      expect((el('bpr-start') as HTMLButtonElement).disabled).toBeFalse();
+      expect(reads().length).withContext('no chain').toBe(0);
+      expect(calls).withContext('no run of its own').toEqual(['start']);
+      other.unsubscribe();
+    });
+
+    it('ready again: the sentence gives way to "could not be started, try again", and nothing starts', () => {
+      refuse();
+      reads()[0].flush(answer('ready'));
+      fixture.detectChanges();
+      expect(error()).toBe(PROOFREAD_STRINGS_EN.startFailed);
+      expect(calls).toEqual(['start']);
+    });
+
+    it('a failed read keeps the sentence and is not repeated', () => {
+      refuse();
+      reads()[0].flush('x', { status: 500, statusText: 'err' });
+      fixture.detectChanges();
+      expect(error()).toBe(SENTENCE.en);
+      expect(reads().length).toBe(0);
+    });
+
+    it('a second refusal replaces the open read with one of its own', () => {
+      refuse();
+      const [first] = reads();
+      refuse();
+      expect(first.cancelled).toBeTrue();
+      expect(reads().length).toBe(1);
+    });
+
+    it('an answer that comes after the next attempt began writes nothing', () => {
+      refuse();
+      const [read] = reads();
+      press('bpr-start');
+      read.flush(answer('ready'));
+      fixture.detectChanges();
+      expect(error()).toBeNull();
+    });
+
+    for (const [name, change] of [
+      ['a book switch', () => { component.bookId = 'book-2'; component.ngOnChanges({ bookId: new SimpleChange('book-1', 'book-2', false) }); }],
+      ['a language switch', () => { component.bookLanguage = 'he'; component.ngOnChanges({ bookLanguage: new SimpleChange('en', 'he', false) }); }],
+      ['leaving the page', () => fixture.destroy()],
+    ] as Array<[string, () => void]>) {
+      it(`${name} drops the open read`, () => {
+        refuse();
+        const [read] = reads();
+        change();
+        expect(read.cancelled).toBeTrue();
+        expect(reads().length).toBe(0);
+      });
     }
   });
 });

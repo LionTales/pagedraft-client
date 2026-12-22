@@ -26,6 +26,18 @@ export function fixedTierState(row: BookAiTierTaskDto | null | undefined): Fixed
   return NOT_SET_UP.has(row.thinkingReadiness) ? 'unavailable' : 'thinking';
 }
 
+/**
+ * What a tier answer read AFTER a refused proofread makes of the refusal: 'stands' = still not set up; 'over' =
+ * proofreading can run now, so the refusal must not stay on screen; null = the answer does not say (no fixed row,
+ * or a readiness token this client does not know), so the server's sentence is kept.
+ */
+export function refusalAfter(dto: BookAiTierDto | null): 'stands' | 'over' | null {
+  const row = tierRowFor(dto, 'Proofread');
+  const state = fixedTierState(row);
+  if (state === 'unavailable') return 'stands';
+  return state === 'fast' || (state === 'thinking' && row?.thinkingReadiness === 'ready') ? 'over' : null;
+}
+
 /** The ai-tier row an analysis type (or a task name) runs under, or null when the answer has none. */
 export function tierRowFor(dto: BookAiTierDto | null, type: string | null): BookAiTierTaskDto | null {
   const key = resolveAiTaskKey(type);

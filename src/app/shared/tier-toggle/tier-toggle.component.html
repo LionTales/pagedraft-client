@@ -12,6 +12,36 @@
       <span class="tt-title" data-testid="tier-toggle-title">{{ label('bookDefaultTitle') }}</span>
     }
 
+    <!-- The live region is mounted before it has anything to say, so a screen reader announces what lands in it.
+         It holds the statement of a FIXED task: no setting moves such a task, so there is nothing to operate,
+         only a re-read when the statement is one an operator can make untrue. The button stays mounted and
+         focusable (aria-disabled, never disabled) while its read is open. -->
+    <span #liveRegion class="tt-live" role="status" tabindex="-1" data-testid="tier-toggle-live">
+      @if (fixedTier) {
+        <span class="tt-fixed" [class.tt-warn]="fixedTier === 'unavailable'" data-testid="tier-toggle-fixed">
+          {{ fixedStatement }}
+          @if (fixedTier === 'unavailable') {
+            <button
+              #checkAgainButton
+              type="button"
+              class="tt-link"
+              [attr.aria-busy]="checking"
+              [attr.aria-disabled]="checking"
+              data-testid="tier-toggle-check-again"
+              (click)="checkAgain()">
+              {{ label('checkAgain') }}
+            </button>
+            @if (checking) {
+              <span class="tt-status" data-testid="tier-toggle-checking">{{ label('loading') }}</span>
+            }
+            @if (checkFailed) {
+              <span class="tt-error" data-testid="tier-toggle-check-failed">{{ label('loadError') }}</span>
+            }
+          }
+        </span>
+      }
+    </span>
+
     <!-- Wave 3 / w5, the Q11-A residue: the two passes with no tier at all (Summarization, Custom) used to
          make this whole control vanish, which reads as a rendering bug rather than as an answer. They now
          get a disabled control WITH a reason. Neither option is marked selected: the server reports no
@@ -57,22 +87,7 @@
       </span>
     }
 
-    @if (fixedTier) {
-      <!-- No setting moves this task, so there is nothing to operate: one sentence, and a re-read when the
-           sentence is one an operator can make untrue. -->
-      <span
-        class="tt-fixed"
-        [class.tt-warn]="fixedTier === 'unavailable'"
-        role="status"
-        data-testid="tier-toggle-fixed">
-        {{ fixedStatement }}
-        @if (fixedTier === 'unavailable') {
-          <button type="button" class="tt-link" data-testid="tier-toggle-check-again" (click)="reload()">
-            {{ label('checkAgain') }}
-          </button>
-        }
-      </span>
-    } @else {
+    @if (!fixedTier) {
 
     @if (hasAnswer) {
       <!-- The choice. aria-disabled (never the native disabled attribute) so a keyboard user can still reach

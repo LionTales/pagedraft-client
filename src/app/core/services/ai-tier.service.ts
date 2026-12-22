@@ -166,6 +166,23 @@ export class AiTierService {
   }
 
   /**
+   * One {@link refresh} for a surface that shows no tier control of its own, e.g. after a refused run. Emits the
+   * next answer accepted as the book's current one, then completes; every mounted toggle repaints from it too.
+   * Completes without a value, and never errors, when the read fails or a newer request superseded it: the caller
+   * then keeps what it knew. Unsubscribing detaches from both the read and the channel.
+   */
+  reread(bookId: string): Observable<BookAiTierDto> {
+    return new Observable<BookAiTierDto>((subscriber) => {
+      subscriber.add(this.watch(bookId).subscribe((dto) => {
+        subscriber.next(dto);
+        subscriber.complete();
+      }));
+      const done = () => subscriber.complete();
+      subscriber.add(this.refresh(bookId).subscribe({ error: done, complete: done }));
+    });
+  }
+
+  /**
    * Sets ONE task's tier. Opting IN to 'thinking' means this book's chapter text is processed off this
    * machine for that task, so callers must have obtained explicit consent first when the DTO asks for it.
    * Returns the same shape as {@link get}, so the caller re-renders from the server's answer rather than
@@ -229,7 +246,7 @@ export class AiTierService {
    * because `reload()` orders a fresh read against the one it just detached from and that ordering has to be
    * decided at call time. The price is that an observable which is never subscribed leaves `pending` above
    * zero forever, which pins the entry past {@link evictIfIdle} and lets its held answer outlive the visit.
-   * Both production call sites subscribe on the next line; keep it that way rather than adding a timeout.
+   * Every production call site subscribes at once; keep it that way rather than adding a timeout.
    */
   private startRead(bookId: string, channel: BookTierChannel): Observable<BookAiTierDto> {
     const stamp = ++channel.seq;

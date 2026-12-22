@@ -64,8 +64,13 @@ export type AnalysisRunEvent =
    * `resultMayExist` marks a failure after which the server may still hold a NEW result for this unit: the
    * client lost the answer, it did not get one. A surface must then ask the server before it shows an earlier
    * result as current. Absent = the server said the run produced nothing.
+   *
+   * `proofreadRefused` marks the server's refusal of a proofread whose tier is not set up: nothing started, and
+   * the tier answer on screen is out of date.
    */
-  | { kind: 'error'; message: string; startBudgetExpired?: true; resultMayExist?: true }
+  | {
+      kind: 'error'; message: string; startBudgetExpired?: true; resultMayExist?: true; proofreadRefused?: true;
+    }
   /**
    * The panel's AUTHORITATIVE run terminal, on the channel the host binds.
    *
@@ -223,6 +228,8 @@ export interface UnheardRunTerminal {
   analysisType: string;
   /** Ready to render: composed in the RUN's language, like every other string this service emits. */
   message: string;
+  /** The error event's own flag (see {@link AnalysisRunEvent}). */
+  proofreadRefused?: true;
 }
 
 /** The unit a {@link UnheardRunTerminal} is claimed for: the tuple every run surface keys on. */
@@ -386,7 +393,7 @@ export class AnalysisRunOrchestrationService {
         // than of the moment before it. Covers every error this union can carry - a 500, the start-budget
         // expiry, a final-result read that ran out of patience - because from the author's side they are
         // one fact: the run they started is over and there is nothing on screen that says so.
-        if (event.kind === 'error') this.recordUnheardTerminal(ctx, runId, event.message, events);
+        if (event.kind === 'error') this.recordUnheardTerminal(ctx, runId, event.message, events, event.proofreadRefused);
       },
       error: () => end(),
       complete: () => end(),
@@ -450,7 +457,8 @@ export class AnalysisRunOrchestrationService {
     ctx: AnalysisRunContext,
     runId: string,
     message: string,
-    events: ReplaySubject<AnalysisRunEvent> | null
+    events: ReplaySubject<AnalysisRunEvent> | null,
+    proofreadRefused?: true
   ): void {
     if (events?.observed) return;
     this.unheardTerminal = {
@@ -460,6 +468,7 @@ export class AnalysisRunOrchestrationService {
       sceneId: ctx.sceneId ?? null,
       analysisType: ctx.selectedAnalysisType,
       message,
+      ...(proofreadRefused ? { proofreadRefused } : {}),
     };
   }
 
@@ -801,6 +810,7 @@ export class AnalysisRunOrchestrationService {
             kind: 'error',
             message: this.runFailureMessage(err, ctx.language),
             ...(resultMayExistAfter(err) ? { resultMayExist: true } : {}),
+            ...(proofreadRefusalOf(err) ? { proofreadRefused: true } : {}),
           });
         })
       );
@@ -833,7 +843,7 @@ export class AnalysisRunOrchestrationService {
         catchError((err): Observable<AnalysisRunEvent> => {
           const refusal = proofreadRefusalOf(err);
           return refusal
-            ? of<AnalysisRunEvent>({ kind: 'error', message: refusal })
+            ? of<AnalysisRunEvent>({ kind: 'error', message: refusal, proofreadRefused: true })
             : this.doRunAnalysisSync(ctx);
         })
       );

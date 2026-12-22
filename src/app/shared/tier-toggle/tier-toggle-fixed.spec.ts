@@ -2,13 +2,14 @@
  * A task whose tier nobody chooses (`tierFixed` on its ai-tier row) renders one sentence instead of a control and
  * never writes. The rows below are the ones the server sends for a Proofread, ready, not ready and English.
  */
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import {
-  TIER_TOGGLE_LABELS_EN, TIER_TOGGLE_LABELS_HE, TierToggleComponent,
+  CHECK_AGAIN_BUDGET_MS, TIER_TOGGLE_LABELS_EN, TIER_TOGGLE_LABELS_HE, TierToggleComponent,
 } from './tier-toggle.component';
 import { AiTierReadiness, BookAiTierDto, BookAiTierTaskDto } from '../../core/models/book';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { fixedTierState } from '../../core/utils/fixed-tier';
 
 function row(overrides: Partial<BookAiTierTaskDto> = {}): BookAiTierTaskDto {
@@ -219,6 +220,150 @@ describe('TierToggleComponent: a task whose tier is fixed', () => {
     http.expectOne(URL).flush(dto(row()));
     fixture.detectChanges();
     expect(sentence()).toBe(TIER_TOGGLE_LABELS_HE['fixedProofreadThinking']);
+  });
+
+  describe('"Check again" while its read is open', () => {
+    const L = TIER_TOGGLE_LABELS_EN;
+    const unready = () => dto(row({ thinkingReadiness: 'routeNotConfigured' }));
+    const button = () => el('tier-toggle-check-again') as HTMLButtonElement;
+    const busy = () => button().getAttribute('aria-busy');
+    let told: Array<BookAiTierDto | null>;
+
+    beforeEach(() => document.body.appendChild(fixture.nativeElement));
+    afterEach(() => (fixture.nativeElement as HTMLElement).remove());
+
+    function press(): HTMLButtonElement {
+      mount(unready(), 'Proofread', 'en');
+      told = [];
+      component.tierRead.subscribe((a) => told.push(a));
+      const pressed = button();
+      pressed.focus();
+      pressed.click();
+      fixture.detectChanges();
+      return pressed;
+    }
+
+    it('keeps the pressed button, its focus and the sentence, says it is busy, and ignores a second press', () => {
+      const pressed = press();
+      expect(button()).toBe(pressed);
+      expect(document.activeElement).toBe(pressed);
+      expect(busy()).toBe('true');
+      expect(pressed.getAttribute('aria-disabled')).toBe('true');
+      expect(sentence()).toBe(L['fixedProofreadUnavailable']);
+      expect(el('tier-toggle-live')!.contains(el('tier-toggle-checking'))).toBeTrue();
+      const [read] = http.match(URL);
+      pressed.click();
+      expect(http.match(URL).length).toBe(0);
+      expect(read.cancelled).toBeFalse();
+    });
+
+    it('the same answer: the same button, still focused, ready to press', () => {
+      const pressed = press();
+      http.expectOne(URL).flush(unready());
+      fixture.detectChanges();
+      expect(button()).toBe(pressed);
+      expect(document.activeElement).toBe(pressed);
+      expect(busy()).toBe('false');
+      expect(el('tier-toggle-checking')).toBeNull();
+      expect(el('tier-toggle-check-failed')).toBeNull();
+    });
+
+    it('ready: the sentence that takes the button\'s place takes the focus', () => {
+      press();
+      http.expectOne(URL).flush(dto(row()));
+      fixture.detectChanges();
+      expect(button()).toBeNull();
+      expect(sentence()).toBe(L['fixedProofreadThinking']);
+      expect(document.activeElement).toBe(el('tier-toggle-live'));
+    });
+
+    it('ready, with the focus moved elsewhere meanwhile: the focus is left alone', () => {
+      press().blur();
+      http.expectOne(URL).flush(dto(row()));
+      fixture.detectChanges();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('a failed read keeps the last known state, says so, and lets the author ask again', () => {
+      const pressed = press();
+      http.expectOne(URL).flush('x', { status: 500, statusText: 'err' });
+      fixture.detectChanges();
+      expect(sentence()).toBe(L['fixedProofreadUnavailable']);
+      expect(el('tier-toggle-check-failed')!.textContent!.trim()).toBe(L['loadError']);
+      expect(document.activeElement).toBe(pressed);
+      expect(told).withContext('the host keeps the answer it had').toEqual([]);
+
+      pressed.click();
+      fixture.detectChanges();
+      expect(el('tier-toggle-check-failed')).toBeNull();
+      http.expectOne(URL).flush(dto(row()));
+      expect(told.length).toBe(1);
+    });
+
+    it('a read that never answers is given up, and the button works again', fakeAsync(() => {
+      const pressed = press();
+      const read = http.expectOne(URL);
+      tick(CHECK_AGAIN_BUDGET_MS - 1);
+      expect(busy()).toBe('true');
+      tick(1);
+      expect(read.cancelled).toBeTrue();
+      expect(busy()).toBe('false');
+      expect(el('tier-toggle-check-failed')).not.toBeNull();
+      expect(document.activeElement).toBe(pressed);
+      pressed.click();
+      http.expectOne(URL).flush(dto(row()));
+      expect(sentence()).toBe(L['fixedProofreadThinking']);
+    }));
+
+    it('a newer read that answers first settles it; an older answer that comes first only frees the button', () => {
+      const tiers = TestBed.inject(AiTierService);
+      press();
+      const own = http.expectOne(URL);
+      tiers.reread('book-1').subscribe();
+      const newer = http.expectOne(URL);
+      own.flush(dto(row()));
+      fixture.detectChanges();
+      expect(sentence()).withContext('the superseded answer does not paint').toBe(L['fixedProofreadUnavailable']);
+      expect(busy()).toBe('false');
+      newer.flush(unready());
+
+      button().click();
+      const second = http.expectOne(URL);
+      tiers.reread('book-1').subscribe();
+      http.expectOne(URL).flush(dto(row()));
+      fixture.detectChanges();
+      expect(sentence()).toBe(L['fixedProofreadThinking']);
+      expect(component.checking).toBeFalse();
+      expect(second.cancelled).toBeTrue();
+    });
+
+    for (const [name, change] of [
+      ['a book switch', () => { component.bookId = 'book-2'; component.ngOnChanges({ bookId: new SimpleChange('book-1', 'book-2', false) }); }],
+      ['a language switch', () => { component.bookLanguage = 'he'; component.ngOnChanges({ bookLanguage: new SimpleChange('en', 'he', false) }); }],
+      ['leaving', () => fixture.destroy()],
+    ] as Array<[string, () => void]>) {
+      it(`${name} drops it`, () => {
+        press();
+        const read = http.expectOne(URL);
+        change();
+        expect(read.cancelled).toBeTrue();
+        expect(component.checking).toBeFalse();
+      });
+    }
+  });
+
+  it('the status region is there, empty and out of the row\'s flow, before the statement lands in the same node', () => {
+    open('Proofread', 'en');
+    const region = el('tier-toggle-live')!;
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.textContent).toBe('');
+    expect(getComputedStyle(region).position).toBe('absolute');
+    expect(getComputedStyle(region).display).not.toBe('none');
+    http.expectOne(URL).flush(dto(row()));
+    fixture.detectChanges();
+    expect(el('tier-toggle-live')).toBe(region);
+    expect(region.textContent!.trim()).toBe(TIER_TOGGLE_LABELS_EN['fixedProofreadThinking']);
+    expect(getComputedStyle(region).position).toBe('static');
   });
 
   it('does not read an unknown readiness token as "not set up"', () => {

@@ -5,10 +5,11 @@
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
-import { BehaviorSubject, Observable, ReplaySubject, Subject, of } from 'rxjs';
+import { NEVER, BehaviorSubject, Observable, ReplaySubject, Subject, of } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 
 import { BookProofreadStatusRowComponent } from './book-proofread-status-row.component';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob } from '../../core/services/job-registry.service';
@@ -143,6 +144,7 @@ describe('BookProofreadStatusRowComponent: the spelling mode is locked while the
       imports: [BookProofreadStatusRowComponent],
       providers: [
         { provide: HebrewStyleService, useValue: hebrewStyle },
+        { provide: AiTierService, useValue: { reread: () => NEVER } },
         { provide: BookProofreadService, useValue: service },
         { provide: JobRegistryService, useValue: registry },
       ],

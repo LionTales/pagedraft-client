@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy
 import { Subscription, take } from 'rxjs';
 import { BookProofreadFailedChapter, BookProofreadStatusDto } from '../../core/models/book-proofread';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob, isTerminal } from '../../core/services/job-registry.service';
 import {
@@ -11,6 +12,7 @@ import { RunChromeLang, formatEtaLabel, runChromeLang } from '../../core/i18n/ru
 import { estimateRemainingMs } from '../../core/utils/chunk-eta';
 import { formatRelativeTime } from '../../core/utils/relative-time';
 import { proofreadRefusalOf } from '../../core/utils/proofread-refusal';
+import { refusalAfter } from '../../core/utils/fixed-tier';
 import { chapterDisplayNumber } from '../../core/utils/chapter-number';
 import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-spine/stage-spine.model';
 import { JobProgressInlineComponent } from '../../shared/job-progress-inline/job-progress-inline.component';
@@ -108,6 +110,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   private startSub: Subscription | null = null;
   private cancelSub: Subscription | null = null;
   private jobSub: Subscription | null = null;
+  /** The one tier read a refused start asks for. */
+  private tierSub: Subscription | null = null;
   /** The parent whose terminal this row already handled, so a lingering status cannot re-attach it. */
   private handledJobId: string | null = null;
   /**
@@ -132,6 +136,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     private proofreadService: BookProofreadService,
     private jobRegistry: JobRegistryService,
     private cdr: ChangeDetectorRef,
+    private aiTier: AiTierService,
     hebrewStyle: HebrewStyleService,
   ) {
     this.landedSub = hebrewStyle.landed$.subscribe(bookId => {
@@ -175,7 +180,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.startSub?.unsubscribe();
     this.cancelSub?.unsubscribe();
     this.jobSub?.unsubscribe();
-    this.statusSub = this.consentSub = this.startSub = this.cancelSub = this.jobSub = null;
+    this.tierSub?.unsubscribe();
+    this.statusSub = this.consentSub = this.startSub = this.cancelSub = this.jobSub = this.tierSub = null;
   }
 
   private reset(): void {
@@ -639,8 +645,23 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
         // A refusal started nothing, so what the last run left (its download included) still stands. A failed
         // outcome does not come back: it advises running again, which the refusal has just ruled out.
         if (this.startRefusal && previousOutcome?.kind !== 'failed') this.outcome = previousOutcome;
+        if (this.startRefusal) this.rereadTierAfterRefusal(bookId);
         this.cdr.detectChanges();
       },
+    });
+  }
+
+  /**
+   * The refusal says this page's tier answer is out of date: one read repaints every tier control on it. Nothing
+   * else on the page says proofreading is not set up, so the server's sentence stays unless the answer says it can
+   * run now; then only the generic "could not be started, try again" is still true. It never starts a run.
+   */
+  private rereadTierAfterRefusal(bookId: string): void {
+    this.tierSub?.unsubscribe();
+    this.tierSub = this.aiTier.reread(bookId).subscribe(answer => {
+      if (refusalAfter(answer) !== 'over' || !this.startRefusal) return;
+      this.startRefusal = null;
+      this.cdr.detectChanges();
     });
   }
 
