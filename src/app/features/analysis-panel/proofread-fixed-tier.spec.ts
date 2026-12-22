@@ -426,6 +426,7 @@ describe('AnalysisPanelComponent: Proofread on a fixed tier', () => {
 
     for (const [name, proofread, expected] of [
       ['not set up', NOT_SET_UP, null], ['ready', {}, TRY_AGAIN],
+      ['always fast', { effectiveTier: 'fast', thinkingReadiness: 'languageAlwaysFast' }, TRY_AGAIN],
     ] as Array<[string, Partial<BookAiTierTaskDto>, string | null]>) {
       it(`refused after a chapter switch, ${name}: read at once, and settled before the author returns`, () => {
         runHeld();
@@ -446,6 +447,7 @@ describe('AnalysisPanelComponent: Proofread on a fixed tier', () => {
       flush(read(), {});
       land();
       expect(reads().length).withContext('the book on screen was not refused').toBe(0);
+      component.onTierRead(tierDto({})); // this book's answer says nothing about the refused one
       set({ bookId: 'book-1', chapterId: 'chap-1', documentChapterId: 'chap-1' });
       expect(banner()).toBe(SENTENCE);
       flush(read(), NOT_SET_UP);

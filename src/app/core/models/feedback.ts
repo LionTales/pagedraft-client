@@ -258,8 +258,8 @@ export interface FeedbackDetailDto {
  * `GET /api/feedback/availability` - whether this deployment serves the triage surface.
  *
  * THIS IS HOW THE CLIENT LEARNS THE FLAG, and it is the only honest way to: every gated endpoint answers
- * a BODILESS `404` when the flag is off, which is indistinguishable from a transport failure, so a route
- * guard built on one would hide the triage view whenever the network hiccuped.
+ * a plain `404` when the flag is off, which names no reason, so a route guard built on one could not tell a
+ * hidden triage view from a failed read.
  */
 export interface FeedbackAvailabilityDto {
   triageEnabled: boolean;

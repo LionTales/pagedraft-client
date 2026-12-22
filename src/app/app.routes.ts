@@ -27,7 +27,7 @@ export const routes: Routes = [
   // `canMatch`, NOT `canActivate`, and the difference is what "flag off = no route" means literally: with
   // `Feedback:TriageEnabled` false the guard returns false, this entry does not match, the lazy chunk is
   // never fetched, and the URL falls through to the wildcard below exactly as an unknown URL does. That
-  // is the client-side mirror of the server answering a plain bodiless 404 rather than a 403. The guard
+  // is the client-side mirror of the server answering a plain 404 rather than a 403. The guard
   // learns the flag from the deliberately ungated `/api/feedback/availability`; see the guard's own doc
   // for why probing a gated endpoint could not work.
   {

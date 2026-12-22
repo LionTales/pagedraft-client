@@ -194,7 +194,7 @@ describe('SuggestionAnchorService', () => {
     const before = 'no one no two no';
     const list = [at('no', 0), at('one', 3), at('no', 7), at('no', 14), at('two', 9), at('two')];
 
-    service.carryAcrossEdit(list, before, 'no eleven no two no');
+    service.carryAcrossEdit(list, before, 'no no six no two no');
 
     // The edit replaced `one`; the fifth range did not cover its words before the edit either.
     expect(list.map(s => s.startOffset)).toEqual([0, 3, 10, 17, 9, undefined]);

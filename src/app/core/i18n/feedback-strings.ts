@@ -485,7 +485,7 @@ export function feedbackStatusLabel(lang: ChatChromeLang, status: string | null 
  *
  * The three reasons are NOT interchangeable and are deliberately worded apart: `targetDeleted` is the
  * system working as d1 designed it (the row was kept on purpose), `targetMissing` is a row that vanished
- * without going through a delete path and is worth investigating, and `targetTypeNotComposable` is a
+ * without going through a delete path (or a vote stored while one ran) and is worth investigating, and `targetTypeNotComposable` is a
  * mount whose evidence composer has not been written yet. Collapsing them into one sentence would hide
  * the only one of the three that is a defect. What was deleted depends on the target type, so that sentence
  * has one wording for a conversation and one for a suggestion.

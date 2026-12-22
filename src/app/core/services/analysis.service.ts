@@ -17,21 +17,13 @@ export class AnalysisService {
    * analysis-jobs (async) vs sync /analyze. The server sizes chunks per language (a dense script like
    * Hebrew/Arabic chunks at a lower word count than the Latin ceiling), so the language must be sent for the
    * returned thresholds to match when the server actually chunks. Omitting it yields the conservative dense
-   * sizing server-side.
-   *
-   * `tier` ('fast' | 'thinking') is OPTIONAL and not sent by the analysis panel. Neither returned value
-   * follows the book's stored tier: the server answers Proofread for the tier it is fixed to whatever is asked,
-   * and LineEdit always runs on the fast tier.
+   * sizing server-side. No tier is sent: neither value follows the book's stored tier.
    */
-  getChunkThresholds(language?: string, tier?: string): Observable<AnalysisChunkThresholdsDto> {
+  getChunkThresholds(language?: string): Observable<AnalysisChunkThresholdsDto> {
     const url = '/api/config/analysis-chunk-thresholds';
-    const params: Record<string, string> = {};
     const lang = language?.trim();
-    if (lang) params['language'] = lang;
-    const resolvedTier = tier?.trim();
-    if (resolvedTier) params['tier'] = resolvedTier;
-    if (Object.keys(params).length) {
-      return this.http.get<AnalysisChunkThresholdsDto>(url, { params });
+    if (lang) {
+      return this.http.get<AnalysisChunkThresholdsDto>(url, { params: { language: lang } });
     }
     return this.http.get<AnalysisChunkThresholdsDto>(url);
   }

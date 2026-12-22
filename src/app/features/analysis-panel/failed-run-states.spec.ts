@@ -130,6 +130,7 @@ describe('Analysis panel after a failed run', () => {
   /** Run stays off while the registry holds the previous job as running, so that job ends first. */
   function run(): void {
     edge.registryEnds('succeeded');
+    panel.lastRunDurationLabel = '9 s'; // an earlier run's time, which no failure may leave on screen
     panel.runAnalysis();
     fixture.detectChanges();
     expect(panel.isRunning).withContext('the run started').toBeTrue();

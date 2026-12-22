@@ -7,8 +7,9 @@ export type AiTierValue = 'fast' | 'thinking';
  * Whether the thinking tier is usable, and if not, why not. Every value is a TOKEN, never a sentence: the
  * server deliberately sends no prose because this client is he/en bilingual and owns the copy. The failure
  * values are kept distinct because they need different sentences and imply different user actions:
- *  - 'routeNotConfigured'        the tier keys are absent, so a book stored as thinking SILENTLY runs local
- *                                (an operator kill switch, so an operator can undo it);
+ *  - 'routeNotConfigured'        the route is not set up, which an operator can change. With the tier keys absent
+ *                                a task whose tier the book chooses SILENTLY runs local; with an address
+ *                                setting missing its run would fail; a `tierFixed` task is refused;
  *  - 'providerNotRegistered'     the tier names a provider this server does not have, so a run would fail;
  *  - 'providerCredentialsMissing' the provider has no access configured here, so a run would fail;
  *  - 'taskNotEligible'           PER TASK: this task is off the thinking allowlist (LineEdit, BookReview).
@@ -52,7 +53,7 @@ export interface BookAiTierTaskDto {
    * and never re-derive it: what was ASKED for is `storedTier` + `fallbackActive`.
    */
   effectiveTier: AiTierValue;
-  /** Whether 'thinking' can route FOR THIS TASK. Anything but 'ready' means a PUT of thinking is a 409. */
+  /** Whether 'thinking' can route FOR THIS TASK. Anything but 'ready' means a PUT of thinking is a 409 (a {@link tierFixed} task takes no PUT). */
   thinkingReadiness: AiTierReadiness;
   /**
    * 'Thinking' was asked for and is NOT being honoured: the per-task form of "fall back visibly, never
@@ -78,7 +79,7 @@ export interface BookAiTierDto {
   /** Deployment-wide readiness (the book-default control's verdict). Per-task verdicts live on `tasks`. */
   thinkingReadiness: AiTierReadiness;
   /**
-   * The BOOK DEFAULT is 'thinking' but NO route actually uses the tier, so it is running on the local models.
+   * The BOOK DEFAULT is 'thinking' but no task it governs uses the tier, so they run on the local models.
    * This is the visible-fallback flag: the UI must render it rather than showing an unqualified "thinking".
    * Scoped to the book default, which is what the book-scope toggle highlights: a per-task opt-in that is not
    * being honoured raises `fallbackActive` on THAT task's row instead, so this flag can never contradict the

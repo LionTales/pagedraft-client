@@ -67,7 +67,7 @@ describe('feedbackTriageCanMatch (Show C2)', () => {
     tick();
     answerAvailability(false);
     tick();
-    // The client-side mirror of the server's plain bodiless 404: flag-off and route-absent look the same.
+    // The client-side mirror of the server's plain 404: flag-off and route-absent look the same.
     expect(router.url).toBe('/books');
   }));
 
@@ -82,8 +82,8 @@ describe('feedbackTriageCanMatch (Show C2)', () => {
   }));
 
   it('learns the flag from the UNGATED availability endpoint, never by probing a gated one', fakeAsync(() => {
-    // A gated endpoint answers a BODILESS 404 with the flag off, which is indistinguishable from a
-    // transport failure - so a guard that probed the list would hide triage on any network hiccup. This
+    // A gated endpoint answers a plain 404 with the flag off, which names no reason - so a guard that
+    // probed the list could not tell a hidden triage view from a failed read. This
     // asserts the probe by its URL, and that no gated endpoint is touched at all.
     router.navigateByUrl('/feedback');
     tick();

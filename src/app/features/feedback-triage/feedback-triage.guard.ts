@@ -7,9 +7,8 @@ import { FeedbackAvailabilityService } from '../../core/services/feedback-availa
  * THE FLAG GUARD for the owner's triage route (Show C2, `Feedback:TriageEnabled`).
  *
  * ── It learns the flag from `GET /api/feedback/availability`, and only from there ─────────────────
- * Every gated feedback endpoint answers a BODILESS `404` when the flag is off, which is
- * indistinguishable from a transport failure - so a guard that probed the list endpoint would hide the
- * triage view on any network hiccup and could never tell the two apart. The availability endpoint exists
+ * Every gated feedback endpoint answers a plain `404` when the flag is off, which names no reason - so a
+ * guard that probed the list endpoint could not tell a hidden triage view from a failed read. The availability endpoint exists
  * for exactly this and is deliberately ungated: a gated availability check could not answer the question
  * it exists to answer. It carries no feedback data.
  *

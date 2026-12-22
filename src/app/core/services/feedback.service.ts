@@ -44,7 +44,7 @@ export interface FeedbackListFilters {
  * Decide anything the server decides. It does not pre-validate a status transition (the graph in
  * `models/feedback.ts` decides which BUTTONS to offer; the server decides what is allowed), it does not
  * cap the note (the widget counts characters and the server answers `400 textTooLong`), and it does not
- * interpret a bodiless `404` from a gated endpoint as anything but a failure - the flag is learned from
+ * interpret a plain `404` from a gated endpoint as anything but a failure - the flag is learned from
  * {@link availability} and nowhere else.
  *
  * Nothing is cached across calls. The triage list is small and read deliberately; the widget's own state
@@ -78,9 +78,9 @@ export class FeedbackService {
   /**
    * `GET /api/feedback/availability` - does this deployment serve the triage surface?
    *
-   * ALWAYS OPEN, and it has to be. Every gated endpoint answers a bodiless `404` with the flag off, which
-   * is indistinguishable from a transport failure, so a route guard that probed one would hide the triage
-   * view on any network hiccup and show it on none. This endpoint is the contract for learning the flag.
+   * ALWAYS OPEN, and it has to be. Every gated endpoint answers a plain `404` with the flag off, which
+   * names no reason, so a route guard that probed one could not tell a hidden triage view from a failed
+   * read. This endpoint is the contract for learning the flag.
    */
   availability(): Observable<FeedbackAvailabilityDto> {
     return this.http.get<FeedbackAvailabilityDto>(`${this.url}/availability`);
@@ -114,7 +114,7 @@ export class FeedbackService {
     return this.http.delete<void>(`${this.url}/${id}`);
   }
 
-  // ── The triage half (flag-gated; a bodiless 404 when off) ───────────────────────────────────────
+  // ── The triage half (flag-gated; a plain 404 when off) ─────────────────────────────────────────
 
   /** `GET /api/feedback` - newest first. An omitted filter means EVERYTHING, not a default subset. */
   list(
