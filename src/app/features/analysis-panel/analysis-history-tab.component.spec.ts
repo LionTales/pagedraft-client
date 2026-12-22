@@ -5,6 +5,7 @@ import { ANALYSIS_TYPES, ANALYSIS_TYPE_LABELS, AnalysisResultDto, AnalysisSugges
 import { LinguisticAnalysis } from '../../core/models/language-engine';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
 import { SuggestionKeyService } from '../../core/services/suggestion-key.service';
+import { FeedbackService } from '../../core/services/feedback.service';
 import { proofreadDiff } from '../../core/utils/proofread-diff';
 import { runString } from '../../core/i18n/run-strings';
 
@@ -80,6 +81,8 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisHistoryTabComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         LineEditParserService,
         SuggestionKeyService,
       ],
@@ -1067,7 +1070,7 @@ describe('AnalysisHistoryTabComponent - a retired pass stays readable (w7)', () 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisHistoryTabComponent],
-      providers: [LineEditParserService, SuggestionKeyService],
+      providers: [{ provide: FeedbackService, useValue: {} }, LineEditParserService, SuggestionKeyService],
     }).compileComponents();
 
     fixture = TestBed.createComponent(AnalysisHistoryTabComponent);
@@ -1131,7 +1134,7 @@ describe('AnalysisHistoryTabComponent - c04 LineEdit structuredResult fallback',
   it('drops whitespace-only chips with the shared predicate, like the server-row path', async () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisHistoryTabComponent],
-      providers: [LineEditParserService, SuggestionKeyService],
+      providers: [{ provide: FeedbackService, useValue: {} }, LineEditParserService, SuggestionKeyService],
     }).compileComponents();
     const component = TestBed.createComponent(AnalysisHistoryTabComponent).componentInstance;
 

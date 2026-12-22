@@ -18,12 +18,13 @@ import {
   FEEDBACK_TARGET_CONVERSATION_MESSAGE,
   FEEDBACK_TEXT_MAX,
   FeedbackDto,
+  FeedbackTargetContext,
   FeedbackVerdict,
 } from '../../core/models/feedback';
 import { ChatChromeLang } from '../../core/i18n/chat-strings';
 import {
   FeedbackStringKey,
-  feedbackString,
+  feedbackAreaString,
   noteCounterLabel,
 } from '../../core/i18n/feedback-strings';
 
@@ -75,10 +76,13 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   /** Stable per-instance `name` for the note's ngModel control, for the same reason as {@link noteInputId}. */
   readonly noteInputName = `feedbackNote-${this.instanceId}`;
 
-  /** What part of the product this vote is about. Defaulted to mount #1's value for the common case. */
+  /**
+   * What part of the product this vote is about. It also picks the wording, since the thumbs and the note
+   * name the thing voted on. Defaulted to Show's value.
+   */
   @Input() area: string = FEEDBACK_AREA_CHAT_ANSWER;
 
-  /** What {@link targetId} points at. Defaulted to mount #1's value for the same reason. */
+  /** What {@link targetId} points at. Defaulted to Show's value. */
   @Input() targetType: string = FEEDBACK_TARGET_CONVERSATION_MESSAGE;
 
   /**
@@ -87,6 +91,16 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
    * Not defaulted, deliberately: area and target type have a sensible mount-#1 default, an id never does.
    */
   @Input() targetId: string | null = null;
+
+  /** Codes the host adds to the vote's context, never text of the target. See {@link FeedbackTargetContext}. */
+  @Input() targetContext: FeedbackTargetContext | null = null;
+
+  /**
+   * Where the note opens. `popover` floats over what follows, for a host that must not reflow. `inline` takes
+   * the host's width in the flow, for a narrow card in a list, where a popover is clipped by the panel and
+   * painted under the next card.
+   */
+  @Input() notePlacement: 'popover' | 'inline' = 'popover';
 
   /** The chrome language, pushed down by the host so the two can never disagree. */
   @Input() lang: ChatChromeLang = 'he';
@@ -154,6 +168,11 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     return !this.hasTarget;
   }
 
+  @HostBinding('class.fw-inline')
+  get isInline(): boolean {
+    return this.notePlacement === 'inline';
+  }
+
   get hasTarget(): boolean {
     return !!this.targetId?.trim();
   }
@@ -182,7 +201,7 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   }
 
   label(key: FeedbackStringKey): string {
-    return feedbackString(this.lang, key);
+    return feedbackAreaString(this.lang, this.area, key);
   }
 
   /** The counter under the note editor, already filled in. */
@@ -240,7 +259,7 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     this.cdr.markForCheck();
 
     this.feedback
-      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang))
+      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, undefined, this.targetContext))
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: dto => {
@@ -357,7 +376,7 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
 
     const text = this.noteDraft;
     this.feedback
-      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, text))
+      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, text, this.targetContext))
       .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: dto => {

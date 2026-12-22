@@ -257,6 +257,11 @@ export class AnalysisRunTabComponent implements OnChanges {
     return !!r && (r.analysisType || r.type) === 'Proofread' && this.proofreadSuggestions.length === 0;
   }
 
+  /** Keeps a card, and a note being written on it, when the list is rebuilt around the same suggestion. */
+  trackSuggestion(_index: number, s: AnalysisSuggestion): unknown {
+    return s.id || s;
+  }
+
   get filteredLineEditRunSuggestions(): AnalysisSuggestion[] {
     if (!this.lineEditRunSuggestions?.length) return [];
     if (this.lineEditCategoryFilter === 'all') return this.lineEditRunSuggestions;

@@ -10,6 +10,7 @@ import {
   FeedbackDto,
   FeedbackListDto,
   FeedbackStatus,
+  FeedbackTargetContext,
   FeedbackVerdict,
   FeedbackVoteRequest,
 } from '../models/feedback';
@@ -191,6 +192,9 @@ export class FeedbackService {
    *
    * The single place the three halves meet, so a second mount cannot assemble a vote that is keyed or
    * contextualized differently from this one.
+   *
+   * @param target the host's codes about its own target. Added to the context only when there is one, so a
+   * mount that passes none sends exactly the common context.
    */
   buildVote(
     area: string,
@@ -198,7 +202,8 @@ export class FeedbackService {
     targetId: string,
     verdict: FeedbackVerdict,
     uiLanguage: string | null,
-    text?: string | null
+    text?: string | null,
+    target?: FeedbackTargetContext | null
   ): FeedbackVoteRequest {
     const request: FeedbackVoteRequest = {
       area,
@@ -206,7 +211,7 @@ export class FeedbackService {
       targetId,
       verdict,
       installationId: this.installationId(),
-      context: this.currentContext(uiLanguage),
+      context: { ...this.currentContext(uiLanguage), ...target },
     };
     // ONLY SET WHEN THE CALLER MEANT TO SAY SOMETHING ABOUT THE NOTE. `undefined` is the "leave it alone"
     // signal, and it has to survive JSON serialization as an ABSENT property rather than a null one - both

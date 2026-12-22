@@ -263,6 +263,13 @@
             @if (ctx.uiLanguage) {
               <li><span class="ft-context-key">{{ label('detailContextLanguage') }}:</span> {{ ctx.uiLanguage }}</li>
             }
+            <!-- The codes a suggestion card held at vote time: all that is left of the target once it is deleted. -->
+            @if (ctx.editClass) {
+              <li data-testid="ft-context-class"><span class="ft-context-key">{{ label('detailContextClass') }}:</span> {{ ctx.editClass }}</li>
+            }
+            @if (ctx.ruleId) {
+              <li data-testid="ft-context-rule"><span class="ft-context-key">{{ label('detailContextRule') }}:</span> {{ ctx.ruleId }}</li>
+            }
           </ul>
         } @else {
           <p class="ft-state">{{ label('detailContextNone') }}</p>
@@ -277,6 +284,8 @@
 
         @if (!detail.evidence.available) {
           <p class="ft-state" data-testid="ft-evidence-unavailable">{{ unavailableText() }}</p>
+        } @else if (detail.evidence.suggestion) {
+          <app-suggestion-evidence [suggestion]="detail.evidence.suggestion" [lang]="lang" />
         } @else {
           @if (detail.evidence.conversationTitle) {
             <p class="ft-evidence-conversation" dir="auto">

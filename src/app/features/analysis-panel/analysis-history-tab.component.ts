@@ -235,6 +235,11 @@ export class AnalysisHistoryTabComponent implements OnChanges {
     return this._proofreadHistoryItemsWithStatusCache ?? [];
   }
 
+  /** Keeps a card, and a note being written on it, when the list is rebuilt around the same suggestion. */
+  trackSuggestionItem(_index: number, item: { suggestion: AnalysisSuggestion }): unknown {
+    return item.suggestion.id || item;
+  }
+
   get filteredProofreadHistoryItemsWithStatus(): { suggestion: AnalysisSuggestion; status: 'accepted' | 'dismissed' | 'reverted' | 'pending' }[] {
     const list = this.proofreadHistoryItemsWithStatus;
     if (this.historySuggestionStatusFilter === 'all') return list;

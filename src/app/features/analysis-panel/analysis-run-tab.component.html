@@ -52,7 +52,7 @@
     <p class="run-duration muted" *ngIf="lastRunDurationLabel">{{ runLabel('runTime') }} {{ lastRunDurationLabel }}</p>
     <div class="suggestions-list">
       <app-suggestion-card
-        *ngFor="let s of proofreadSuggestions"
+        *ngFor="let s of proofreadSuggestions; trackBy: trackSuggestion"
         [suggestion]="s"
         [lang]="chromeLang"
         [proofread]="true"
@@ -102,7 +102,7 @@
       </div>
       <div class="line-edit-suggestions" *ngIf="filteredLineEditRunSuggestions.length > 0">
         <app-suggestion-card
-          *ngFor="let s of filteredLineEditRunSuggestions"
+          *ngFor="let s of filteredLineEditRunSuggestions; trackBy: trackSuggestion"
           [suggestion]="s"
           [lang]="chromeLang"
           [stale]="s.stale || !!(s.id && staleSuggestionIds.has(s.id))"
