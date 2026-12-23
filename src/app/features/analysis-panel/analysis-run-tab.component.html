@@ -6,11 +6,13 @@
        never a silent vanish (it reads as a rendering bug). Every value the picker can hold is in the
        client's known partition (`ai-task-key.ts`), so nothing bound here can reach the render-nothing
        branch that an UNRECOGNIZED task takes. It re-derives from the snapshot in hand when the picker
-       changes; only a book or language change re-reads. -->
+       changes; only a book or language change re-reads. A task the server reports as fixed (Proofread)
+       renders a statement of its tier here instead of a control. -->
   <app-tier-toggle
     [bookId]="bookId"
     [bookLanguage]="bookLanguage"
     [task]="selectedAnalysisType"
+    (tierRead)="tierRead.emit($event)"
     (tierChanged)="tierChanged.emit()">
   </app-tier-toggle>
 
@@ -52,7 +54,7 @@
     <p class="run-duration muted" *ngIf="lastRunDurationLabel">{{ runLabel('runTime') }} {{ lastRunDurationLabel }}</p>
     <div class="suggestions-list">
       <app-suggestion-card
-        *ngFor="let s of proofreadSuggestions"
+        *ngFor="let s of proofreadSuggestions; trackBy: trackSuggestion"
         [suggestion]="s"
         [lang]="chromeLang"
         [proofread]="true"
@@ -102,7 +104,7 @@
       </div>
       <div class="line-edit-suggestions" *ngIf="filteredLineEditRunSuggestions.length > 0">
         <app-suggestion-card
-          *ngFor="let s of filteredLineEditRunSuggestions"
+          *ngFor="let s of filteredLineEditRunSuggestions; trackBy: trackSuggestion"
           [suggestion]="s"
           [lang]="chromeLang"
           [stale]="s.stale || !!(s.id && staleSuggestionIds.has(s.id))"

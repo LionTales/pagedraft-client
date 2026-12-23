@@ -19,6 +19,7 @@ import {
   runChromeLang,
   runString,
 } from '../i18n/run-strings';
+import { proofreadRefusalOf } from '../utils/proofread-refusal';
 
 /** Immutable snapshot of the component state needed for a run. */
 export interface AnalysisRunContext {
@@ -59,8 +60,17 @@ export type AnalysisRunEvent =
    * {@link AnalysisRunOrchestrationService.discardActiveRun} included (on the sync route an error comes
    * from `catchError`, which then COMPLETES, so nothing follows it).
    * Absent everywhere else on purpose: no consumer may treat a plain `error` as retractable.
+   *
+   * `resultMayExist` marks a failure after which the server may still hold a NEW result for this unit: the
+   * client lost the answer, it did not get one. A surface must then ask the server before it shows an earlier
+   * result as current. Absent = the server said the run produced nothing.
+   *
+   * `proofreadRefused` marks the server's refusal of a proofread whose tier is not set up: nothing started, and
+   * the tier answer on screen is out of date.
    */
-  | { kind: 'error'; message: string; startBudgetExpired?: true }
+  | {
+      kind: 'error'; message: string; startBudgetExpired?: true; resultMayExist?: true; proofreadRefused?: true;
+    }
   /**
    * The panel's AUTHORITATIVE run terminal, on the channel the host binds.
    *
@@ -108,6 +118,17 @@ export function assertUnhandledRunEvent(_event: never): void {
  */
 function isFinalResultNotFound(error: unknown): boolean {
   return (error as HttpErrorResponse | null | undefined)?.status === 404;
+}
+
+/**
+ * Can a failed `/analyze` request have left a stored result behind? The server stores before it answers, so yes
+ * whenever its own answer did not arrive: a dropped connection (status 0), a success that could not be read
+ * (2xx), or a gateway's 502/503/504. The API's own 502 carries an `{ error }` body and means the model call failed.
+ */
+function resultMayExistAfter(error: unknown): boolean {
+  if (!(error instanceof HttpErrorResponse)) return false;
+  if (error.status === 0 || (error.status >= 200 && error.status < 300)) return true;
+  return [502, 503, 504].includes(error.status) && typeof error.error?.error !== 'string';
 }
 
 /**
@@ -207,6 +228,8 @@ export interface UnheardRunTerminal {
   analysisType: string;
   /** Ready to render: composed in the RUN's language, like every other string this service emits. */
   message: string;
+  /** The error event's own flag (see {@link AnalysisRunEvent}). */
+  proofreadRefused?: true;
 }
 
 /** The unit a {@link UnheardRunTerminal} is claimed for: the tuple every run surface keys on. */
@@ -370,7 +393,7 @@ export class AnalysisRunOrchestrationService {
         // than of the moment before it. Covers every error this union can carry - a 500, the start-budget
         // expiry, a final-result read that ran out of patience - because from the author's side they are
         // one fact: the run they started is over and there is nothing on screen that says so.
-        if (event.kind === 'error') this.recordUnheardTerminal(ctx, runId, event.message, events);
+        if (event.kind === 'error') this.recordUnheardTerminal(ctx, runId, event.message, events, event.proofreadRefused);
       },
       error: () => end(),
       complete: () => end(),
@@ -413,7 +436,7 @@ export class AnalysisRunOrchestrationService {
       // own stream. In production nothing is: `startRun`'s one caller, the panel, detaches before calling
       // it (the run dialog listens downstream of the panel, not here), so `observed` is false and the
       // durable record below is what does the work.
-      events?.next({ kind: 'error', message });
+      events?.next({ kind: 'error', message, resultMayExist: true });
       this.recordUnheardTerminal(ctx, superseded.runId, message, events);
     }
     events?.complete();
@@ -434,7 +457,8 @@ export class AnalysisRunOrchestrationService {
     ctx: AnalysisRunContext,
     runId: string,
     message: string,
-    events: ReplaySubject<AnalysisRunEvent> | null
+    events: ReplaySubject<AnalysisRunEvent> | null,
+    proofreadRefused?: true
   ): void {
     if (events?.observed) return;
     this.unheardTerminal = {
@@ -444,6 +468,7 @@ export class AnalysisRunOrchestrationService {
       sceneId: ctx.sceneId ?? null,
       analysisType: ctx.selectedAnalysisType,
       message,
+      ...(proofreadRefused ? { proofreadRefused } : {}),
     };
   }
 
@@ -730,6 +755,7 @@ export class AnalysisRunOrchestrationService {
             // Marks this terminal as PROVISIONAL. The run was not cancelled (it cannot be), so a
             // surface that resolves on this must accept this run's own later result as a correction.
             startBudgetExpired: true,
+            resultMayExist: true,
             message: runString(lang, 'runStartTimedOut', {
               type: analysisTypeLabelFor(lang, ctx.selectedAnalysisType),
             }),
@@ -780,14 +806,19 @@ export class AnalysisRunOrchestrationService {
           // No poll teardown here: this error ENDS this run's stream, which already releases the only poll
           // this run could have opened (the `concat`ed `startProgressPollingIfNeeded` above). Never reach
           // from one run into another run's poll.
-          return of<AnalysisRunEvent>({ kind: 'error', message: this.runFailureMessage(err, ctx.language) });
+          return of<AnalysisRunEvent>({
+            kind: 'error',
+            message: this.runFailureMessage(err, ctx.language),
+            ...(resultMayExistAfter(err) ? { resultMayExist: true } : {}),
+            ...(proofreadRefusalOf(err) ? { proofreadRefused: true } : {}),
+          });
         })
       );
   }
 
   /**
    * Async job-based flow: start an analysis job, poll progress, fetch final result.
-   * Falls back to sync path if the backend doesn't return a jobId or rejects.
+   * Falls back to sync path if the backend doesn't return a jobId or rejects, except for a refused proofread.
    */
   doRunAnalysisAsyncJob(ctx: AnalysisRunContext): Observable<AnalysisRunEvent> {
     const body = this.buildRequestBody(ctx);
@@ -808,7 +839,13 @@ export class AnalysisRunOrchestrationService {
             )
           );
         }),
-        catchError((): Observable<AnalysisRunEvent> => this.doRunAnalysisSync(ctx))
+        // A refused proofread is an answer, not a failed dispatch: the sync route would refuse it again.
+        catchError((err): Observable<AnalysisRunEvent> => {
+          const refusal = proofreadRefusalOf(err);
+          return refusal
+            ? of<AnalysisRunEvent>({ kind: 'error', message: refusal, proofreadRefused: true })
+            : this.doRunAnalysisSync(ctx);
+        })
       );
   }
 
@@ -826,7 +863,10 @@ export class AnalysisRunOrchestrationService {
             subscriber.next({ kind: 'streaming-token', token });
           },
           error: (err) => {
-            subscriber.next({ kind: 'error', message: this.runFailureMessage(err, ctx.language) });
+            // `runStream` errors only when the stream itself is lost, and the server stores after its last token.
+            subscriber.next({
+              kind: 'error', message: this.runFailureMessage(err, ctx.language), resultMayExist: true,
+            });
             subscriber.complete();
           },
           complete: () => {
@@ -981,6 +1021,7 @@ export class AnalysisRunOrchestrationService {
         of<AnalysisRunEvent>({
           kind: 'error',
           message: runString(runChromeLang(language), 'loadFinalResultFailed'),
+          resultMayExist: true,
         })
       )
     );

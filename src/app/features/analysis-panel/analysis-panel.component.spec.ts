@@ -24,6 +24,7 @@ import { BookReviewService } from '../../core/services/book-review.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { EMPTY_CHUNK_CLOCK } from '../../core/utils/chunk-eta';
 import { AiTierService } from '../../core/services/ai-tier.service';
+import { FeedbackService } from '../../core/services/feedback.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { runString } from '../../core/i18n/run-strings';
@@ -130,6 +131,8 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisPanelComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         {
           provide: AnalysisService,
           useValue: {
@@ -646,13 +649,13 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component['history'][0].id).toBe('r-old');
   });
 
-  it('applyOutcomeToSuggestionDtos updates in-memory DTO across latestResult and allAnalyses', () => {
+  it('storeOutcome updates in-memory DTO across latestResult and allAnalyses', () => {
     const latestResult = makeResultWithSuggestions();
     const historyResult = makeResultWithSuggestions({ id: 'r-2' });
     component['latestResult'] = latestResult;
     (component as any).allAnalyses = [historyResult];
 
-    (component as any).applyOutcomeToSuggestionDtos('s-1', 'Accepted');
+    (component as any).storeOutcome('s-1', 'Accepted', null, null);
 
     expect(component['latestResult']!.suggestions![0].outcome).toBe('Accepted');
     expect((component as any).allAnalyses[0].suggestions[0].outcome).toBe('Accepted');
@@ -3667,6 +3670,8 @@ describe('AnalysisPanelComponent tier-change refresh (tier-ux-rework fixes c04)'
     await TestBed.configureTestingModule({
       imports: [AnalysisPanelComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         {
           provide: AnalysisService,
           useValue: {
@@ -3888,6 +3893,8 @@ describe('AnalysisPanelComponent final-result retry vs a context change (c01)', 
     await TestBed.configureTestingModule({
       imports: [AnalysisPanelComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         {
           provide: AnalysisService,
           useValue: {
@@ -4109,6 +4116,8 @@ describe('AnalysisPanelComponent run-failure banner i18n (c02)', () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisPanelComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         {
           provide: AnalysisService,
           useValue: {
@@ -4247,6 +4256,8 @@ describe('AnalysisPanelComponent - the w7 removals and the Show pointer', () => 
     await TestBed.configureTestingModule({
       imports: [AnalysisPanelComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         {
           provide: AnalysisService,
           useValue: {
@@ -4537,6 +4548,8 @@ describe('c01 the registry write outlives the panel (a dispatch that answers aft
     await TestBed.configureTestingModule({
       imports: [LateDispatchHostComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         {
           provide: AnalysisService,
           useValue: {

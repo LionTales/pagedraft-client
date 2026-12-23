@@ -10,7 +10,6 @@ import {
   inject,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Subject, takeUntil } from 'rxjs';
 
 import { FeedbackService } from '../../core/services/feedback.service';
 import {
@@ -18,12 +17,13 @@ import {
   FEEDBACK_TARGET_CONVERSATION_MESSAGE,
   FEEDBACK_TEXT_MAX,
   FeedbackDto,
+  FeedbackTargetContext,
   FeedbackVerdict,
 } from '../../core/models/feedback';
 import { ChatChromeLang } from '../../core/i18n/chat-strings';
 import {
   FeedbackStringKey,
-  feedbackString,
+  feedbackAreaString,
   noteCounterLabel,
 } from '../../core/i18n/feedback-strings';
 
@@ -39,6 +39,8 @@ import {
  *  2. Every failure arm reverts and raises a non-blocking notice; nothing retries automatically.
  *  3. Every action takes `gen = supersede()` and every callback returns when `gen !== generation`, so the
  *     widget settles on the NEWEST action. Thumbs never lock in flight; a note save locks the editor.
+ *  4. A write is never unsubscribed, because that aborts the request and can lose the vote. A host may
+ *     remove the widget right after a press; the write then finishes and its answer is dropped.
  * No stored vote is read back on mount, so a reload shows an unvoted widget. The host's `dir` comes from
  * {@link lang}, so the popover opens off the chrome's edge, not the answer bubble's (`dir` = answer language).
  */
@@ -53,7 +55,6 @@ import {
 export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   private readonly feedback = inject(FeedbackService);
   private readonly cdr = inject(ChangeDetectorRef);
-  private readonly destroy$ = new Subject<void>();
 
   /**
    * Process-wide counter, read ONCE per instance in {@link instanceId}'s field initializer. The template
@@ -75,10 +76,13 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   /** Stable per-instance `name` for the note's ngModel control, for the same reason as {@link noteInputId}. */
   readonly noteInputName = `feedbackNote-${this.instanceId}`;
 
-  /** What part of the product this vote is about. Defaulted to mount #1's value for the common case. */
+  /**
+   * What part of the product this vote is about. It also picks the wording, since the thumbs and the note
+   * name the thing voted on. Defaulted to Show's value.
+   */
   @Input() area: string = FEEDBACK_AREA_CHAT_ANSWER;
 
-  /** What {@link targetId} points at. Defaulted to mount #1's value for the same reason. */
+  /** What {@link targetId} points at. Defaulted to Show's value. */
   @Input() targetType: string = FEEDBACK_TARGET_CONVERSATION_MESSAGE;
 
   /**
@@ -87,6 +91,22 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
    * Not defaulted, deliberately: area and target type have a sensible mount-#1 default, an id never does.
    */
   @Input() targetId: string | null = null;
+
+  /** Codes the host adds to the vote's context, never text of the target. See {@link FeedbackTargetContext}. */
+  @Input() targetContext: FeedbackTargetContext | null = null;
+
+  /**
+   * A few words that tell this mount's thumbs apart from another's. Part of the group's accessible name
+   * only; it never enters the vote.
+   */
+  @Input() nameContext: string | null = null;
+
+  /**
+   * Where the note opens. `popover` floats over what follows, for a host that must not reflow. `inline` takes
+   * the host's width in the flow, for a narrow card in a list, where a popover is clipped by the panel and
+   * painted under the next card.
+   */
+  @Input() notePlacement: 'popover' | 'inline' = 'popover';
 
   /** The chrome language, pushed down by the host so the two can never disagree. */
   @Input() lang: ChatChromeLang = 'he';
@@ -154,6 +174,11 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     return !this.hasTarget;
   }
 
+  @HostBinding('class.fw-inline')
+  get isInline(): boolean {
+    return this.notePlacement === 'inline';
+  }
+
   get hasTarget(): boolean {
     return !!this.targetId?.trim();
   }
@@ -182,7 +207,14 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
   }
 
   label(key: FeedbackStringKey): string {
-    return feedbackString(this.lang, key);
+    return feedbackAreaString(this.lang, this.area, key);
+  }
+
+  /** The accessible name of the thumbs group. */
+  get groupName(): string {
+    const context = this.nameContext?.trim();
+    const name = this.label('voteGroupAria');
+    return context ? `${name}: ${context}` : name;
   }
 
   /** The counter under the note editor, already filled in. */
@@ -240,8 +272,7 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     this.cdr.markForCheck();
 
     this.feedback
-      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang))
-      .pipe(takeUntil(this.destroy$))
+      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, undefined, this.targetContext))
       .subscribe({
         next: dto => {
           if (gen !== this.generation) return;
@@ -288,7 +319,6 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
 
     this.feedback
       .retract(row.id)
-      .pipe(takeUntil(this.destroy$))
       .subscribe({
         next: () => {
           if (gen !== this.generation) return;
@@ -357,8 +387,7 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
 
     const text = this.noteDraft;
     this.feedback
-      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, text))
-      .pipe(takeUntil(this.destroy$))
+      .vote(this.feedback.buildVote(this.area, this.targetType, this.targetId!, verdict, this.lang, text, this.targetContext))
       .subscribe({
         next: dto => {
           if (gen !== this.generation) return;
@@ -401,8 +430,8 @@ export class FeedbackWidgetComponent implements OnChanges, OnDestroy {
     this.cdr.markForCheck();
   }
 
+  /** Drops the answer of every open write, so none touches the destroyed view; the writes themselves finish. */
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.supersede();
   }
 }

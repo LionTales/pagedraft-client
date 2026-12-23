@@ -5,6 +5,7 @@ import { NEVER } from 'rxjs';
 import { AnalysisRunTabComponent } from './analysis-run-tab.component';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
 import { AiTierService } from '../../core/services/ai-tier.service';
+import { FeedbackService } from '../../core/services/feedback.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import {
   ANALYSIS_TYPE_LABELS,
@@ -93,6 +94,8 @@ describe('AnalysisRunTabComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisRunTabComponent],
       providers: [
+        // Every suggestion card mounts the feedback widget, which injects this.
+        { provide: FeedbackService, useValue: {} },
         // Linguistic results never parse as Line Edit; stub keeps the test isolated.
         { provide: LineEditParserService, useValue: { getLineEdit: () => null } },
         { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
@@ -1060,6 +1063,11 @@ describe('AnalysisRunTabComponent', () => {
       component.latestResult = null;
       component.streamingText = '';
       component.proofreadSuggestions = [];
+    });
+
+    it('shows a type or category that names an inherited object member as sent', () => {
+      expect(component.analysisTypeLabel('constructor')).toBe('constructor');
+      expect(component.getCategoryLabel('constructor', 'he')).toBe('constructor');
     });
 
     it('LinguisticAnalysis he label matches the shared map (not the drifted long form)', () => {

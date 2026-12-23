@@ -148,8 +148,8 @@ describe('FeedbackAvailabilityService (Show C2 / e2)', () => {
 
   describe('the endpoint it is allowed to read', () => {
     it('learns the flag from the UNGATED availability endpoint and touches no gated one', () => {
-      // Every gated feedback endpoint answers a BODILESS 404 with the flag off, which is
-      // indistinguishable from a transport failure - so probing one could never tell the two apart.
+      // Every gated feedback endpoint answers a plain 404 with the flag off, which names no reason, so
+      // probing one could not tell a hidden triage view from a failed read.
       const seen = collect(service.once());
       expect(http.match(r => r.url !== '/api/feedback/availability').length)
         .withContext('requests to any endpoint other than the availability one')

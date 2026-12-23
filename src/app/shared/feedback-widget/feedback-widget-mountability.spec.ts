@@ -24,7 +24,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideRouter } from '@angular/router';
 
 import { FeedbackWidgetComponent } from './feedback-widget.component';
-import { FeedbackDto } from '../../core/models/feedback';
+import { FeedbackDto, FeedbackTargetContext } from '../../core/models/feedback';
 import { resetInstallationIdCache } from '../../core/services/installation-id';
 
 /** A target type this codebase has never heard of, on an area it does not ship. That is the point. */
@@ -33,7 +33,8 @@ const DUMMY_TARGET_TYPE = 'some-future-thing';
 const DUMMY_TARGET_ID = '99999999-9999-9999-9999-999999999999';
 
 /**
- * THE ENTIRE MOUNT. One element, three inputs (plus the language every surface pushes down), and no
+ * THE ENTIRE MOUNT. One element, three inputs (plus the language every surface pushes down and the optional
+ * inputs, held here at their defaults or left unbound), and no
  * wiring of any kind: no service injected by the host, no output subscribed, no state kept.
  */
 @Component({
@@ -44,6 +45,8 @@ const DUMMY_TARGET_ID = '99999999-9999-9999-9999-999999999999';
       [area]="area"
       [targetType]="targetType"
       [targetId]="targetId"
+      [targetContext]="targetContext"
+      [notePlacement]="notePlacement"
       [lang]="'en'" />
   `,
 })
@@ -51,6 +54,8 @@ class DummyHostComponent {
   area = DUMMY_AREA;
   targetType = DUMMY_TARGET_TYPE;
   targetId: string | null = DUMMY_TARGET_ID;
+  targetContext: FeedbackTargetContext | null = null;
+  notePlacement: 'popover' | 'inline' = 'popover';
 }
 
 describe('FeedbackWidgetComponent, mounted on a dummy target (Show C2)', () => {
@@ -121,6 +126,30 @@ describe('FeedbackWidgetComponent, mounted on a dummy target (Show C2)', () => {
     request.flush(row());
     fixture.detectChanges();
     expect(el('fw-down')?.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('adds the host\'s codes to the context, and nothing when the host has none', () => {
+    click('fw-down');
+    const bare = http.expectOne(r => r.method === 'POST').request.body.context;
+    expect(Object.keys(bare).sort()).toEqual(['bookId', 'chapterId', 'route', 'uiLanguage']);
+
+    host.targetContext = { editClass: 'some-code', ruleId: null };
+    fixture.detectChanges();
+    click('fw-up');
+    const withCodes = http.expectOne(r => r.method === 'POST').request.body.context;
+    expect(withCodes).toEqual({ ...bare, editClass: 'some-code', ruleId: null });
+  });
+
+  it('opens the note over the page by default and in the flow when the host asks', () => {
+    const widget = fixture.nativeElement.querySelector('app-feedback-widget') as HTMLElement;
+    click('fw-down');
+    http.expectOne(r => r.method === 'POST');
+    expect(getComputedStyle(el('fw-note')!).position).toBe('absolute');
+    expect(widget.classList).not.toContain('fw-inline');
+
+    host.notePlacement = 'inline';
+    fixture.detectChanges();
+    expect(getComputedStyle(el('fw-note')!).position).toBe('static');
   });
 
   it('writes a note and retracts, all on the dummy target', () => {

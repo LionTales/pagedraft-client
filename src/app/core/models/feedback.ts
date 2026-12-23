@@ -8,11 +8,10 @@
  * narrowing over what the wire calls a plain string.
  *
  * ── WHY THIS FILE IS POLYMORPHIC AND SAYS SO ──────────────────────────────────────────────────────
- * Mount #1 is Show's answers, and nothing in this file knows that. A vote names an {@link FeedbackArea}
- * and a {@link FeedbackTargetType}/`targetId`; mounting the same widget on a proofread suggestion card
- * later is one constant here, one on the server's allowlist, and one line in a template. That is the
+ * A vote names an {@link FeedbackArea} and a {@link FeedbackTargetType}/`targetId`. A new mount is one
+ * constant of each here, the same two on the server's allowlist, and one element in a template. That is the
  * whole point of the strings being open vocabularies rather than enums, and it is why the widget takes
- * these three values as INPUTS rather than reading anything about chat.
+ * these three values as INPUTS rather than reading anything about its host.
  *
  * ── THE ONE READING RULE A CALLER MUST NOT GET WRONG ──────────────────────────────────────────────
  * On {@link FeedbackVoteRequest}, `text` null/absent means LEAVE THE EXISTING NOTE ALONE. That is how a
@@ -25,11 +24,11 @@ import { ConversationGroundingDto } from './conversation';
 
 // ── The vocabularies ────────────────────────────────────────────────────────────────────────────────
 
-/** What part of the product a row is about. Open vocabulary; C2 writes exactly one value. */
-export type FeedbackArea = 'chat-answer';
+/** What part of the product a row is about. Open vocabulary. */
+export type FeedbackArea = 'chat-answer' | 'suggestion-card';
 
-/** What `targetId` points at. Open vocabulary; C2 writes exactly one value. */
-export type FeedbackTargetType = 'conversation-message';
+/** What `targetId` points at. Open vocabulary. */
+export type FeedbackTargetType = 'conversation-message' | 'analysis-suggestion';
 
 /** A thumbs pair is the whole vocabulary. There is deliberately no neutral value. */
 export type FeedbackVerdict = 'up' | 'down';
@@ -37,11 +36,23 @@ export type FeedbackVerdict = 'up' | 'down';
 /** The triage lifecycle, and C3's plug. */
 export type FeedbackStatus = 'New' | 'Triaged' | 'ConfirmedBug' | 'Dismissed' | 'Fixed';
 
-/** Mount #1's area. Named rather than spelled inline so a rename cannot silently un-wire a mount. */
+/** Show's answers. Named rather than spelled inline so a rename cannot silently un-wire a mount. */
 export const FEEDBACK_AREA_CHAT_ANSWER: FeedbackArea = 'chat-answer';
 
-/** Mount #1's target type: a persisted `ConversationMessage.Id` (Show C1). */
+/** A Proofread or LineEdit suggestion card. */
+export const FEEDBACK_AREA_SUGGESTION_CARD: FeedbackArea = 'suggestion-card';
+
+/** Every area, for a filter control that must not miss one. */
+export const FEEDBACK_AREAS: readonly FeedbackArea[] = [
+  FEEDBACK_AREA_CHAT_ANSWER,
+  FEEDBACK_AREA_SUGGESTION_CARD,
+];
+
+/** A persisted `ConversationMessage.Id` (Show C1). */
 export const FEEDBACK_TARGET_CONVERSATION_MESSAGE: FeedbackTargetType = 'conversation-message';
+
+/** A persisted `AnalysisSuggestion.Id`. */
+export const FEEDBACK_TARGET_ANALYSIS_SUGGESTION: FeedbackTargetType = 'analysis-suggestion';
 
 /**
  * The note's cap, mirroring the server's `FeedbackCaps.TextChars`.
@@ -96,6 +107,16 @@ export function legalTransitionsFrom(status: string | null | undefined): readonl
 // ── The wire shapes ─────────────────────────────────────────────────────────────────────────────────
 
 /**
+ * What a host adds to the context about its own target: CODES ONLY, never text of the target, which the
+ * triage read joins live. Both are set by a Proofread suggestion card and absent everywhere else. The server
+ * keeps only registered codes and folds a rule id sent as a class to its class.
+ */
+export interface FeedbackTargetContext {
+  editClass?: string | null;
+  ruleId?: string | null;
+}
+
+/**
  * The vote-time context that NO JOIN CAN RECOVER LATER (d1 section (2)).
  *
  * The answer, the question and the grounding refs are deliberately ABSENT: they are joined at read time
@@ -104,7 +125,7 @@ export function legalTransitionsFrom(status: string | null | undefined): readonl
  * `appBuild` is RESERVED and this client never populates it: `package.json` pins a never-bumped `"0.0.0"`
  * and no CI build id reaches the browser, so it is sent absent rather than invented.
  */
-export interface FeedbackContextDto {
+export interface FeedbackContextDto extends FeedbackTargetContext {
   route?: string | null;
   bookId?: string | null;
   chapterId?: string | null;
@@ -197,6 +218,34 @@ export interface FeedbackEvidenceDto {
   askChapterId: string | null;
   askChapterOrder: number | null;
   grounding: ConversationGroundingDto | null;
+  /** Set for a vote on a suggestion, where every conversation field above is null. Absent from an older API. */
+  suggestion?: FeedbackSuggestionEvidenceDto | null;
+}
+
+/** The suggestion a vote points at, read live by the server. */
+export interface FeedbackSuggestionEvidenceDto {
+  suggestionId: string;
+  analysisResultId: string;
+  analysisType: string;
+  bookId: string | null;
+  chapterId: string | null;
+  sceneId: string | null;
+  chapterTitle: string | null;
+  /** The edit class code of a Proofread suggestion; null for every other analysis type. */
+  editClass: string | null;
+  /** The row stores no category, so the server read the class from the text. */
+  classifiedLate: boolean;
+  ruleId: string | null;
+  /** The category as stored. On a LineEdit suggestion it is the model's own words, not a class. */
+  category: string | null;
+  originalText: string;
+  suggestedText: string;
+  contextBefore: string | null;
+  contextAfter: string | null;
+  reason: string | null;
+  /** `Accepted`, `Dismissed`, `Reverted`, `Superseded` or `Outdated`; null while it is pending. */
+  outcome: string | null;
+  createdAt: string;
 }
 
 /** `GET /api/feedback/{id}` - the row and its joined evidence in ONE response. */
@@ -209,8 +258,8 @@ export interface FeedbackDetailDto {
  * `GET /api/feedback/availability` - whether this deployment serves the triage surface.
  *
  * THIS IS HOW THE CLIENT LEARNS THE FLAG, and it is the only honest way to: every gated endpoint answers
- * a BODILESS `404` when the flag is off, which is indistinguishable from a transport failure, so a route
- * guard built on one would hide the triage view whenever the network hiccuped.
+ * a plain `404` when the flag is off, which names no reason, so a route guard built on one could not tell a
+ * hidden triage view from a failed read.
  */
 export interface FeedbackAvailabilityDto {
   triageEnabled: boolean;

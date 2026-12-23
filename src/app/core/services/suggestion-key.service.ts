@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 
-import { AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto } from '../models/analysis';
+import { AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, SuggestionOutcome } from '../models/analysis';
 import { normalizeTextForAnalysis } from '../utils/normalize-text-for-analysis';
 
 @Injectable({
@@ -99,7 +99,7 @@ export class SuggestionKeyService {
     latestResult: AnalysisResultDto | null | undefined,
     allAnalyses: AnalysisResultDto[] | null | undefined,
     suggestionId: string,
-    outcome: 'Accepted' | 'Dismissed' | 'Reverted' | 'Superseded'
+    outcome: SuggestionOutcome
   ): Set<string> {
     const updatedIds = new Set<string>();
     this.updateSuggestionDtos(latestResult, allAnalyses, suggestionId, (dto) => {

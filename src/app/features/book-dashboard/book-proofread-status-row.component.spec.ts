@@ -13,6 +13,7 @@ import { BehaviorSubject, Observable, Subject, NEVER } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 
 import { BookProofreadStatusRowComponent, outcomeOf } from './book-proofread-status-row.component';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob, TrackMeta } from '../../core/services/job-registry.service';
@@ -124,6 +125,7 @@ describe('BookProofreadStatusRowComponent (c6)', () => {
       imports: [BookProofreadStatusRowComponent],
       providers: [
         { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: NEVER } },
+        { provide: AiTierService, useValue: { reread: () => NEVER } },
         { provide: BookProofreadService, useValue: service },
         { provide: JobRegistryService, useValue: registry },
       ],

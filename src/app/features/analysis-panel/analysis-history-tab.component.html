@@ -49,7 +49,7 @@
         </div>
         <div class="suggestions-list">
           <app-suggestion-card
-            *ngFor="let item of filteredProofreadHistoryItemsWithStatus"
+            *ngFor="let item of filteredProofreadHistoryItemsWithStatus; trackBy: trackSuggestionItem"
             [suggestion]="item.suggestion"
             [lang]="chromeLang"
             [proofread]="true"
@@ -78,7 +78,7 @@
           <button type="button" [class.active]="historySuggestionStatusFilter === 'pending'" (click)="historySuggestionStatusFilter = 'pending'">{{ histLabel('pending') }}</button>
         </div>
         <app-suggestion-card
-          *ngFor="let item of filteredLineEditSuggestionsWithStatusForCurrent"
+          *ngFor="let item of filteredLineEditSuggestionsWithStatusForCurrent; trackBy: trackSuggestionItem"
           [suggestion]="item.suggestion"
           [lang]="chromeLang"
           [readOnly]="true"

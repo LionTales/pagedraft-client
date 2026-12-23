@@ -899,4 +899,28 @@ describe('FeedbackWidgetComponent (Show C2)', () => {
         .flush(storedRow({ verdict: 'down', targetId: OTHER_TARGET }));
     });
   });
+
+  describe('the name of the thumbs group', () => {
+    const group = () => fixture.nativeElement.querySelector('[role="group"].fw-thumbs') as HTMLElement;
+
+    for (const [lang, strings] of [['he', FEEDBACK_STRINGS_HE], ['en', FEEDBACK_STRINGS_EN]] as const) {
+      it(`(${lang}) is the group's own words, with the mount's context when it passes one`, () => {
+        fixture.componentRef.setInput('lang', lang);
+        fixture.detectChanges();
+        expect(group().getAttribute('aria-label')).toBe(strings['voteGroupAria']);
+
+        fixture.componentRef.setInput('nameContext', 'first words');
+        fixture.detectChanges();
+        expect(group().getAttribute('aria-label')).toBe(`${strings['voteGroupAria']}: first words`);
+      });
+    }
+
+    it('keeps the context out of the vote', () => {
+      fixture.componentRef.setInput('nameContext', 'first words');
+      fixture.detectChanges();
+      click('fw-up');
+      const request = http.expectOne(r => r.method === 'POST');
+      expect(JSON.stringify(request.request.body)).not.toContain('first words');
+    });
+  });
 });

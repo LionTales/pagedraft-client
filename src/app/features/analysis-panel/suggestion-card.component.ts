@@ -2,32 +2,14 @@ import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { AnalysisSuggestion, isConsistencySuggestion } from '../../core/models/analysis';
 import { getSuggestionDiffFragments, DiffFragment } from '../../core/utils/proofread-diff';
-import { RunStringKey, runString } from '../../core/i18n/run-strings';
-
-/**
- * The label of every Category a Proofread suggestion can carry: the API's `HebrewRuleRegistry` rule ids and
- * edit-class codes, the two vocabularies of one Category field. Must hold every id and code that registry
- * lists. The class code `ktiv` is any vav/yod spelling change, so it takes the neutral spelling label;
- * `ktiv-male` is the Academy full-spelling rule. A code missing here shows no chip on a Proofread card.
- */
-const PROOFREAD_CATEGORY_KEYS: Readonly<Record<string, RunStringKey>> = {
-  'ktiv-male': 'categoryKtiv',
-  'ktiv-consistency': 'categoryKtivConsistency',
-  'shape-final-letter': 'categoryOrt',
-  'niqqud-preserve': 'categoryNiqqud',
-  'maqaf-preserve': 'categoryMaqaf',
-  'maqaf-typographic': 'categoryMaqaf',
-  niqqud: 'categoryNiqqud',
-  maqaf: 'categoryMaqaf',
-  quote: 'categoryQuote',
-  ktiv: 'categorySpelling',
-  spc: 'categorySpc',
-  pun: 'categoryPun',
-  dup: 'categoryDup',
-  ort: 'categoryOrt',
-  rewrite: 'categoryRewrite',
-  word: 'categoryWord'
-};
+import { knownProofreadCode, proofreadCategoryLabel } from '../../core/i18n/proofread-category';
+import {
+  FEEDBACK_AREA_SUGGESTION_CARD,
+  FEEDBACK_TARGET_ANALYSIS_SUGGESTION,
+  FeedbackTargetContext,
+} from '../../core/models/feedback';
+import { FeedbackWidgetComponent } from '../../shared/feedback-widget/feedback-widget.component';
+import { ownValue } from '../../core/utils/own-value';
 
 /**
  * Localized labels for the consistency sub-categories (he/en). Hoisted to a module-level const so
@@ -50,7 +32,7 @@ const CONSISTENCY_SUB_LABELS: Record<'he' | 'en', Record<string, string>> = {
 @Component({
   selector: 'app-suggestion-card',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FeedbackWidgetComponent],
   template: `
     <div
       class="suggestion-card"
@@ -159,6 +141,19 @@ const CONSISTENCY_SUB_LABELS: Record<'he' | 'en', Record<string, string>> = {
       <div class="suggestion-status" *ngIf="readOnly && status !== undefined">
         <span class="status-badge" [class.accepted]="status === 'accepted'" [class.dismissed]="status === 'dismissed'" [class.reverted]="status === 'reverted'" [class.pending]="status === 'pending'">{{ statusLabel }}</span>
       </div>
+
+      <!-- On its own row, so it never competes with Accept and Dismiss for width. Its clicks stay off the
+           card's jump-to-text handler. It renders nothing for a suggestion with no stored id. -->
+      <app-feedback-widget
+        *ngIf="takesFeedback"
+        notePlacement="inline"
+        [area]="feedbackArea"
+        [targetType]="feedbackTargetType"
+        [targetId]="suggestion.id ?? null"
+        [targetContext]="feedbackContext"
+        [nameContext]="feedbackName"
+        [lang]="lang"
+        (click)="$event.stopPropagation()" />
     </div>
   `,
   styles: [`
@@ -493,6 +488,12 @@ export class SuggestionCardComponent implements OnChanges {
   @Output() showInDocument = new EventEmitter<AnalysisSuggestion>();
   @Output() explain = new EventEmitter<AnalysisSuggestion>();
 
+  readonly feedbackArea = FEEDBACK_AREA_SUGGESTION_CARD;
+  readonly feedbackTargetType = FEEDBACK_TARGET_ANALYSIS_SUGGESTION;
+
+  /** The codes a vote on this card carries, or null. Set in ngOnChanges, so the widget's input keeps its identity. */
+  feedbackContext: FeedbackTargetContext | null = null;
+
   /** Rationale detail box open state (presentational only). */
   rationaleOpen = false;
 
@@ -509,6 +510,7 @@ export class SuggestionCardComponent implements OnChanges {
   private _severity: 'high' | 'med' | 'low' = 'low';
 
   ngOnChanges(changes: SimpleChanges): void {
+    if (changes['suggestion'] || changes['proofread']) this.feedbackContext = this.computeFeedbackContext();
     if (changes['suggestion']) {
       // Collapse the rationale detail when this card instance is bound to a DIFFERENT suggestion. Lists
       // (filtered/reordered, or any future trackBy) can reuse a card instance for another item; rationaleOpen
@@ -540,6 +542,17 @@ export class SuggestionCardComponent implements OnChanges {
    */
   private suggestionIdentity(s: AnalysisSuggestion | undefined): unknown {
     return s?.id ?? s;
+  }
+
+  /**
+   * Registered codes only: a line edit's category is free text the model wrote, and no text of the suggestion
+   * may travel with the vote.
+   */
+  private computeFeedbackContext(): FeedbackTargetContext | null {
+    if (!this.proofread) return null;
+    const editClass = knownProofreadCode(this.suggestion?.category);
+    const ruleId = knownProofreadCode(this.suggestion?.ruleId);
+    return editClass || ruleId ? { editClass, ruleId } : null;
   }
 
   /** Derive severity from the suggestion category. Called once per `suggestion` change (memoized). */
@@ -579,6 +592,18 @@ export class SuggestionCardComponent implements OnChanges {
   /** True when this is a consistency suggestion with no suggested replacement - navigate-only, nothing to apply. */
   get navigateOnly(): boolean {
     return isConsistencySuggestion(this.suggestion) && !this.suggestion?.suggested;
+  }
+
+  /** A consistency card reports a finding and takes no vote; Proofread and LineEdit cards do. */
+  get takesFeedback(): boolean {
+    return !isConsistencySuggestion(this.suggestion);
+  }
+
+  /** The start of this card's text, which names its thumbs apart from the other cards'. */
+  get feedbackName(): string | null {
+    const text = (this.suggestion.original || this.suggestion.suggested || '').replace(/\s+/g, ' ').trim();
+    const chars = Array.from(text);
+    return chars.length > 40 ? `${chars.slice(0, 40).join('')}...` : text || null;
   }
 
   /** True when both startOffset and endOffset are populated (precise navigation available). */
@@ -657,14 +682,10 @@ export class SuggestionCardComponent implements OnChanges {
   getCategoryLabel(category: string): string | null {
     const key = (category || '').toLowerCase();
 
-    if (this.proofread) {
-      const runKey = Object.prototype.hasOwnProperty.call(PROOFREAD_CATEGORY_KEYS, key) ? PROOFREAD_CATEGORY_KEYS[key] : undefined;
-      return runKey ? runString(this.lang, runKey) : null;
-    }
+    if (this.proofread) return proofreadCategoryLabel(this.lang, key);
 
-    if (key in CONSISTENCY_SUB_LABELS[this.lang]) {
-      return CONSISTENCY_SUB_LABELS[this.lang][key];
-    }
+    const consistency = ownValue(CONSISTENCY_SUB_LABELS[this.lang], key);
+    if (consistency !== undefined) return consistency;
 
     const enLabels: Record<string, string> = {
       consistency: 'Consistency',
@@ -677,6 +698,6 @@ export class SuggestionCardComponent implements OnChanges {
       style: 'Style'
     };
 
-    return enLabels[key] ?? category;
+    return ownValue(enLabels, key) ?? category;
   }
 }

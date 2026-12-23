@@ -21,7 +21,7 @@ import { provideRouter } from '@angular/router';
 import { FeedbackTriageComponent } from './feedback-triage.component';
 import { FEEDBACK_STRINGS_EN, FEEDBACK_STRINGS_HE } from '../../core/i18n/feedback-strings';
 import { GUIDE_TITLES_HE } from '../../core/i18n/chat-strings';
-import { FeedbackDetailDto, FeedbackListItemDto } from '../../core/models/feedback';
+import { FeedbackDetailDto, FeedbackListItemDto, FeedbackSuggestionEvidenceDto } from '../../core/models/feedback';
 
 const BOOK_A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const BOOK_B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -236,6 +236,15 @@ describe('FeedbackTriageComponent (Show C2)', () => {
       expect(rowIds().length).toBeLessThan(POPULATION.length);
     });
 
+    it('AREA: offers every area a vote can come from', () => {
+      start();
+      const values = Array.from((el('ft-filter-area') as HTMLSelectElement).options).map(o => o.value);
+      expect(values).toEqual(['', 'chat-answer', 'suggestion-card']);
+      const request = setFilter('ft-filter-area', 'suggestion-card');
+      expect(request.request.params.get('area')).toBe('suggestion-card');
+      answer(request, []);
+    });
+
     it('BOOK: sends the parameter and drops the rows it excludes', () => {
       start();
       const request = setFilter('ft-filter-book', BOOK_B);
@@ -417,6 +426,74 @@ describe('FeedbackTriageComponent (Show C2)', () => {
       openFirst(detail({ available: false, unavailableReason: 'targetMissing', answer: null }));
       expect(el('ft-evidence-unavailable')?.textContent?.trim())
         .toBe(FEEDBACK_STRINGS_HE['evidenceTargetMissing']);
+    });
+
+    describe('a vote on a suggestion', () => {
+      function suggestionDetail(
+        over: Partial<FeedbackSuggestionEvidenceDto> = {},
+        context: FeedbackDetailDto['feedback']['context'] = { route: '/books/abc', editClass: 'ktiv', ruleId: 'ktiv-male' }
+      ): FeedbackDetailDto {
+        const base = detail({
+          conversationId: null, conversationTitle: null, question: null, answer: null, answerFailed: null,
+          answeredAt: null, askBookId: null, askChapterId: null, askChapterOrder: null, grounding: null,
+          suggestion: {
+            suggestionId: 'sg-1', analysisResultId: 'r-1', analysisType: 'Proofread', bookId: BOOK_A,
+            chapterId: 'ch-3', sceneId: null, chapterTitle: 'Chapter three', editClass: 'ktiv',
+            classifiedLate: false, ruleId: 'ktiv-male', category: 'ktiv-male', originalText: 'first form',
+            suggestedText: 'second form', contextBefore: 'before ', contextAfter: ' after', reason: null,
+            outcome: 'Dismissed', createdAt: '2026-08-17T08:59:00Z', ...over,
+          },
+        });
+        return {
+          ...base,
+          feedback: { ...base.feedback, area: 'suggestion-card', targetType: 'analysis-suggestion', context },
+        };
+      }
+
+      it('shows the suggestion with its class and rule, and none of the answer pane', () => {
+        openFirst(suggestionDetail());
+        expect(el('se-class')?.textContent).toContain('ktiv');
+        expect(el('se-class-late')).toBeNull();
+        expect(el('se-rule')?.textContent).toContain('ktiv-male');
+        expect(el('se-original')?.textContent).toBe('first form');
+        expect(el('se-suggested')?.textContent).toBe('second form');
+        expect(el('se-context')?.textContent).toBe('before first form after');
+        expect(el('se-original')?.getAttribute('dir')).toBe('ltr');
+        expect(el('se-outcome')?.textContent).toBe(FEEDBACK_STRINGS_HE['outcomeDismissed']);
+        expect(el('ft-context-class')?.textContent).toContain('ktiv');
+        expect(el('ft-context-rule')?.textContent).toContain('ktiv-male');
+        expect(el('ft-evidence-question')).toBeNull();
+        expect(el('ft-evidence-answer')).toBeNull();
+        expect(el('ft-no-grounding')).toBeNull();
+      });
+
+      it('says when the class was read from the text and when no rule was involved', () => {
+        openFirst(suggestionDetail({ editClass: 'word', classifiedLate: true, ruleId: null, category: null, suggestedText: '' }));
+        expect(el('se-class-late')).not.toBeNull();
+        expect(el('se-class')?.closest('li')?.textContent).toMatch(/: \S.* \(/);
+        expect(el('se-rule')?.textContent).toBe(FEEDBACK_STRINGS_HE['suggestionRuleNone']);
+        expect(el('se-suggested')?.textContent).toBe(FEEDBACK_STRINGS_HE['suggestionEmptyText']);
+      });
+
+      it('shows a line edit\'s category as the stored words, never as a class', () => {
+        openFirst(suggestionDetail({ analysisType: 'LineEdit', editClass: null, ruleId: null, category: 'word' }, null));
+        expect(el('se-class')).toBeNull();
+        expect(el('se-rule')).toBeNull();
+        expect(el('se-category')?.textContent).toBe('word');
+        expect(el('ft-context-class')).toBeNull();
+      });
+
+      it('names the chapter or book, not a conversation, when the suggestion was deleted', () => {
+        const gone = suggestionDetail();
+        openFirst({
+          ...gone,
+          evidence: { ...gone.evidence, available: false, unavailableReason: 'targetDeleted', suggestion: null },
+        });
+        expect(el('ft-evidence-unavailable')?.textContent?.trim())
+          .toBe(FEEDBACK_STRINGS_HE['evidenceTargetDeletedSuggestion']);
+        // The codes from vote time are what is left.
+        expect(el('ft-context-rule')?.textContent).toContain('ktiv-male');
+      });
     });
 
     it('says so when an answer carried no grounding', () => {

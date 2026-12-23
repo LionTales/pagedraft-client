@@ -6,6 +6,7 @@ import {
   AnalysisSuggestion,
   CHAPTER_RECAP_RELATIONSHIP,
 } from '../../core/models/analysis';
+import { BookAiTierDto } from '../../core/models/book';
 import { BookStyleBaselineStatusDto } from '../../core/models/style-baseline';
 import { resolveCardLang } from './card-lang';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
@@ -16,6 +17,7 @@ import { MarkdownTextComponent } from './markdown-text.component';
 import { TierToggleComponent } from '../../shared/tier-toggle/tier-toggle.component';
 import { KtivModeLockReason, KtivModeToggleComponent } from '../../shared/ktiv-mode-toggle/ktiv-mode-toggle.component';
 import { runString } from '../../core/i18n/run-strings';
+import { ownValue } from '../../core/utils/own-value';
 
 @Component({
   selector: 'app-analysis-run-tab',
@@ -70,6 +72,9 @@ export class AnalysisRunTabComponent implements OnChanges {
    * active model, so it is stale until that re-read.
    */
   @Output() tierChanged = new EventEmitter<void>();
+
+  /** The tier answer the hosted toggle shows (null after a failed read). Pass-through: the panel owns Run. */
+  @Output() tierRead = new EventEmitter<BookAiTierDto | null>();
 
 
   @Output() proofreadAccept = new EventEmitter<AnalysisSuggestion>();
@@ -146,8 +151,7 @@ export class AnalysisRunTabComponent implements OnChanges {
    * Reads from the shared ANALYSIS_TYPE_LABELS map so all surfaces stay in sync.
    */
   analysisTypeLabel(value: string): string {
-    const map = ANALYSIS_TYPE_LABELS[this.chromeLang];
-    return map[value] ?? value;
+    return ownValue(ANALYSIS_TYPE_LABELS[this.chromeLang], value) ?? value;
   }
 
   /**
@@ -257,6 +261,11 @@ export class AnalysisRunTabComponent implements OnChanges {
     return !!r && (r.analysisType || r.type) === 'Proofread' && this.proofreadSuggestions.length === 0;
   }
 
+  /** Keeps a card, and a note being written on it, when the list is rebuilt around the same suggestion. */
+  trackSuggestion(_index: number, s: AnalysisSuggestion): unknown {
+    return s.id || s;
+  }
+
   get filteredLineEditRunSuggestions(): AnalysisSuggestion[] {
     if (!this.lineEditRunSuggestions?.length) return [];
     if (this.lineEditCategoryFilter === 'all') return this.lineEditRunSuggestions;
@@ -295,7 +304,7 @@ export class AnalysisRunTabComponent implements OnChanges {
     };
 
     const map = lang === 'he' ? heLabels : enLabels;
-    return map[key] ?? category;
+    return ownValue(map, key) ?? category;
   }
 
   onLineEditAcceptClick(s: AnalysisSuggestion): void {

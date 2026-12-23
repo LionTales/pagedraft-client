@@ -13,6 +13,7 @@ import { BehaviorSubject, NEVER, Observable, Subject } from 'rxjs';
 import { distinctUntilChanged, map } from 'rxjs/operators';
 
 import { BookProofreadStatusRowComponent } from './book-proofread-status-row.component';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
 import { BookService } from '../../core/services/book.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
@@ -140,6 +141,7 @@ describe('BookProofreadStatusRowComponent: the note after a spelling-mode change
       imports: [BookProofreadStatusRowComponent],
       providers: [
         { provide: HebrewStyleService, useValue: { watch: () => NEVER, readState: () => NEVER, setMode: () => NEVER, retryRead: () => undefined, landed$: landed.asObservable() } },
+        { provide: AiTierService, useValue: { reread: () => NEVER } },
         { provide: BookProofreadService, useValue: proofreadServiceFake({ statusCalls, startCalls }) },
         { provide: JobRegistryService, useValue: registry },
       ],
@@ -512,6 +514,7 @@ describe('BookProofreadStatusRowComponent: a save through its own spelling-mode 
       imports: [BookProofreadStatusRowComponent],
       providers: [
         { provide: BookService, useValue: books },
+        { provide: AiTierService, useValue: { reread: () => NEVER } },
         { provide: BookProofreadService, useValue: proofreadServiceFake({ statusCalls, startCalls: [] }) },
         { provide: JobRegistryService, useValue: new FakeRegistry() },
       ],

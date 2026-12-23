@@ -12,9 +12,10 @@ import { RouterLink } from '@angular/router';
 import { Subject, Subscription, takeUntil } from 'rxjs';
 
 import { MarkdownTextComponent } from '../analysis-panel/markdown-text.component';
+import { SuggestionEvidenceComponent } from './suggestion-evidence.component';
 import { FeedbackListFilters, FeedbackService } from '../../core/services/feedback.service';
 import {
-  FEEDBACK_AREA_CHAT_ANSWER,
+  FEEDBACK_AREAS,
   FEEDBACK_STATUSES,
   FEEDBACK_VERDICTS,
   FeedbackDetailDto,
@@ -86,7 +87,7 @@ import { formatRelativeTime } from '../../core/utils/relative-time';
   selector: 'app-feedback-triage',
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, RouterLink, MarkdownTextComponent],
+  imports: [FormsModule, RouterLink, MarkdownTextComponent, SuggestionEvidenceComponent],
   templateUrl: './feedback-triage.component.html',
   styleUrl: './feedback-triage.component.scss',
 })
@@ -103,7 +104,7 @@ export class FeedbackTriageComponent implements OnInit, OnDestroy {
   private appLang: ChatChromeLang = 'he';
 
   /** The filter vocabularies, for the selects. Read off the model so a new status cannot be missed. */
-  readonly areas: readonly string[] = [FEEDBACK_AREA_CHAT_ANSWER];
+  readonly areas: readonly string[] = FEEDBACK_AREAS;
   readonly statuses = FEEDBACK_STATUSES;
   readonly verdicts = FEEDBACK_VERDICTS;
 
@@ -456,7 +457,11 @@ export class FeedbackTriageComponent implements OnInit, OnDestroy {
 
   /** The evidence's own "why not" sentence, worded per reason. */
   unavailableText(): string {
-    return evidenceUnavailableLabel(this.appLang, this.selected?.evidence?.unavailableReason);
+    return evidenceUnavailableLabel(
+      this.appLang,
+      this.selected?.evidence?.unavailableReason,
+      this.selected?.feedback?.targetType
+    );
   }
 
   /** The cited guides, named the way the transcript's own chips name them. Reads the per-row cache. */

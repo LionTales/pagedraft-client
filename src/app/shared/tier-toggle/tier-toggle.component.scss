@@ -181,9 +181,21 @@
   line-height: 1.5;
 }
 
+// Out of flow while it is empty, so it takes no flex gap; never `display: none`, which would unmount it for a
+// screen reader.
+.tt-live:empty {
+  position: absolute;
+}
+
+.tt-fixed {
+  font-size: var(--pd-text-caption);
+  color: var(--pd-text-secondary);
+  line-height: 1.5;
+}
+
 .tt-warn {
   font-size: var(--pd-text-caption);
-  color: var(--pd-improve);
+  color: var(--pd-improve-text);
   line-height: 1.5;
   border-inline-start: 3px solid var(--pd-improve);
   padding-inline-start: var(--pd-space-2);
@@ -205,7 +217,12 @@
   cursor: pointer;
 }
 
-.tt-link:hover {
+.tt-link[aria-disabled='true'] {
+  color: var(--pd-text-secondary);
+  cursor: default;
+}
+
+.tt-link:not([aria-disabled='true']):hover {
   text-decoration: underline;
 }
 

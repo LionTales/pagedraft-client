@@ -9,12 +9,19 @@ import {
   FEEDBACK_STRINGS_EN,
   FEEDBACK_STRINGS_HE,
   evidenceUnavailableLabel,
+  feedbackAreaString,
   feedbackStatusLabel,
   feedbackString,
   feedbackVerdictLabel,
   noteCounterLabel,
+  suggestionOutcomeLabel,
 } from './feedback-strings';
-import { FEEDBACK_STATUSES, FEEDBACK_TEXT_MAX } from '../models/feedback';
+import {
+  FEEDBACK_AREA_CHAT_ANSWER,
+  FEEDBACK_AREA_SUGGESTION_CARD,
+  FEEDBACK_STATUSES,
+  FEEDBACK_TEXT_MAX,
+} from '../models/feedback';
 
 describe('feedback-strings (Show C2)', () => {
   describe('the wire vocabulary never reaches a reader', () => {
@@ -66,6 +73,52 @@ describe('feedback-strings (Show C2)', () => {
         .toBe(FEEDBACK_STRINGS_HE['evidenceUnavailable']);
       expect(evidenceUnavailableLabel('he', null))
         .toBe(FEEDBACK_STRINGS_HE['evidenceUnavailable']);
+    });
+  });
+
+  describe('the wording follows the thing voted on', () => {
+    it('names a suggestion on a suggestion card and an answer everywhere else', () => {
+      for (const lang of ['he', 'en'] as const) {
+        const words = (area: string) =>
+          (['voteUpAria', 'voteDownAria', 'noteTitle'] as const).map(key => feedbackAreaString(lang, area, key));
+        const answer = (['voteUpAria', 'voteDownAria', 'noteTitle'] as const).map(key => feedbackString(lang, key));
+
+        expect(words(FEEDBACK_AREA_CHAT_ANSWER)).toEqual(answer);
+        expect(words('an-area-with-no-words')).toEqual(answer);
+        for (const text of words(FEEDBACK_AREA_SUGGESTION_CARD)) {
+          expect(text).toMatch(lang === 'he' ? /הצעה/ : /suggestion/i);
+          expect(text).not.toMatch(lang === 'he' ? /תשובה/ : /answer/i);
+        }
+        // A string with nothing to name is shared.
+        expect(feedbackAreaString(lang, FEEDBACK_AREA_SUGGESTION_CARD, 'noteSave')).toBe(feedbackString(lang, 'noteSave'));
+      }
+    });
+
+    it('says what was deleted by the target type', () => {
+      const chat = evidenceUnavailableLabel('en', 'targetDeleted', 'conversation-message');
+      const card = evidenceUnavailableLabel('en', 'targetDeleted', 'analysis-suggestion');
+      expect(chat).toBe(evidenceUnavailableLabel('en', 'targetDeleted'));
+      expect(chat).toMatch(/conversation/i);
+      expect(card).toMatch(/suggestion/i);
+      expect(card).not.toMatch(/conversation/i);
+    });
+
+    it('renders every suggestion outcome as a word, and none as pending', () => {
+      const tokens = ['Accepted', 'Dismissed', 'Reverted', 'Superseded', 'Outdated'];
+      for (const lang of ['he', 'en'] as const) {
+        expect(new Set(tokens.map(t => suggestionOutcomeLabel(lang, t))).size).toBe(tokens.length);
+      }
+      for (const t of tokens) expect(suggestionOutcomeLabel('he', t)).not.toBe(t);
+      expect(suggestionOutcomeLabel('en', 'Outdated')).not.toBe('Outdated');
+      expect(suggestionOutcomeLabel('en', null)).toBe('Pending');
+      expect(suggestionOutcomeLabel('en', 'Escalated')).toBe('Escalated');
+    });
+
+    it('shows a token that names an inherited object member as sent', () => {
+      for (const token of ['constructor', 'toString']) {
+        expect(suggestionOutcomeLabel('he', token)).toBe(token);
+        expect(feedbackStatusLabel('he', token)).toBe(token);
+      }
     });
   });
 

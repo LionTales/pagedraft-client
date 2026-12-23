@@ -294,6 +294,121 @@ describe('AiTierService (shared per-book state, tier-ux-rework fixes c02)', () =
     expect(seen.seen.length).toBe(0);
   });
 
+  describe('check: only an answer asked for after it began settles it', () => {
+    let got: BookAiTierDto[];
+    let ended: string[];
+
+    function check() {
+      [got, ended] = [[], []];
+      return service.check('book-1').subscribe({
+        next: (d) => got.push(d), error: () => ended.push('error'), complete: () => ended.push('complete'),
+      });
+    }
+    const write = () => {
+      service.setBookDefault('book-1', 'fast').subscribe({ error: () => {} });
+      return http.expectOne((r) => r.method === 'PUT');
+    };
+
+    it('its own answer settles it', () => {
+      check();
+      const [read] = reads();
+      const answer = dto();
+      read.flush(answer);
+      expect(got).toEqual([answer]);
+      expect(ended).toEqual(['complete']);
+    });
+
+    it('an older write that answers first repaints the book, and the check reads again', () => {
+      const w = watcher();
+      const older = write();
+      check();
+      const [read] = reads();
+      const stale = dto({ tier: 'fast' });
+      older.flush(stale);
+      expect(w.seen).toEqual([stale]);
+      expect(got).toEqual([]);
+      expect(ended).toEqual([]);
+      expect(read.cancelled).toBeFalse();
+
+      read.flush(dto());
+      expect(got).withContext('a read a write landed under proves nothing').toEqual([]);
+      const [again, ...more] = reads();
+      expect(more).toEqual([]);
+      const fresh = dto({ tier: 'thinking' });
+      again.flush(fresh);
+      expect(got).toEqual([fresh]);
+      expect(w.last()).toBe(fresh);
+      expect(ended).toEqual(['complete']);
+      expect(reads()).toEqual([]);
+    });
+
+    it('a newer write or read that answers first settles it', () => {
+      check();
+      const [read] = reads();
+      const written = dto({ tier: 'thinking' });
+      write().flush(written);
+      expect(got).toEqual([written]);
+      expect(read.cancelled).toBeTrue();
+
+      check();
+      reads();
+      service.refresh('book-1').subscribe();
+      const newest = dto();
+      reads()[0].flush(newest);
+      expect(got).toEqual([newest]);
+    });
+
+    it('an answer handed to a late-mounting toggle does not settle it', async () => {
+      watcher();
+      service.get('book-1').subscribe();
+      reads()[0].flush(dto());
+      service.get('book-1').subscribe();
+      check();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(got).toEqual([]);
+      expect(ended).toEqual([]);
+      reads()[0].flush(dto());
+      expect(got.length).toBe(1);
+    });
+
+    it('ends without a value when superseded, and fails when its read fails, the repeated one included', () => {
+      check();
+      const [read] = reads();
+      service.refresh('book-1').subscribe();
+      read.flush(dto());
+      expect([got.length, ended]).toEqual([0, ['complete']]);
+      reads()[0].flush(dto());
+
+      const older = write();
+      check();
+      const [first] = reads();
+      older.flush(dto());
+      first.flush(dto());
+      reads()[0].flush('x', { status: 500, statusText: 'err' });
+      expect([got.length, ended]).toEqual([0, ['error']]);
+    });
+
+    it('reread swallows the failure', () => {
+      const seen: string[] = [];
+      service.reread('book-1').subscribe({ next: () => seen.push('next'), error: () => seen.push('error'), complete: () => seen.push('complete') });
+      reads()[0].flush('x', { status: 500, statusText: 'err' });
+      expect(seen).toEqual(['complete']);
+    });
+
+    it('leaving during the repeated read cancels it and leaves nothing behind', () => {
+      const older = write();
+      const sub = check();
+      const [first] = reads();
+      older.flush(dto());
+      first.flush(dto());
+      const [again] = reads();
+      sub.unsubscribe();
+      expect(again.cancelled).toBeTrue();
+      expect((service as unknown as { channels: Map<string, unknown> }).channels.size).toBe(0);
+    });
+  });
+
   it('clears a task override through DELETE and publishes the answer like any other write', () => {
     const seen = watcher();
     service.clearTask('book-1', 'Proofread').subscribe();

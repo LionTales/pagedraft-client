@@ -1,6 +1,6 @@
 import { CommonModule } from '@angular/common';
 import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
-import { ANALYSIS_TYPE_LABELS, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, isConsistencySuggestion } from '../../core/models/analysis';
+import { ANALYSIS_TYPE_LABELS, AnalysisResultDto, AnalysisSuggestion, AnalysisSuggestionDto, isConsistencySuggestion, isSetAsideOutcome } from '../../core/models/analysis';
 import { LineEditParserService, ParsedLineEdit } from '../../core/services/line-edit-parser.service';
 import { SuggestionKeyService } from '../../core/services/suggestion-key.service';
 import { proofreadDiff, isWhitespaceOnlySuggestion } from '../../core/utils/proofread-diff';
@@ -11,6 +11,7 @@ import { LiteraryResultComponent } from './literary-result.component';
 import { MarkdownTextComponent } from './markdown-text.component';
 import { resolveCardLang } from './card-lang';
 import { runString } from '../../core/i18n/run-strings';
+import { ownValue } from '../../core/utils/own-value';
 
 @Component({
   selector: 'app-analysis-history-tab',
@@ -121,8 +122,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
 
   /** Localized label for an analysis-type filter button (he default, en fallback). */
   analysisTypeLabel(value: string): string {
-    const map = ANALYSIS_TYPE_LABELS[this.chromeLang];
-    return map[value] ?? value;
+    return ownValue(ANALYSIS_TYPE_LABELS[this.chromeLang], value) ?? value;
   }
 
   ngOnChanges(changes: SimpleChanges): void {
@@ -215,7 +215,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
         } else {
           const outcome = (s.outcome || '').toLowerCase();
           if (outcome === 'accepted') status = 'accepted';
-          else if (outcome === 'dismissed' || outcome === 'superseded') status = 'dismissed';
+          else if (isSetAsideOutcome(outcome)) status = 'dismissed';
           else if (outcome === 'reverted') status = 'reverted';
           else status = 'pending';
         }
@@ -233,6 +233,11 @@ export class AnalysisHistoryTabComponent implements OnChanges {
     }
     this._proofreadHistoryItemsWithStatusCacheResultId = cacheKey;
     return this._proofreadHistoryItemsWithStatusCache ?? [];
+  }
+
+  /** Keeps a card, and a note being written on it, when the list is rebuilt around the same suggestion. */
+  trackSuggestionItem(_index: number, item: { suggestion: AnalysisSuggestion }): unknown {
+    return item.suggestion.id || item;
   }
 
   get filteredProofreadHistoryItemsWithStatus(): { suggestion: AnalysisSuggestion; status: 'accepted' | 'dismissed' | 'reverted' | 'pending' }[] {
@@ -268,7 +273,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
         } else {
           const outcome = (s.outcome || '').toLowerCase();
           if (outcome === 'accepted') status = 'accepted';
-          else if (outcome === 'dismissed' || outcome === 'superseded') status = 'dismissed';
+          else if (isSetAsideOutcome(outcome)) status = 'dismissed';
           else if (outcome === 'reverted') status = 'reverted';
           else status = 'pending';
         }
@@ -334,7 +339,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
       } else {
         const outcome = (s.outcome || '').toLowerCase();
         if (outcome === 'accepted') status = 'accepted';
-        else if (outcome === 'dismissed' || outcome === 'superseded') status = 'dismissed';
+        else if (isSetAsideOutcome(outcome)) status = 'dismissed';
         else if (outcome === 'reverted') status = 'reverted';
         else status = 'pending';
       }

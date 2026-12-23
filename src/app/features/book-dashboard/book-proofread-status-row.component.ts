@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, EventEmitter, Input, OnChanges, OnDestroy
 import { Subscription, take } from 'rxjs';
 import { BookProofreadFailedChapter, BookProofreadStatusDto } from '../../core/models/book-proofread';
 import { BookProofreadService } from '../../core/services/book-proofread.service';
+import { AiTierService } from '../../core/services/ai-tier.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService, TrackedJob, isTerminal } from '../../core/services/job-registry.service';
 import {
@@ -10,6 +11,8 @@ import {
 import { RunChromeLang, formatEtaLabel, runChromeLang } from '../../core/i18n/run-strings';
 import { estimateRemainingMs } from '../../core/utils/chunk-eta';
 import { formatRelativeTime } from '../../core/utils/relative-time';
+import { proofreadRefusalOf } from '../../core/utils/proofread-refusal';
+import { refusalAfter } from '../../core/utils/fixed-tier';
 import { chapterDisplayNumber } from '../../core/utils/chapter-number';
 import { BuildInputs, buildInputsFor, buildIsRefused } from '../../shared/stage-spine/stage-spine.model';
 import { JobProgressInlineComponent } from '../../shared/job-progress-inline/job-progress-inline.component';
@@ -91,6 +94,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   cancelling = false;
   /** The last start/cancel failure, as a string key; cleared by the next attempt. */
   errorKey: 'startFailed' | 'cancelFailed' | null = null;
+  /** The server's sentence for a refused start, shown in place of the generic {@link errorKey} text. */
+  startRefusal: string | null = null;
   /** How the last watched run ended; cleared when a new one starts and on a context switch. */
   outcome: BookProofreadOutcome | null = null;
   /** A start answered "nothing to do" (every chapter turned fresh between the consent and the POST). */
@@ -105,6 +110,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
   private startSub: Subscription | null = null;
   private cancelSub: Subscription | null = null;
   private jobSub: Subscription | null = null;
+  /** The one tier read a refused start asks for. */
+  private tierSub: Subscription | null = null;
   /** The parent whose terminal this row already handled, so a lingering status cannot re-attach it. */
   private handledJobId: string | null = null;
   /**
@@ -129,6 +136,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     private proofreadService: BookProofreadService,
     private jobRegistry: JobRegistryService,
     private cdr: ChangeDetectorRef,
+    private aiTier: AiTierService,
     hebrewStyle: HebrewStyleService,
   ) {
     this.landedSub = hebrewStyle.landed$.subscribe(bookId => {
@@ -172,7 +180,8 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.startSub?.unsubscribe();
     this.cancelSub?.unsubscribe();
     this.jobSub?.unsubscribe();
-    this.statusSub = this.consentSub = this.startSub = this.cancelSub = this.jobSub = null;
+    this.tierSub?.unsubscribe();
+    this.statusSub = this.consentSub = this.startSub = this.cancelSub = this.jobSub = this.tierSub = null;
   }
 
   private reset(): void {
@@ -185,6 +194,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     this.starting = false;
     this.cancelling = false;
     this.errorKey = null;
+    this.startRefusal = null;
     this.outcome = null;
     this.nothingToDo = false;
     this.estimatedSeconds = null;
@@ -563,6 +573,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     const bookId = this.bookId;
     const lang = this.runLanguage;
     this.errorKey = null;
+    this.startRefusal = null;
     this.nothingToDo = false;
     this.preparingConsent = true;
     this.consentSub?.unsubscribe();
@@ -594,9 +605,11 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     const bookId = this.bookId;
     const lang = this.runLanguage;
     const landedAtStart = this.landedCount;
+    const previousOutcome = this.outcome;
     this.consent = null;
     this.starting = true;
     this.errorKey = null;
+    this.startRefusal = null;
     this.outcome = null;
     this.nothingToDo = false;
     this.startSub?.unsubscribe();
@@ -624,12 +637,31 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
         }
         this.cdr.detectChanges();
       },
-      error: () => {
+      error: err => {
         if (!this.isCurrent(bookId, lang)) return;
         this.starting = false;
         this.errorKey = 'startFailed';
+        this.startRefusal = proofreadRefusalOf(err);
+        // A refusal started nothing, so what the last run left (its download included) still stands. A failed
+        // outcome does not come back: it advises running again, which the refusal has just ruled out.
+        if (this.startRefusal && previousOutcome?.kind !== 'failed') this.outcome = previousOutcome;
+        if (this.startRefusal) this.rereadTierAfterRefusal(bookId);
         this.cdr.detectChanges();
       },
+    });
+  }
+
+  /**
+   * The refusal says this page's tier answer is out of date: one read repaints every tier control on it. Nothing
+   * else on the page says proofreading is not set up, so the server's sentence stays unless the answer says it can
+   * run now; then only the generic "could not be started, try again" is still true. It never starts a run.
+   */
+  private rereadTierAfterRefusal(bookId: string): void {
+    this.tierSub?.unsubscribe();
+    this.tierSub = this.aiTier.reread(bookId).subscribe(answer => {
+      if (refusalAfter(answer) !== 'over' || !this.startRefusal) return;
+      this.startRefusal = null;
+      this.cdr.detectChanges();
     });
   }
 
@@ -655,6 +687,7 @@ export class BookProofreadStatusRowComponent implements OnChanges, OnDestroy {
     const lang = this.runLanguage;
     this.cancelling = true;
     this.errorKey = null;
+    this.startRefusal = null;
     this.cancelSub?.unsubscribe();
     this.cancelSub = this.proofreadService.cancel(bookId, jobId).subscribe({
       // Nothing to do on success: the parent's own terminal (Canceled, or whatever it reached first)

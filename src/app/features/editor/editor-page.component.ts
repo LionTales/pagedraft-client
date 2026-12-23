@@ -1725,7 +1725,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
             }
             this.docEditor.documentEditor.open(sfdt);
             this.hasPendingChanges = false;
-            this.currentDocumentPlainText = this.editorTextService.refreshDocumentPlainText(this.docEditor, this.selectedChapterId);
+            this.currentDocumentPlainText = this.editorTextService.refreshDocumentPlainText(this.docEditor, this.selectedChapterId) ?? '';
             this.documentOwnerChapterId = chapterId;
             this.documentOwnerSceneId = null;
             // open() resets the zoom to 100%; re-fit the page to the frame (focus mode only).
@@ -1756,7 +1756,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           if (!this.docEditor?.documentEditor || this.selectedSceneId !== sceneId) return;
           this.docEditor.documentEditor.open(sfdt);
           this.hasPendingChanges = false;
-          this.currentDocumentPlainText = this.editorTextService.refreshDocumentPlainText(this.docEditor, this.selectedChapterId);
+          this.currentDocumentPlainText = this.editorTextService.refreshDocumentPlainText(this.docEditor, this.selectedChapterId) ?? '';
           this.documentOwnerChapterId = chapterId;
           this.documentOwnerSceneId = sceneId;
           // open() resets the zoom to 100%; re-fit the page to the frame (focus mode only).
@@ -2076,8 +2076,20 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
     setTimeout(() => this.applyFocusFit(), 0);
   }
 
+  /** The range of `event`, given on `before`, moved onto `after` when the text changed ahead of it. */
+  private rangeInText(
+    event: ApplyCorrectionEvent, before: string, after: string
+  ): { startOffset?: number; endOffset?: number } {
+    const range = { original: event.originalText ?? '', suggested: event.text, startOffset: event.startOffset, endOffset: event.endOffset };
+    if (before && before !== after) this.suggestionAnchorService.carryAcrossEdit([range], before, after);
+    return { startOffset: range.startOffset, endOffset: range.endOffset };
+  }
+
   onApplyCorrection(event: ApplyCorrectionEvent): void {
-    if (!this.docEditor?.documentEditor || !this.selectedChapterId) return;
+    if (!this.docEditor?.documentEditor || !this.selectedChapterId) {
+      event.notApplied?.();
+      return;
+    }
     try {
       // Text that will actually be applied to the document (normalized to stay
       // consistent with analysis offsets and plain-text views).
@@ -2089,18 +2101,26 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       // Offsets from proofread diff are in normalized document text; use currentDocumentPlainText for the slice
       const textFromSfdt = this.editorTextService.getTextFromSfdt(sfdt);
       const fallbackPlain = textFromSfdt || this.editorTextService.getPlainTextFromEditor(this.docEditor);
+      // The kept text follows typing with a delay, and the document is rebuilt from it below: read it now, or the
+      // words typed last are lost.
+      const eventText = this.currentDocumentPlainText;
+      this.refreshDocumentPlainText();
       const currentText =
         this.currentDocumentPlainText ||
         (fallbackPlain ? normalizeTextForAnalysis(fallbackPlain) : '');
-      let startOffset = event.startOffset;
-      let endOffset = event.endOffset;
+      let { startOffset, endOffset } = this.rangeInText(event, eventText, currentText);
+      if (event.originalText != null && !currentText) {
+        // Nothing to replace: applying anyway would put the suggestion alone into an empty document.
+        event.notApplied?.();
+        return;
+      }
       if (event.originalText != null && currentText) {
         const relocated = this.suggestionAnchorService.relocateOne(
           {
             original: event.originalText,
             suggested: event.text,
-            startOffset: event.startOffset,
-            endOffset: event.endOffset,
+            startOffset,
+            endOffset,
           },
           currentText
         );
@@ -2119,6 +2139,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
               'Suggestion skipped: original text no longer found in current document.',
               'Original:', event.originalText
             );
+            event.notApplied?.();
             return;
           }
           startOffset = idx;
@@ -2130,6 +2151,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
       }
 
       let newSfdt: string;
+      let correctedText = appliedText;
       if (startOffset != null && endOffset != null && currentText) {
         const newText =
           currentText.slice(0, startOffset) + appliedText + currentText.slice(endOffset);
@@ -2141,6 +2163,7 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           endOffset,
           appliedText.length
         );
+        correctedText = newText;
         this._pendingScrollTarget = { startOffset, endOffset: startOffset + appliedText.length, originalText: appliedText };
         newSfdt = this.sfdtService.addBookmarkAtRange(newSfdt, startOffset, startOffset + appliedText.length, SCROLL_TARGET_BOOKMARK);
       } else {
@@ -2149,13 +2172,16 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
 
       this.isOpeningDocument = true;
       setTimeout(() => {
+        const textBefore = this.currentDocumentPlainText;
         try {
           if (this.docEditor?.documentEditor && this.selectedChapterId) {
             this.docEditor.documentEditor.open(newSfdt);
+            // The document holds the correction from here on, so text that cannot be read back is taken from
+            // what was opened: the old text would report the correction as not applied.
+            if (!this.refreshDocumentPlainText()) this.currentDocumentPlainText = correctedText;
             this.scheduleScrollToTarget();
             this.hasPendingChanges = true;
             this.contentChanged$.next();
-            this.refreshDocumentPlainText();
             // After a correction, suggestion offsets may be stale; let the analysis panel
             // recompute and emit fresh ranges based on the updated document instead of
             // re-applying the previous highlight ranges directly.
@@ -2189,10 +2215,13 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
           }
         } finally {
           this.isOpeningDocument = false;
+          if (this.currentDocumentPlainText === textBefore) event.notApplied?.();
+          else event.applied?.(this.currentDocumentPlainText);
         }
       }, 0);
     } catch (err) {
       console.error('Failed to apply correction', err);
+      event.notApplied?.();
     }
   }
 
@@ -2506,12 +2535,15 @@ export class EditorPageComponent implements OnInit, AfterViewChecked, DoCheck, O
   }
 
 
-  /** Update currentDocumentPlainText from the editor content (for analysis panel). Call before run so diff uses latest text. */
-  refreshDocumentPlainText(): void {
+  /**
+   * Update currentDocumentPlainText from the editor content (for analysis panel). Call before run so diff uses
+   * latest text. An emptied document is an empty text; false means the text could not be read and the last one stays.
+   */
+  refreshDocumentPlainText(): boolean {
     const text = this.editorTextService.refreshDocumentPlainText(this.docEditor, this.selectedChapterId);
-    if (text) {
-      this.currentDocumentPlainText = text;
-    }
+    if (text == null) return false;
+    this.currentDocumentPlainText = text;
+    return true;
   }
 
   private initCustomToolbar(): void {

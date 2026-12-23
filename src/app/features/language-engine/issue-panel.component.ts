@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { Subscription } from 'rxjs';
 import { LanguageEngineService } from '../../core/services/language-engine.service';
 import { LanguageIssue } from '../../core/models/language-engine';
+import { ownValue } from '../../core/utils/own-value';
 import { resolveCardLang } from '../analysis-panel/card-lang';
 
 /** Emitted when user applies a suggestion (range) or full rewrite. Editor uses this to replace content. */
@@ -18,6 +19,13 @@ export interface ApplyCorrectionEvent {
   skipCreatingVersion?: boolean;
   /** Optional: stable id of the AnalysisSuggestion row that produced this correction (for linking document versions). */
   suggestionId?: string;
+  /**
+   * The editor's answer to an emitter that waits for the corrected text: exactly one of the two is called, once,
+   * for every event. `applied` carries the document's text with the correction in it, which can also hold typing
+   * that landed with it; `notApplied` means the correction left the text as it was (skipped or failed).
+   */
+  applied?: (documentText: string) => void;
+  notApplied?: () => void;
 }
 
 @Component({
@@ -466,7 +474,7 @@ export class IssuePanelComponent implements OnInit, OnChanges, OnDestroy {
 
   /** Resolve an unavailable reason to localized copy, falling back for an unknown or absent code. */
   unavailableCopyFor(code: string | null | undefined): string {
-    const entry = code ? IssuePanelComponent.UNAVAILABLE_COPY[code] : undefined;
+    const entry = ownValue(IssuePanelComponent.UNAVAILABLE_COPY, code);
     return entry ? entry[this.langKey] : this.serviceUnavailableFallback;
   }
 

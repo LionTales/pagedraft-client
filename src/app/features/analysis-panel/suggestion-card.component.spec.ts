@@ -3,6 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { SuggestionCardComponent } from './suggestion-card.component';
 import { AnalysisSuggestion } from '../../core/models/analysis';
+import { FeedbackService } from '../../core/services/feedback.service';
 
 function buildSuggestion(overrides: Partial<AnalysisSuggestion>): AnalysisSuggestion {
   return {
@@ -20,7 +21,8 @@ describe('SuggestionCardComponent', () => {
 
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      imports: [SuggestionCardComponent]
+      imports: [SuggestionCardComponent],
+      providers: [{ provide: FeedbackService, useValue: {} }]
     }).compileComponents();
 
     fixture = TestBed.createComponent(SuggestionCardComponent);
@@ -107,6 +109,13 @@ describe('SuggestionCardComponent', () => {
   });
 
   describe('consistency sub-category labels (he/en parity)', () => {
+    it('getCategoryLabel shows a code that names an inherited object member as sent', () => {
+      for (const lang of ['he', 'en'] as const) {
+        component.lang = lang;
+        expect(component.getCategoryLabel('constructor')).toBe('constructor');
+      }
+    });
+
     it('getCategoryLabel returns POV for consistency-pov when lang=en', () => {
       component.suggestion = buildSuggestion({ category: 'consistency-pov' });
       component.lang = 'en';

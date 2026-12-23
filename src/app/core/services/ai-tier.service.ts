@@ -1,7 +1,13 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, Subject, defer, finalize, from, shareReplay, tap } from 'rxjs';
+import { EMPTY, Observable, Subject, catchError, defer, filter, finalize, from, map, shareReplay, take, tap } from 'rxjs';
 import { AiTierValue, BookAiTierDto } from '../models/book';
+
+/** An answer accepted as the book's current one, with the stamp of the request it came from. */
+interface StampedAnswer {
+  readonly stamp: number;
+  readonly dto: BookAiTierDto;
+}
 
 /**
  * Per-book shared state (tier-ux-rework fixes c02). One entry per book that something is currently watching
@@ -14,7 +20,7 @@ interface BookTierChannel {
    * happens to subscribe would make "what a watcher sees" depend on subscription order. The last answer is
    * held separately in {@link answer}, where the rule for handing it out is explicit.
    */
-  readonly changes: Subject<BookAiTierDto>;
+  readonly changes: Subject<StampedAnswer>;
   /**
    * The newest accepted answer for this book, or null before the first one. This is NOT a general-purpose
    * cache with a lifetime of its own: the whole entry is dropped the moment no toggle is mounted for the book
@@ -110,7 +116,7 @@ export class AiTierService {
   watch(bookId: string): Observable<BookAiTierDto> {
     return new Observable<BookAiTierDto>((subscriber) => {
       const channel = this.channelFor(bookId);
-      const inner = channel.changes.subscribe(subscriber);
+      const inner = channel.changes.pipe(map((answer) => answer.dto)).subscribe(subscriber);
       return () => {
         inner.unsubscribe();
         this.evictIfIdle(bookId, channel);
@@ -147,7 +153,7 @@ export class AiTierService {
         // every toggle already listens on. It is the same object the others hold, so nothing repaints.
         tap(() => {
           if (this.channels.get(bookId) === channel && channel.answer === adopted) {
-            channel.changes.next(adopted);
+            channel.changes.next({ stamp: channel.answerStamp, dto: adopted });
           }
         })
       );
@@ -163,6 +169,49 @@ export class AiTierService {
    */
   refresh(bookId: string): Observable<BookAiTierDto> {
     return this.startRead(bookId, this.channelFor(bookId));
+  }
+
+  /**
+   * What the server says from now on: a {@link refresh} that emits the first accepted answer whose request was
+   * issued after this subscription, whoever issued it, then completes. The answer of an older request, e.g. a
+   * write still in flight, repaints the toggles as always but does not settle the check. Such a write also makes
+   * the service drop the check's own read, so the check then reads again; one more read per write that lands, no
+   * polling. Completes without a value when a newer request superseded the read, and errors when the read fails.
+   */
+  check(bookId: string): Observable<BookAiTierDto> {
+    return new Observable<BookAiTierDto>((subscriber) => {
+      const channel = this.channelFor(bookId);
+      const since = channel.seq + 1;
+      subscriber.add(channel.changes.pipe(
+        filter((answer) => answer.stamp >= since),
+        take(1)
+      ).subscribe((answer) => {
+        subscriber.next(answer.dto);
+        subscriber.complete();
+      }));
+      const read = () => {
+        const writesAtIssue = channel.writes;
+        subscriber.add(this.startRead(bookId, channel).subscribe({
+          error: (err) => subscriber.error(err),
+          complete: () => {
+            if (subscriber.closed) return;
+            if (channel.writes !== writesAtIssue) read();
+            else subscriber.complete();
+          },
+        }));
+      };
+      read();
+      return () => this.evictIfIdle(bookId, channel);
+    });
+  }
+
+  /**
+   * One {@link check} for a surface that shows no tier control of its own, e.g. after a refused run. Never errors:
+   * a failed read completes without a value, and the caller keeps what it knew. Unsubscribing detaches from both
+   * the read and the channel.
+   */
+  reread(bookId: string): Observable<BookAiTierDto> {
+    return this.check(bookId).pipe(catchError(() => EMPTY));
   }
 
   /**
@@ -207,7 +256,7 @@ export class AiTierService {
     let channel = this.channels.get(bookId);
     if (!channel) {
       channel = {
-        changes: new Subject<BookAiTierDto>(),
+        changes: new Subject<StampedAnswer>(),
         answer: null,
         answerStamp: 0,
         seq: 0,
@@ -224,12 +273,12 @@ export class AiTierService {
   }
 
   /**
-   * EVERY CALLER OF {@link get} / {@link refresh} MUST SUBSCRIBE TO WHAT IT GETS BACK (final-r04). The stamp
+   * EVERY CALLER OF {@link get} / {@link refresh} MUST SUBSCRIBE TO WHAT IT GETS BACK. The stamp
    * and the pending count are taken HERE, when the read is issued, not when it is subscribed - deliberately,
    * because `reload()` orders a fresh read against the one it just detached from and that ordering has to be
    * decided at call time. The price is that an observable which is never subscribed leaves `pending` above
    * zero forever, which pins the entry past {@link evictIfIdle} and lets its held answer outlive the visit.
-   * Both production call sites subscribe on the next line; keep it that way rather than adding a timeout.
+   * Every production call site subscribes at once; keep it that way rather than adding a timeout.
    */
   private startRead(bookId: string, channel: BookTierChannel): Observable<BookAiTierDto> {
     const stamp = ++channel.seq;
@@ -310,7 +359,7 @@ export class AiTierService {
   private accept(channel: BookTierChannel, stamp: number, dto: BookAiTierDto): void {
     channel.answer = dto;
     channel.answerStamp = stamp;
-    channel.changes.next(dto);
+    channel.changes.next({ stamp, dto });
   }
 
   private settle(bookId: string, channel: BookTierChannel): void {

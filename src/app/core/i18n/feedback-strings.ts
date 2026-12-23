@@ -4,8 +4,8 @@
  *
  * ── Why its own file ──────────────────────────────────────────────────────────────────────────────
  * The rule `history-strings.ts` and `dock-strings.ts` already follow: STRINGS TRAVEL WITH THE CONTROL
- * THEY NAME. The widget is deliberately not a chat component - it is mounted on Show's answers first and
- * on a proofread suggestion card next - so putting its copy in `chat-strings.ts` would tie the reusable
+ * THEY NAME. The widget is deliberately not a chat component - it is mounted on Show's answers and
+ * on the suggestion cards - so putting its copy in `chat-strings.ts` would tie the reusable
  * half of this feature to the one surface it happens to have been mounted on first.
  *
  * ── Conventions inherited ─────────────────────────────────────────────────────────────────────────
@@ -25,7 +25,14 @@
  */
 
 import { ChatChromeLang } from './chat-strings';
-import { FEEDBACK_TEXT_MAX, FeedbackStatus, FeedbackVerdict } from '../models/feedback';
+import {
+  FEEDBACK_AREA_SUGGESTION_CARD,
+  FEEDBACK_TARGET_ANALYSIS_SUGGESTION,
+  FEEDBACK_TEXT_MAX,
+  FeedbackStatus,
+  FeedbackVerdict,
+} from '../models/feedback';
+import { ownValue } from '../utils/own-value';
 
 /** Every string the two feedback surfaces can show. Closed on purpose. */
 export type FeedbackStringKey =
@@ -48,6 +55,13 @@ export type FeedbackStringKey =
   | 'voteUpAria'
   | 'voteDownAria'
   | 'voteRetractAria'
+  // The accessible name of the thumbs group.
+  | 'voteGroupAria'
+  // The same things on a suggestion card; `feedbackAreaString` picks them.
+  | 'voteUpAriaSuggestion'
+  | 'voteDownAriaSuggestion'
+  | 'noteTitleSuggestion'
+  | 'voteGroupAriaSuggestion'
   // The note. Offered automatically on a down-vote (that is when a reader has something to say) and on
   // demand otherwise, which is why the affordance has its own label as well.
   | 'noteAdd'
@@ -101,6 +115,8 @@ export type FeedbackStringKey =
   | 'detailContextBook'
   | 'detailContextChapter'
   | 'detailContextLanguage'
+  | 'detailContextClass'
+  | 'detailContextRule'
   | 'detailContextNone'
   // evidence
   | 'evidenceTitle'
@@ -116,6 +132,27 @@ export type FeedbackStringKey =
   | 'evidenceTargetDeleted'
   | 'evidenceTargetMissing'
   | 'evidenceNotComposable'
+  // evidence of a vote on a suggestion
+  | 'evidenceTargetDeletedSuggestion'
+  | 'suggestionType'
+  | 'suggestionChapter'
+  | 'suggestionClass'
+  | 'suggestionClassLate'
+  | 'suggestionRule'
+  | 'suggestionRuleNone'
+  | 'suggestionCategory'
+  | 'suggestionOutcome'
+  | 'suggestionOriginal'
+  | 'suggestionSuggested'
+  | 'suggestionEmptyText'
+  | 'suggestionInContext'
+  | 'suggestionReason'
+  | 'outcomePending'
+  | 'outcomeAccepted'
+  | 'outcomeDismissed'
+  | 'outcomeReverted'
+  | 'outcomeSuperseded'
+  | 'outcomeOutdated'
   // transitions
   | 'statusTitle'
   | 'statusCurrent'
@@ -147,6 +184,11 @@ export const FEEDBACK_STRINGS_HE: Record<FeedbackStringKey, string> = {
   voteUpAria:        'התשובה עזרה',
   voteDownAria:      'התשובה לא עזרה',
   voteRetractAria:   'ביטול הדירוג',
+  voteGroupAria:     'דירוג התשובה',
+  voteGroupAriaSuggestion: 'דירוג ההצעה',
+  voteUpAriaSuggestion:   'ההצעה עזרה',
+  voteDownAriaSuggestion: 'ההצעה לא עזרה',
+  noteTitleSuggestion:    'מה כדאי לדעת על ההצעה הזו?',
 
   noteAdd:           'הוספת הערה',
   noteEdit:          'עריכת ההערה',
@@ -198,6 +240,8 @@ export const FEEDBACK_STRINGS_HE: Record<FeedbackStringKey, string> = {
   detailContextBook: 'ספר',
   detailContextChapter: 'פרק',
   detailContextLanguage: 'שפת ממשק',
+  detailContextClass: 'סוג התיקון',
+  detailContextRule: 'כלל',
   detailContextNone: 'לא נשמר הקשר.',
 
   evidenceTitle:     'הראיות',
@@ -213,6 +257,27 @@ export const FEEDBACK_STRINGS_HE: Record<FeedbackStringKey, string> = {
   evidenceTargetDeleted: 'השיחה נמחקה, והשורה נשמרה בכוונה כדי שהסיגנל לא ילך לאיבוד.',
   evidenceTargetMissing: 'היעד לא נמצא, ולא סומן כנמחק. שווה בדיקה.',
   evidenceNotComposable: 'לסוג היעד הזה עוד אין הרכבה של ראיות.',
+
+  evidenceTargetDeletedSuggestion: 'הפרק או הספר של ההצעה נמחק, והשורה נשמרה בכוונה כדי שהסיגנל לא ילך לאיבוד.',
+  suggestionType:    'סוג הניתוח',
+  suggestionChapter: 'פרק',
+  suggestionClass:   'סוג התיקון',
+  suggestionClassLate: 'נקבע עכשיו מהטקסט, לא נשמר עם ההצעה',
+  suggestionRule:    'כלל',
+  suggestionRuleNone: 'אין, ההצעה של המודל',
+  suggestionCategory: 'קטגוריה כפי שנשמרה',
+  suggestionOutcome: 'מה קרה להצעה',
+  suggestionOriginal: 'הטקסט המקורי',
+  suggestionSuggested: 'הטקסט המוצע',
+  suggestionEmptyText: '(ריק)',
+  suggestionInContext: 'בתוך המשפט',
+  suggestionReason:  'הנימוק',
+  outcomePending:    'ממתינה',
+  outcomeAccepted:   'הוחלה',
+  outcomeDismissed:  'נדחתה',
+  outcomeReverted:   'בוטלה אחרי שהוחלה',
+  outcomeSuperseded: 'הוחלפה בהרצה חדשה',
+  outcomeOutdated:   'התיישנה, הטקסט השתנה',
 
   statusTitle:       'סטטוס',
   statusCurrent:     'עכשיו',
@@ -238,6 +303,11 @@ export const FEEDBACK_STRINGS_EN: Record<FeedbackStringKey, string> = {
   voteUpAria:        'This answer helped',
   voteDownAria:      'This answer did not help',
   voteRetractAria:   'Undo this rating',
+  voteGroupAria:     'Rate this answer',
+  voteGroupAriaSuggestion: 'Rate this suggestion',
+  voteUpAriaSuggestion:   'This suggestion helped',
+  voteDownAriaSuggestion: 'This suggestion did not help',
+  noteTitleSuggestion:    'What should we know about this suggestion?',
 
   noteAdd:           'Add a note',
   noteEdit:          'Edit your note',
@@ -289,6 +359,8 @@ export const FEEDBACK_STRINGS_EN: Record<FeedbackStringKey, string> = {
   detailContextBook: 'Book',
   detailContextChapter: 'Chapter',
   detailContextLanguage: 'UI language',
+  detailContextClass: 'Edit class',
+  detailContextRule: 'Rule',
   detailContextNone: 'No context was stored.',
 
   evidenceTitle:     'Evidence',
@@ -304,6 +376,27 @@ export const FEEDBACK_STRINGS_EN: Record<FeedbackStringKey, string> = {
   evidenceTargetDeleted: 'The conversation was deleted. This row was kept on purpose so the signal is not lost.',
   evidenceTargetMissing: 'The target is gone and was never tombstoned. Worth a look.',
   evidenceNotComposable: 'This target type has no evidence composer yet.',
+
+  evidenceTargetDeletedSuggestion: 'The chapter or book of this suggestion was deleted. This row was kept on purpose so the signal is not lost.',
+  suggestionType:    'Analysis',
+  suggestionChapter: 'Chapter',
+  suggestionClass:   'Edit class',
+  suggestionClassLate: 'read from the text now, not stored with the suggestion',
+  suggestionRule:    'Rule',
+  suggestionRuleNone: "None, the suggestion is the model's",
+  suggestionCategory: 'Category as stored',
+  suggestionOutcome: 'What happened to it',
+  suggestionOriginal: 'Original text',
+  suggestionSuggested: 'Suggested text',
+  suggestionEmptyText: '(empty)',
+  suggestionInContext: 'In its sentence',
+  suggestionReason:  'Reason given',
+  outcomePending:    'Pending',
+  outcomeAccepted:   'Accepted',
+  outcomeDismissed:  'Dismissed',
+  outcomeReverted:   'Reverted after it was accepted',
+  outcomeSuperseded: 'Replaced by a new run',
+  outcomeOutdated:   'Outdated, the text changed',
 
   statusTitle:       'Status',
   statusCurrent:     'Now',
@@ -324,6 +417,34 @@ export const FEEDBACK_STRINGS_EN: Record<FeedbackStringKey, string> = {
 /** Resolve one feedback string in the given chrome language. */
 export function feedbackString(lang: ChatChromeLang, key: FeedbackStringKey): string {
   return (lang === 'he' ? FEEDBACK_STRINGS_HE : FEEDBACK_STRINGS_EN)[key];
+}
+
+const SUGGESTION_KEYS: Partial<Record<FeedbackStringKey, FeedbackStringKey>> = {
+  voteUpAria: 'voteUpAriaSuggestion',
+  voteDownAria: 'voteDownAriaSuggestion',
+  noteTitle: 'noteTitleSuggestion',
+  voteGroupAria: 'voteGroupAriaSuggestion',
+};
+
+/** One vote-widget string, in the wording of the thing voted on. An area with no wording of its own gets Show's. */
+export function feedbackAreaString(lang: ChatChromeLang, area: string, key: FeedbackStringKey): string {
+  const own = area === FEEDBACK_AREA_SUGGESTION_CARD ? SUGGESTION_KEYS[key] : undefined;
+  return feedbackString(lang, own ?? key);
+}
+
+const OUTCOME_KEYS: Readonly<Record<string, FeedbackStringKey>> = {
+  Accepted: 'outcomeAccepted',
+  Dismissed: 'outcomeDismissed',
+  Reverted: 'outcomeReverted',
+  Superseded: 'outcomeSuperseded',
+  Outdated: 'outcomeOutdated',
+};
+
+/** What became of a suggestion, in words. None stored means pending; an unknown token shows as sent. */
+export function suggestionOutcomeLabel(lang: ChatChromeLang, outcome: string | null | undefined): string {
+  if (!outcome) return feedbackString(lang, 'outcomePending');
+  const key = ownValue(OUTCOME_KEYS, outcome);
+  return key ? feedbackString(lang, key) : outcome;
 }
 
 /** The note counter, already filled in. One function so the two surfaces cannot count differently. */
@@ -356,7 +477,7 @@ const STATUS_KEYS: Readonly<Record<FeedbackStatus, FeedbackStringKey>> = {
 
 /** A status, in words. Same unknown-token fallback as {@link feedbackVerdictLabel}. */
 export function feedbackStatusLabel(lang: ChatChromeLang, status: string | null | undefined): string {
-  const key = status ? STATUS_KEYS[status as FeedbackStatus] : undefined;
+  const key = ownValue<FeedbackStringKey>(STATUS_KEYS, status);
   return key ? feedbackString(lang, key) : (status ?? '');
 }
 
@@ -365,17 +486,24 @@ export function feedbackStatusLabel(lang: ChatChromeLang, status: string | null 
  *
  * The three reasons are NOT interchangeable and are deliberately worded apart: `targetDeleted` is the
  * system working as d1 designed it (the row was kept on purpose), `targetMissing` is a row that vanished
- * without going through a delete path and is worth investigating, and `targetTypeNotComposable` is a
+ * without going through a delete path (or a vote stored while one ran) and is worth investigating, and `targetTypeNotComposable` is a
  * mount whose evidence composer has not been written yet. Collapsing them into one sentence would hide
- * the only one of the three that is a defect.
+ * the only one of the three that is a defect. What was deleted depends on the target type, so that sentence
+ * has one wording for a conversation and one for a suggestion.
  */
 export function evidenceUnavailableLabel(
   lang: ChatChromeLang,
-  reason: string | null | undefined
+  reason: string | null | undefined,
+  targetType?: string | null
 ): string {
   switch (reason) {
     case 'targetDeleted':
-      return feedbackString(lang, 'evidenceTargetDeleted');
+      return feedbackString(
+        lang,
+        targetType === FEEDBACK_TARGET_ANALYSIS_SUGGESTION
+          ? 'evidenceTargetDeletedSuggestion'
+          : 'evidenceTargetDeleted'
+      );
     case 'targetMissing':
       return feedbackString(lang, 'evidenceTargetMissing');
     case 'targetTypeNotComposable':
