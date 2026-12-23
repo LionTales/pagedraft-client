@@ -200,4 +200,41 @@ describe('SuggestionAnchorService', () => {
     expect(list.map(s => s.startOffset)).toEqual([0, 3, 10, 17, 9, undefined]);
     expect(list[2].endOffset).toBe(12);
   });
+
+  describe('carryAcrossEdit with the edit known', () => {
+    const at = (original: string, startOffset: number) =>
+      ({ original, suggested: '', startOffset, endOffset: startOffset + original.length });
+    const starts = (list: AnalysisSuggestion[]) => list.map(s => s.startOffset);
+
+    it('leaves a repeated phrase before the edit and shifts one after it, when the new words repeat the old', () => {
+      const list = [at('cat', 0), at('cat', 8), at('dog', 12)];
+      service.carryAcrossEdit(list, 'cat dog cat dog', 'cat cat dog cat dog', { start: 4, end: 7, replacement: 'cat dog' });
+      expect(starts(list)).toEqual([0, 12, 16]);
+    });
+
+    it('leaves a range the edit touched, and shifts one that starts where the edit ends', () => {
+      const list = [at('b c', 2), at('c', 4)];
+      service.carryAcrossEdit(list, 'a b c c', 'a xx c c', { start: 2, end: 4, replacement: 'xx ' });
+      expect(starts(list)).toEqual([2, 5]);
+    });
+
+    it('carries the edit and other typing in the same text, on either side of it', () => {
+      const edit = { start: 4, end: 7, replacement: 'three' };
+      for (const [after, expected] of [
+        ['one three one six typed', [10, 14]],
+        ['typed one three one six', [16, 20]],
+        ['one three one, six', [10, 15]],
+      ] as const) {
+        const list = [at('one', 8), at('six', 12)];
+        service.carryAcrossEdit(list, 'one two one six', after, edit);
+        expect(starts(list)).withContext(after).toEqual([...expected]);
+      }
+    });
+
+    it('infers the whole change when the given edit did not land where it says', () => {
+      const list = [at('one', 4), at('six', 12)];
+      service.carryAcrossEdit(list, 'two one two six', 'three one two six', { start: 8, end: 11, replacement: 'three' });
+      expect(starts(list)).toEqual([6, 14]);
+    });
+  });
 });

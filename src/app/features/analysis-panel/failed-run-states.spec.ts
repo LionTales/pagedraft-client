@@ -1,7 +1,3 @@
-/**
- * A run that ends in an error, and what the Run tab shows afterwards. The panel, its tabs and cards and the run
- * orchestration are real; the HTTP edge is held open, so a spec decides which answer lands first.
- */
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { HttpClientTestingModule } from '@angular/common/http/testing';
@@ -417,6 +413,8 @@ describe('Analysis panel after a failed run', () => {
     open('Proofread', LONG, old);
     const ranges: unknown[][] = [];
     panel.suggestionRangesChange.subscribe(r => ranges.push(r));
+    let applied!: (text: string) => void;
+    panel.applyCorrection.subscribe(event => (applied = event.applied!));
     (cards()[0].nativeElement.querySelector('.btn-accept') as HTMLButtonElement).click();
     fixture.detectChanges();
     const [kept] = cards();
@@ -432,6 +430,7 @@ describe('Analysis panel after a failed run', () => {
     expect(ranges.flat()).withContext('no range before the text arrives').toEqual([]);
 
     const corrected = LONG.replace('alpha', 'alphaX');
+    applied(corrected);
     show({ documentText: corrected });
     const s = panel.proofreadSuggestions[0];
     expect(corrected.slice(s.startOffset!, s.endOffset!)).toBe('beta');

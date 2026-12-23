@@ -53,6 +53,7 @@ describe('EditorPageComponent (focused logic)', () => {
     anchorSpy = jasmine.createSpyObj('SuggestionAnchorService', [
       'relocateAll',
       'relocateOne',
+      'carryAcrossEdit',
     ]);
     sfdtSpy = jasmine.createSpyObj('SfdtManipulationService', [
       'stripHighlightFromSfdt',
@@ -258,22 +259,78 @@ describe('EditorPageComponent (focused logic)', () => {
 
   describe('onApplyCorrection answers an emitter that waits for the corrected text', () => {
     let notApplied: jasmine.Spy;
+    let applied: jasmine.Spy;
 
     function apply(stale = false): void {
       notApplied = jasmine.createSpy('notApplied');
+      applied = jasmine.createSpy('applied');
       anchorSpy.relocateOne.and.returnValue({ relocatedStart: 6, relocatedEnd: 11, stale } as any);
-      component.onApplyCorrection({ text: 'earth', startOffset: 6, endOffset: 11, originalText: stale ? 'gone' : 'world', notApplied });
+      component.onApplyCorrection({ text: 'earth', startOffset: 6, endOffset: 11, originalText: stale ? 'gone' : 'world', applied, notApplied });
     }
 
-    it('stays silent when the text changes, and applies no highlight before that', fakeAsync(() => {
-      editorTextSpy.refreshDocumentPlainText.and.returnValue('Hello earth');
+    it('hands over the corrected text, and applies no highlight before that', fakeAsync(() => {
+      editorTextSpy.refreshDocumentPlainText.and.returnValues('Hello world', 'Hello earth');
       apply();
       component.applySuggestionHighlights([{ startOffset: 0, endOffset: 5 }]);
       expect(sfdtSpy.applyHighlightRangesToSfdt).not.toHaveBeenCalled();
       tick(400);
       expect(component.currentDocumentPlainText).toBe('Hello earth');
+      expect(applied.calls.allArgs()).toEqual([['Hello earth']]);
       expect(notApplied).not.toHaveBeenCalled();
     }));
+
+    it('a correction that empties the document is applied', fakeAsync(() => {
+      editorTextSpy.refreshDocumentPlainText.and.returnValues('Hello world', '');
+      apply();
+      tick(400);
+      expect(component.currentDocumentPlainText).toBe('');
+      expect(applied.calls.allArgs()).toEqual([['']]);
+      expect(notApplied).not.toHaveBeenCalled();
+    }));
+
+    it('a correction whose text cannot be read back is applied, with the text that was opened', fakeAsync(() => {
+      editorTextSpy.refreshDocumentPlainText.and.returnValues('Hello world', null);
+      apply();
+      tick(400);
+      expect(applied.calls.allArgs()).toEqual([['Hello earth']]);
+      expect(notApplied).not.toHaveBeenCalled();
+    }));
+
+    it('typing that was read before the correction ran does not count as the correction', fakeAsync(() => {
+      editorTextSpy.refreshDocumentPlainText.and.returnValue('Hello world typed');
+      apply();
+      component.refreshDocumentPlainText();
+      tick(400);
+      expect(applied).not.toHaveBeenCalled();
+      expect(notApplied).toHaveBeenCalledTimes(1);
+    }));
+
+    it('keeps words typed just before the accept, and corrects the word it was given for', fakeAsync(() => {
+      // Two occurrences: only the moved range tells which one the card means.
+      component.currentDocumentPlainText = 'world Hello world';
+      const typed = 'Oh so world Hello world';
+      const corrected = 'Oh so world Hello earth';
+      editorTextSpy.refreshDocumentPlainText.and.returnValues(typed, corrected);
+      const real = new SuggestionAnchorService();
+      anchorSpy.carryAcrossEdit.and.callFake((...args) => real.carryAcrossEdit(...args));
+      anchorSpy.relocateOne.and.callFake((s, text) => real.relocateOne(s, text));
+      applied = jasmine.createSpy('applied');
+      component.onApplyCorrection({ text: 'earth', startOffset: 12, endOffset: 17, originalText: 'world', applied });
+      const [, newText, , start, end] = sfdtSpy.replacePlainTextInSfdt.calls.mostRecent().args;
+      expect([newText, start, end]).toEqual([corrected, 18, 23]);
+      tick(400);
+      expect(applied.calls.allArgs()).toEqual([[corrected]]);
+    }));
+
+    it('skips a suggestion when the document is empty', () => {
+      component.currentDocumentPlainText = '';
+      editorTextSpy.refreshDocumentPlainText.and.returnValue('');
+      editorTextSpy.getTextFromSfdt.and.returnValue('');
+      editorTextSpy.getPlainTextFromEditor.and.returnValue('');
+      apply();
+      expect(notApplied).toHaveBeenCalledTimes(1);
+      expect(sfdtSpy.buildMinimalSfdt).not.toHaveBeenCalled();
+    });
 
     it('says so at once when it skips the correction or has no document', () => {
       apply(true);

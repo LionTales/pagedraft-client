@@ -24,7 +24,7 @@ import {
 import { ActiveRunContext, AnalysisRunOrchestrationService, AnalysisRunContext, AnalysisRunEvent, assertUnhandledRunEvent } from '../../core/services/analysis-run-orchestration.service';
 import { DocumentVersionService, DocumentVersionDto } from '../../core/services/document-version.service';
 import { LineEditParserService } from '../../core/services/line-edit-parser.service';
-import { SuggestionAnchorService } from '../../core/services/suggestion-anchor.service';
+import { SuggestionAnchorService, TextEdit } from '../../core/services/suggestion-anchor.service';
 import { SuggestionKeyService } from '../../core/services/suggestion-key.service';
 import { ApplyCorrectionEvent } from '../language-engine/issue-panel.component';
 import { proofreadDiff, isWhitespaceOnlySuggestion } from '../../core/utils/proofread-diff';
@@ -37,6 +37,7 @@ import { AnalysisVersionsTabComponent } from './analysis-versions-tab.component'
 import { JobProgressInlineComponent } from '../../shared/job-progress-inline/job-progress-inline.component';
 import { AppOverlayService } from '../../core/services/app-overlay.service';
 import { ShowPointerStringKey, showPointerString } from '../../core/i18n/show-pointer-strings';
+import { ownValue } from '../../core/utils/own-value';
 
 @Component({
   selector: 'app-analysis-panel',
@@ -150,8 +151,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   /** Localized label for an analysis-type picker button (he default, en fallback). */
   analysisTypeLabel(value: string): string {
-    const map = ANALYSIS_TYPE_LABELS[this.panelLang];
-    return map[value] ?? value;
+    return ownValue(ANALYSIS_TYPE_LABELS[this.panelLang], value) ?? value;
   }
 
   /**
@@ -338,14 +338,19 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   private activeAnalyses: AnalysisResultDto[] = [];
   /** True when documentText has changed since the last relocation pass; cleared after relocateAll runs. */
   private offsetsDirty = false;
+  /**
+   * Suggestions this panel accepted, dismissed or set aside, minus those reverted since. Their cards stay off the
+   * Run tab whatever a history read says: its answer can predate the write of the outcome.
+   */
+  private readonly settledSuggestionIds = new Set<string>();
   /** Snapshot of documentText at the time analysis results were loaded or last relocated; used to detect edits. */
   private lastAnalysisDocumentText = '';
   /**
    * The accepted correction whose text has not reached {@link documentText} yet; null = none. The editor applies
    * a correction in a later task, so until then the open suggestions' ranges describe the text before it: no
    * range is emitted, and a second accept is ignored because the editor would build it on the uncorrected
-   * document and lose the first. Ends when the text changes, when the editor reports `notApplied`, or on a
-   * context change.
+   * document and lose the first. Ends on the editor's answer, `applied` or `notApplied` (it always gives one), or
+   * on a context change. A change of text alone does not end it: that can be the author's typing.
    */
   private correctionAwaitingText: object | null = null;
   /** IDs of suggestions currently being explained via the Why? button (empty = none loading). */
@@ -1061,6 +1066,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       return;
     }
 
+    if (!this.isSameRun(this.latestResult, candidate)) this.lastRunDurationLabel = null;
     this.latestResult = candidate;
 
     if (this.documentMatchesCurrentContext && this.documentText) {
@@ -1250,6 +1256,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     });
 
     dto.outcome = 'Accepted';
+    this.settledSuggestionIds.add(dto.id);
     const key = this.proofreadSuggestionKeyForDto(dto);
     if (key) this.suggestionKeyService.trackRecentOutcomeKey(key);
 
@@ -1272,9 +1279,15 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
 
   markSuggestionReverted(analysisId: string, originalText: string, suggestedText: string, suggestionId?: string | null): void {
-    const { updatedSuggestionIds } = suggestionId
+    const { updatedSuggestionIds, recentKeys } = suggestionId
       ? this.suggestionKeyService.markSuggestionRevertedById(this.latestResult, this.allAnalyses, suggestionId)
       : this.suggestionKeyService.markSuggestionReverted(this.latestResult, this.allAnalyses, analysisId, originalText, suggestedText);
+
+    // Open again: nothing that hid the card when it was accepted may keep it off the Run tab.
+    updatedSuggestionIds.forEach(id => this.settledSuggestionIds.delete(id));
+    const withoutReverted = (keys: Set<string>) => new Set([...keys].filter(k => !recentKeys.includes(k)));
+    this.acceptedProofreadHistoryKeys = withoutReverted(this.acceptedProofreadHistoryKeys);
+    this.acceptedLineEditKeys = withoutReverted(this.acceptedLineEditKeys);
 
     this.persistRevertedOutcomes(updatedSuggestionIds);
   }
@@ -1343,6 +1356,15 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * `notApplied` can answer inside the emit, and it shows the ranges of the cards that are left.
    */
   private emitCorrection(s: AnalysisSuggestion, analysisId: string | undefined): void {
+    if (this.offsetsDirty && this.documentText) {
+      // Typing since the last pass: every range, this card's included, is put on the text the edit applies to.
+      this.reanchorShownSuggestions();
+      const { relocatedStart, relocatedEnd, stale } = this.suggestionAnchorService.relocateOne(s, this.documentText);
+      if (!stale) [s.startOffset, s.endOffset] = [relocatedStart, relocatedEnd];
+    }
+    const edit: TextEdit | null = s.startOffset != null && s.endOffset != null
+      ? { start: s.startOffset, end: s.endOffset, replacement: normalizeTextForAnalysis(s.suggested) }
+      : null;
     const correction = {};
     this.correctionAwaitingText = correction;
     this.applyCorrection.emit({
@@ -1351,6 +1373,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       originalText: s.original,
       analysisId,
       suggestionId: s.id,
+      applied: text => {
+        if (this.correctionAwaitingText === correction) this.adoptCorrectedText(text, edit);
+      },
       notApplied: () => {
         if (this.correctionAwaitingText !== correction) return;
         this.correctionAwaitingText = null;
@@ -1359,16 +1384,21 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     });
   }
 
-  /** The corrected text arrived: move the open suggestions onto it, then show their ranges again. */
-  private adoptCorrectedText(previousText: string): void {
+  /**
+   * The corrected text arrived: move the open suggestions onto it, then show their ranges again. `text` is taken as
+   * {@link documentText} at once; the host binds the same text in the change detection that follows.
+   */
+  private adoptCorrectedText(text: string, edit: TextEdit | null): void {
     this.correctionAwaitingText = null;
-    const before = this.lastAnalysisDocumentText || previousText;
+    const before = this.lastAnalysisDocumentText || this.documentText;
+    this.documentText = text;
     for (const list of [this.proofreadSuggestions, this.lineEditRunSuggestions]) {
-      this.suggestionAnchorService.carryAcrossEdit(list, before, this.documentText);
+      this.suggestionAnchorService.carryAcrossEdit(list, before, text, edit);
     }
     this.offsetsDirty = true;
-    // Not left to the emit: with highlights switched off it returns before re-anchoring.
-    this.reanchorShownSuggestions();
+    // Not left to the emit: with highlights switched off it returns before re-anchoring. The text is known here
+    // also when it is empty, and then no open suggestion has its words any more.
+    this.reanchorShownSuggestions(true);
     this.emitSuggestionRanges();
   }
 
@@ -1512,6 +1542,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     suggestionId: string,
     outcome: SuggestionOutcome
   ): void {
+    this.settledSuggestionIds.add(suggestionId);
     this.suggestionKeyService.applyOutcomeToSuggestionDtos(
       this.latestResult, this.allAnalyses, suggestionId, outcome
     );
@@ -1608,9 +1639,10 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
 
   /**
    * The open suggestions of the result on screen. If the text moved since the last pass, they are first
-   * relocated in place, and those whose text is gone are set aside.
+   * relocated in place, and those whose text is gone are set aside. An empty text normally means that no document
+   * is loaded, so it moves nothing unless `textIsKnown`.
    */
-  private reanchorShownSuggestions(): AnalysisSuggestion[] {
+  private reanchorShownSuggestions(textIsKnown = !!this.documentText): AnalysisSuggestion[] {
     const type = this.latestResult?.analysisType || this.latestResult?.type;
     let source: AnalysisSuggestion[] = [];
     if (type === 'Proofread') {
@@ -1628,7 +1660,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       return [];
     }
 
-    if (this.offsetsDirty && this.documentText) {
+    if (this.offsetsDirty && textIsKnown) {
       const relocated = this.suggestionAnchorService.relocateAll(source, this.documentText);
       const newStale = new Set<string>();
       for (let i = 0; i < source.length; i++) {
@@ -1662,6 +1694,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         const outdatedIds = new Set<string>();
         for (const s of stalePending) {
           outdatedIds.add(s.id!);
+          this.settledSuggestionIds.add(s.id!);
           if (!this.findSuggestionDtoById(s.id!)?.outcome) {
             this.applyOutcomeToSuggestionDtos(s.id!, 'Outdated');
             if (this.bookId && this.chapterId) {
@@ -1716,6 +1749,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     if (changes['bookId'] || changes['chapterId'] || changes['sceneId']) {
       // Clear run state so we don't show another chapter's suggestions; history load will restore if available
       this.latestResult = null;
+      this.lastRunDurationLabel = null;
       // Runs are non-blocking and this panel instance is REUSED across navigation, so the async banner is
       // reconciled to the CURRENT context: leaving the running origin hides it, returning to a still-running
       // origin restores it (asyncBannerActiveForRun persists unless the run ended or was dismissed). The
@@ -1752,6 +1786,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       this.offsetsDirty = false;
       this.lastAnalysisDocumentText = '';
       this.correctionAwaitingText = null;
+      this.settledSuggestionIds.clear();
       this.explainingSuggestionIds.clear();
       this.staleSuggestionIds = new Set();
       // Clear versions so we don't show versions from another chapter/scene.
@@ -1790,9 +1825,6 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     if (changes['documentText']) {
       if (this.lastAnalysisDocumentText && this.documentText !== this.lastAnalysisDocumentText) {
         this.offsetsDirty = true;
-      }
-      if (this.correctionAwaitingText && this.documentText) {
-        this.adoptCorrectedText(changes['documentText'].previousValue ?? '');
       }
       // Only restore when we have no suggestions yet and document text is for the current chapter/scene,
       // and we haven't already restored for this context (avoids re-diffing on every edit). Skip while a
@@ -1854,9 +1886,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * When we have a Proofread latestResult and document text for the current chapter,
    * restore proofread suggestions and emit ranges so highlights show. The cards come from
    * {@link proofreadSuggestionsOf}. Filters out suggestions that are already accepted or set aside so
-   * they don't reappear on Run tab.
+   * they don't reappear on Run tab. `keepShown`: see {@link addMissingCards}.
    */
-  private restoreProofreadStateFromLatestResult(): void {
+  private restoreProofreadStateFromLatestResult(keepShown = false): void {
     if (!this.latestResult) return;
     const type = this.latestResult.analysisType || this.latestResult.type;
     if (type !== 'Proofread') return;
@@ -1881,7 +1913,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     const all = this.proofreadSuggestionsOf(this.latestResult);
     if (!all) return;
 
-    this.proofreadSuggestions = all.filter(s => {
+    const open = all.filter(s => {
+      if (s.id && this.settledSuggestionIds.has(s.id)) return false;
       const outcome = (s.outcome || '').toLowerCase();
       // Treat Reverted as actionable again on the Run tab:
       // only hide Accepted and the set-aside outcomes.
@@ -1889,6 +1922,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       const key = this.suggestionKeyService.proofreadSuggestionKey(this.latestResult!, s);
       return !this.acceptedProofreadHistoryKeys.has(key) && !this.dismissedProofreadHistoryKeys.has(key);
     });
+    const cards = keepShown ? this.addMissingCards(this.proofreadSuggestions, open, this.latestResult) : open;
+    if (cards === this.proofreadSuggestions) return;
+    this.proofreadSuggestions = cards;
     this.hasRestoredProofreadForCurrentContext = true;
     this.offsetsDirty = true;
     this.emitSuggestionRanges();
@@ -1899,9 +1935,10 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * Restore Line Edit suggestions for the Run tab from the given result.
    * Prefers server-side suggestions (including outcome), and falls back to structuredResult
    * when no suggestions DTOs exist. Filters out suggestions that are already accepted or
-   * set aside ({@link isSetAsideOutcome}) so they don't reappear on the Run tab.
+   * set aside ({@link isSetAsideOutcome}) so they don't reappear on the Run tab. `keepShown`: see
+   * {@link addMissingCards}.
    */
-  private restoreLineEditStateFromResult(result: AnalysisResultDto): void {
+  private restoreLineEditStateFromResult(result: AnalysisResultDto, keepShown = false): void {
     if ((result.analysisType || result.type) !== 'LineEdit') return;
 
     const mapped = this.mapDtoSuggestions(result).filter(s => !isConsistencySuggestion(s));
@@ -1919,7 +1956,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
             : [];
         })();
 
-    this.lineEditRunSuggestions = base.filter(s => {
+    const open = base.filter(s => {
+      if (s.id && this.settledSuggestionIds.has(s.id)) return false;
       const outcome = (s.outcome || '').toLowerCase();
       if (outcome === 'accepted' || isSetAsideOutcome(outcome)) {
         return false;
@@ -1930,6 +1968,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       });
       return !this.acceptedLineEditKeys.has(key) && !this.dismissedLineEditKeys.has(key);
     });
+    const cards = keepShown ? this.addMissingCards(this.lineEditRunSuggestions, open, result) : open;
+    if (cards === this.lineEditRunSuggestions) return;
+    this.lineEditRunSuggestions = cards;
     this.hasRestoredLineEditForCurrentContext = true;
     this.offsetsDirty = true;
     this.emitSuggestionRanges();
@@ -1941,14 +1982,16 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
    * from result.suggestions so there is a single source of truth (NOT from the structuredResult chips).
    * Filters out already accepted or set-aside items so they don't reappear on the Run tab.
    * Keeps null-offset fallback items (descriptive, non-navigable) so the user still sees them.
+   * `keepShown`: see {@link addMissingCards}.
    */
-  private restoreConsistencyStateFromResult(result: AnalysisResultDto): void {
+  private restoreConsistencyStateFromResult(result: AnalysisResultDto, keepShown = false): void {
     if ((result.analysisType || result.type) !== 'LinguisticAnalysis') return;
 
     // mapDtoSuggestions never filters by length, so a long consistency span still comes through as a real signal.
     const mapped = this.mapDtoSuggestions(result).filter(s => isConsistencySuggestion(s));
 
-    this.consistencyRunSuggestions = mapped.filter(s => {
+    const open = mapped.filter(s => {
+      if (s.id && this.settledSuggestionIds.has(s.id)) return false;
       const outcome = (s.outcome || '').toLowerCase();
       if (outcome === 'accepted' || isSetAsideOutcome(outcome)) {
         return false;
@@ -1959,9 +2002,43 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       });
       return !this.dismissedConsistencyKeys.has(key);
     });
+    const cards = keepShown ? this.addMissingCards(this.consistencyRunSuggestions, open, result) : open;
+    if (cards === this.consistencyRunSuggestions) return;
+    this.consistencyRunSuggestions = cards;
     this.hasRestoredConsistencyForCurrentContext = true;
     this.offsetsDirty = true;
     this.emitSuggestionRanges();
+  }
+
+  /**
+   * The shown cards of a result that was read again, plus the open ones they lack (a reverted suggestion), each in
+   * its place in the result's order. A shown card stays the object it is: its range has followed the text, and a
+   * vote or a half-written note lives on it. Returns `shown` itself when it lacks none. A card with no stored id
+   * cannot be told apart from a shown one, so only an empty list takes those.
+   */
+  private addMissingCards(
+    shown: AnalysisSuggestion[], open: AnalysisSuggestion[], result: AnalysisResultDto
+  ): AnalysisSuggestion[] {
+    if (!shown.length) return open;
+    const shownIds = new Set(shown.map(s => s.id));
+    const missing = open.filter(s => s.id && !shownIds.has(s.id));
+    if (!missing.length) return shown;
+    const order = new Map((result.suggestions ?? []).map(dto => [dto.id, dto.orderIndex]));
+    const placeOf = (s: AnalysisSuggestion) => order.get(s.id!) ?? -1;
+    const cards = [...shown];
+    for (const card of missing) {
+      const next = cards.findIndex(c => placeOf(c) > placeOf(card));
+      cards.splice(next < 0 ? cards.length : next, 0, card);
+    }
+    return cards;
+  }
+
+  /** Is `next` the result of the run `shown` came from: the same row, or the stored row of a streamed result? */
+  private isSameRun(shown: AnalysisResultDto | null, next: AnalysisResultDto): boolean {
+    if (!shown) return false;
+    if (shown.id || !next.id) return shown.id === next.id;
+    return (shown.analysisType || shown.type) === (next.analysisType || next.type)
+      && !this.analysisResultIdsBeforeRun.has(next.id);
   }
 
   /** True when documentText is known to be for the current chapter/scene (so safe to restore from latestResult). */
@@ -2136,32 +2213,18 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
             }
           }
           if (shouldUpdateLatest) {
-            const previousId = this.latestResult?.id;
-            const isOtherResult = previousId !== latestCandidate.id;
-            // The time on screen is the replaced result's. A synthetic result has no id, and its row is the same run.
-            if (isOtherResult && previousId) this.lastRunDurationLabel = null;
+            const isOtherResult = this.latestResult?.id !== latestCandidate.id;
+            // The time on screen is the replaced result's.
+            if (!this.isSameRun(this.latestResult, latestCandidate)) this.lastRunDurationLabel = null;
             this.latestResult = latestCandidate;
             const latestType = this.latestResult.analysisType || this.latestResult.type;
             if (this.documentMatchesCurrentContext && this.documentText) {
-              // On the Run tab the cards of the SAME result are left as they are: a vote or a half-written
-              // note lives on them. Cards of another result are replaced, or acting on one would be stored
-              // against a superseded row.
-              if (
-                latestType === 'Proofread' &&
-                (isOtherResult || this.activeSubTab !== 'run' || this.proofreadSuggestions.length === 0 || !!this.latestResult.proofreadResultUnreliable)
-              ) {
-                this.restoreProofreadStateFromLatestResult();
-              } else if (
-                latestType === 'LineEdit' &&
-                (isOtherResult || this.activeSubTab !== 'run' || this.lineEditRunSuggestions.length === 0)
-              ) {
-                this.restoreLineEditStateFromResult(this.latestResult);
-              } else if (
-                latestType === 'LinguisticAnalysis' &&
-                (isOtherResult || this.activeSubTab !== 'run' || this.consistencyRunSuggestions.length === 0)
-              ) {
-                this.restoreConsistencyStateFromResult(this.latestResult);
-              }
+              // On the Run tab the cards of the SAME result stay, and only gain the open ones they lack. Cards
+              // of another result are replaced, or acting on one would be stored against a superseded row.
+              const keepShown = !isOtherResult && this.activeSubTab === 'run';
+              if (latestType === 'Proofread') this.restoreProofreadStateFromLatestResult(keepShown);
+              else if (latestType === 'LineEdit') this.restoreLineEditStateFromResult(this.latestResult, keepShown);
+              else if (latestType === 'LinguisticAnalysis') this.restoreConsistencyStateFromResult(this.latestResult, keepShown);
             }
           }
         }

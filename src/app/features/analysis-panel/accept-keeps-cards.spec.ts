@@ -1,8 +1,3 @@
-/**
- * Accepting one suggestion while others are open. The editor applies the correction in a later task, so the
- * corrected text reaches the panel after the accept has returned; the host below behaves the same way. Driven
- * through the real panel, tab, cards, widget and services.
- */
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
@@ -42,6 +37,8 @@ for (const type of ['Proofread', 'LineEdit']) {
     let documentText: string;
     /** How the host answers a correction: applies it, or leaves the text alone and says so now or later. */
     let editor: 'applies' | 'skips' | 'fails-later';
+    /** What the author typed since the panel last got the text; it lands together with the correction. */
+    let typed: string;
 
     beforeEach(() => {
       rows = [ALPHA, BETA, SECOND_GAMMA, OMEGA];
@@ -51,6 +48,7 @@ for (const type of ['Proofread', 'LineEdit']) {
       highlighted = [];
       documentText = TEXT;
       editor = 'applies';
+      typed = '';
       TestBed.configureTestingModule({
         imports: [AnalysisPanelComponent],
         providers: [
@@ -102,7 +100,11 @@ for (const type of ['Proofread', 'LineEdit']) {
         }
         setTimeout(() => {
           if (editor === 'fails-later') event.notApplied?.();
-          else show(documentText.slice(0, event.startOffset) + event.text + documentText.slice(event.endOffset));
+          else {
+            documentText = documentText.slice(0, event.startOffset) + event.text + documentText.slice(event.endOffset) + typed;
+            event.applied?.(documentText);
+            show(documentText);
+          }
         });
       });
       const inputs = { bookId: 'b', chapterId: 'c', bookLanguage: 'en', documentChapterId: 'c', documentText };
@@ -197,6 +199,90 @@ for (const type of ['Proofread', 'LineEdit']) {
       expect(documentText).toBe('alpha better gamma delta gamma omegaX');
       expect(writes).toEqual(['beta:Accepted', 'alpha:Dismissed', 'omega:Accepted']);
       expect(highlighted.at(-1)).toEqual(['gamma']);
+    }));
+
+    it('leaves a card before the edit where it is when the new words repeat the text before them', fakeAsync(() => {
+      documentText = 'cat dog cat';
+      rows = [['cat-1', 'cat', 0], ['dog', 'dog', 4, 'cat dog'], ['cat-2', 'cat', 8]];
+      open();
+      press('accept', 'dog');
+      tick();
+      expect(documentText).toBe('cat cat dog cat');
+      expect(cards().map(c => c.suggestion.startOffset)).toEqual([0, 12]);
+      press('accept', 'cat-1');
+      tick();
+      expect(documentText).toBe('catX cat dog cat');
+    }));
+
+    it('keeps the second accept waiting when typing reaches the panel before the correction', fakeAsync(() => {
+      open();
+      press('accept', 'beta');
+      show(`${TEXT} typed`);
+      press('accept', 'omega');
+      expect(corrections.length).toBe(1);
+      expect(highlighted.flat()).toEqual([]);
+
+      tick();
+      expect(documentText).toBe('alpha better gamma delta gamma omega typed');
+      expect(highlighted.at(-1)).toEqual(['alpha', 'gamma', 'omega']);
+      press('accept', 'omega');
+      expect(corrections.length).toBe(2);
+      tick();
+      expect(documentText).toBe('alpha better gamma delta gamma omegaX typed');
+    }));
+
+    it('frees the panel when typing and the correction land in one text', fakeAsync(() => {
+      typed = ' typed';
+      open();
+      press('accept', 'beta');
+      tick();
+      typed = '';
+      expect(documentText).toBe('alpha better gamma delta gamma omega typed');
+      press('accept', 'omega');
+      tick();
+      expect(documentText).toBe('alpha better gamma delta gamma omegaX typed');
+    }));
+
+    it('puts the accepted card on the text typed since the last pass, highlights on or off', fakeAsync(() => {
+      for (const highlights of [true, false]) {
+        documentText = TEXT;
+        corrections = [];
+        open();
+        fixture.componentInstance.highlightSuggestionsInDocument = highlights;
+        show(`new ${TEXT}`);
+        press('accept', 'beta');
+        expect(corrections[0].startOffset).toBe(10);
+        tick();
+        expect(documentText).toBe('new alpha better gamma delta gamma omega');
+        fixture.destroy();
+      }
+    }));
+
+    it('sets every other card aside when the correction empties the document', fakeAsync(() => {
+      documentText = 'alpha';
+      rows = [['alpha', 'alpha', 0, ''], ['part', 'alp', 0]];
+      open();
+      press('accept', 'alpha');
+      tick();
+      expect(documentText).toBe('');
+      expect(ids()).toEqual([]);
+      expect(writes).toEqual(['alpha:Accepted', 'part:Outdated']);
+    }));
+
+    it('ignores an answer that comes twice, or after the panel is gone', fakeAsync(() => {
+      open();
+      press('accept', 'beta');
+      tick();
+      highlighted = [];
+      corrections[0].applied!('other');
+      expect(highlighted).toEqual([]);
+      press('accept', 'omega');
+      const pending = corrections[1];
+      fixture.destroy();
+      pending.applied!('other');
+      expect(highlighted.flat()).toEqual([]);
+      expect(writes).toEqual(['beta:Accepted', 'omega:Accepted']);
+      tick();
     }));
 
     for (const failure of ['skips', 'fails-later'] as const) {

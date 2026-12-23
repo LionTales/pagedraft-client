@@ -55,6 +55,25 @@ describe('EditorTextService', () => {
     });
   });
 
+  describe('refreshDocumentPlainText', () => {
+    const sfdtOf = (text: string) => JSON.stringify({ sections: [{ blocks: [{ inlines: text ? [{ text }] : [] }] }] });
+    const editorWith = (serialize: () => string, selection?: object) =>
+      ({ documentEditor: { serialize, selection } }) as unknown as Parameters<EditorTextService['refreshDocumentPlainText']>[0];
+    const selectionOf = (text: string) => ({ startOffset: '0', endOffset: '0', selectAll: () => {}, select: () => {}, text });
+    const unreadable = { get startOffset(): string { throw new Error('busy'); } };
+    const fails = () => { throw new Error('cannot serialize'); };
+
+    it('tells an empty document from text it could not read', () => {
+      expect(service.refreshDocumentPlainText(editorWith(() => sfdtOf('one\ntwo')), 'c')).toBe('one two');
+      expect(service.refreshDocumentPlainText(editorWith(() => sfdtOf(''), selectionOf('')), 'c')).toBe('');
+      expect(service.refreshDocumentPlainText(editorWith(fails, selectionOf('one')), 'c')).toBe('one');
+      expect(service.refreshDocumentPlainText(editorWith(() => sfdtOf('')), 'c')).toBeNull();
+      expect(service.refreshDocumentPlainText(editorWith(fails, unreadable), 'c')).toBeNull();
+      expect(service.refreshDocumentPlainText(undefined, 'c')).toBeNull();
+      expect(service.refreshDocumentPlainText(editorWith(() => sfdtOf('one')), null)).toBeNull();
+    });
+  });
+
   describe('getPlainTextFromEditor', () => {
     it('returns empty string when editor is undefined', () => {
       expect(service.getPlainTextFromEditor(undefined)).toBe('');

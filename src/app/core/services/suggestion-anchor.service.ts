@@ -8,6 +8,13 @@ export type RelocatedSuggestion = AnalysisSuggestion & {
   stale: boolean;
 };
 
+/** One replacement in a text: `[start, end)` of the text before it, and what stands there after it. */
+export interface TextEdit {
+  start: number;
+  end: number;
+  replacement: string;
+}
+
 const CONTEXT_WINDOW = 60;
 
 @Injectable({ providedIn: 'root' })
@@ -50,15 +57,28 @@ export class SuggestionAnchorService {
   }
 
   /**
-   * Move, in place, the ranges that lie after an edit by the length the edit added or removed. Unlike a search
-   * by text this is exact for a phrase that occurs more than once. A range the edit touched is left as it is,
-   * for the relocation pass to judge.
+   * Move, in place, the ranges that lie after an edit by the length the edit added or removed. A range before the
+   * edit, or one it touched, is left as it is, for the relocation pass to judge.
+   *
+   * With `edit` given this is exact also for a phrase that occurs more than once. When the text holds another change
+   * as well (typing that landed with it), the edit is carried first and the rest is inferred, provided the rest lies
+   * clear of the edit; if it does not, the edit did not land where it says, and the whole change is inferred. The
+   * inferred end reaches back past the real one when the new words repeat the ones before them.
    */
-  carryAcrossEdit(suggestions: AnalysisSuggestion[], before: string, after: string): void {
-    const max = Math.min(before.length, after.length);
-    let tail = 0;
-    while (tail < max && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-    const editEnd = before.length - tail;
+  carryAcrossEdit(suggestions: AnalysisSuggestion[], before: string, after: string, edit?: TextEdit | null): void {
+    let from = before;
+    if (edit) {
+      const edited = before.slice(0, edit.start) + edit.replacement + before.slice(edit.end);
+      const rest = this.inferChange(edited, after);
+      if (edited === after || rest.start >= edit.start + edit.replacement.length || rest.end <= edit.start) {
+        this.shiftFrom(edit.end, suggestions, before, edited);
+        from = edited;
+      }
+    }
+    if (from !== after) this.shiftFrom(this.inferChange(from, after).end, suggestions, from, after);
+  }
+
+  private shiftFrom(editEnd: number, suggestions: AnalysisSuggestion[], before: string, after: string): void {
     const delta = after.length - before.length;
     for (const s of suggestions) {
       if (s.startOffset == null || s.endOffset == null || s.startOffset < editEnd) continue;
@@ -66,6 +86,16 @@ export class SuggestionAnchorService {
       s.startOffset += delta;
       s.endOffset += delta;
     }
+  }
+
+  /** The part of `before` that `after` does not share at its start or its end; the end is matched first. */
+  private inferChange(before: string, after: string): { start: number; end: number } {
+    const max = Math.min(before.length, after.length);
+    let tail = 0;
+    while (tail < max && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+    let head = 0;
+    while (head < max - tail && before[head] === after[head]) head++;
+    return { start: head, end: before.length - tail };
   }
 
   private findAllOccurrences(text: string, needle: string): number[] {
