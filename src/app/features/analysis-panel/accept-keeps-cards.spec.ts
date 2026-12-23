@@ -197,7 +197,7 @@ for (const type of ['Proofread', 'LineEdit']) {
       tick();
 
       expect(documentText).toBe('alpha better gamma delta gamma omegaX');
-      expect(writes).toEqual(['beta:Accepted', 'alpha:Dismissed', 'omega:Accepted']);
+      expect(writes).toEqual(['alpha:Dismissed', 'beta:Accepted', 'omega:Accepted']);
       expect(highlighted.at(-1)).toEqual(['gamma']);
     }));
 
@@ -294,16 +294,44 @@ for (const type of ['Proofread', 'LineEdit']) {
         tick();
         fixture.detectChanges();
 
-        expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+        expect(ids()).withContext('the skipped card is back in its place').toEqual(['alpha', 'beta', 'gamma-2', 'omega']);
+        expect(writes).toEqual([]);
         expectVoteAndDraftKept('gamma-2');
-        expect(highlighted.at(-1)).toEqual(['alpha', 'gamma', 'omega']);
+        expect(highlighted.at(-1)).toEqual(['alpha', 'beta', 'gamma', 'omega']);
 
         editor = 'applies';
-        press('accept', 'omega');
+        press('accept', 'beta');
         tick();
-        expect(documentText).toBe('alpha beta gamma delta gamma omegaX');
+        expect(documentText).toBe('alpha better gamma delta gamma omega');
+        expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+        expect(writes).toEqual(['beta:Accepted']);
       }));
     }
+
+    it('sets a skipped card aside when its words are gone from the text', fakeAsync(() => {
+      editor = 'fails-later';
+      open();
+      press('accept', 'beta');
+      show(TEXT.replace('beta', 'four'));
+      tick();
+      fixture.detectChanges();
+      expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+      expect(writes).toEqual(['beta:Outdated']);
+    }));
+
+    it('keeps every other card when the author typed on both sides of the accepted one', fakeAsync(() => {
+      documentText = 'cat dog cat dog';
+      rows = [['first', 'cat', 0], ['mid', 'dog', 4, 'cat dog'], ['third', 'cat', 8], ['last', 'dog', 12]];
+      open();
+      press('accept', 'mid');
+      corrections[0].applied!('x cat cat dog cat dog z');
+      show('x cat cat dog cat dog z');
+      expect(ids()).toEqual(['first', 'third', 'last']);
+      expect(cards().map(c => c.suggestion.startOffset)).toEqual([2, 14, 18]);
+      expect(writes).toEqual(['mid:Accepted']);
+      fixture.destroy();
+      tick();
+    }));
 
     it('lets a thumbs-down finish when Dismiss removes its card before the server answers', fakeAsync(() => {
       open();
@@ -378,7 +406,7 @@ for (const type of ['Proofread', 'LineEdit']) {
       highlighted = [];
       expect(() => tick()).not.toThrow();
       expect(highlighted).toEqual([]);
-      expect(writes).toEqual(['beta:Accepted']);
+      expect(writes).toEqual([]);
     }));
   });
 }

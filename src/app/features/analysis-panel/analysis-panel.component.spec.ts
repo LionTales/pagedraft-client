@@ -649,13 +649,13 @@ describe('AnalysisPanelComponent (focused logic)', () => {
     expect(component['history'][0].id).toBe('r-old');
   });
 
-  it('applyOutcomeToSuggestionDtos updates in-memory DTO across latestResult and allAnalyses', () => {
+  it('storeOutcome updates in-memory DTO across latestResult and allAnalyses', () => {
     const latestResult = makeResultWithSuggestions();
     const historyResult = makeResultWithSuggestions({ id: 'r-2' });
     component['latestResult'] = latestResult;
     (component as any).allAnalyses = [historyResult];
 
-    (component as any).applyOutcomeToSuggestionDtos('s-1', 'Accepted');
+    (component as any).storeOutcome('s-1', 'Accepted', null, null);
 
     expect(component['latestResult']!.suggestions![0].outcome).toBe('Accepted');
     expect((component as any).allAnalyses[0].suggestions[0].outcome).toBe('Accepted');

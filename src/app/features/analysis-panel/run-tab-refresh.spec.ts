@@ -134,7 +134,44 @@ describe('The Run tab when its result is read again', () => {
     });
   }
 
+  /** The host answers a correction: the document holds `text` now. */
+  function hostApplies(text: (now: string) => string): void {
+    panel.applyCorrection.subscribe(e => {
+      const next = text(panel.documentText);
+      e.applied?.(next);
+      show({ documentText: next });
+    });
+  }
+
+  function failPatch(id: string): void {
+    patches.find(p => p.id === id)!.answer.error(new Error('refused'));
+  }
+
+  for (const type of ['Proofread', 'LineEdit', 'LinguisticAnalysis']) {
+    it(`${type}: a dismissed card returns with a full read once storing its outcome has failed, not before`, () => {
+      open(type, resultOf(type));
+      press('dismiss', 'beta');
+      panel.refreshHistory();
+      history(resultOf(type));
+      expect(ids()).toEqual(['alpha', 'gamma', 'delta']);
+      failPatch('beta');
+      panel.refreshHistory();
+      history(resultOf(type));
+      expect(ids()).toEqual(WORDS);
+    });
+  }
+
   for (const type of ['Proofread', 'LineEdit']) {
+    it(`${type}: an accepted card stays away also when storing its outcome has failed`, () => {
+      open(type, resultOf(type));
+      hostApplies(now => now.replace('beta', 'betaX'));
+      press('accept', 'beta');
+      failPatch('beta');
+      panel.refreshHistory();
+      history(resultOf(type));
+      expect(ids()).toEqual(['alpha', 'gamma', 'delta']);
+    });
+
     it(`${type}: accepted and set aside in this session stay away until the accepted one is reverted`, () => {
       open(type, resultOf(type));
       panel.applyCorrection.subscribe(e => {
