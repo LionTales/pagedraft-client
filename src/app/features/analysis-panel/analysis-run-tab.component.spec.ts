@@ -1065,6 +1065,11 @@ describe('AnalysisRunTabComponent', () => {
       component.proofreadSuggestions = [];
     });
 
+    it('shows a type or category that names an inherited object member as sent', () => {
+      expect(component.analysisTypeLabel('constructor')).toBe('constructor');
+      expect(component.getCategoryLabel('constructor', 'he')).toBe('constructor');
+    });
+
     it('LinguisticAnalysis he label matches the shared map (not the drifted long form)', () => {
       component.bookLanguage = 'he';
       expect(component.analysisTypeLabel('LinguisticAnalysis'))

@@ -1,8 +1,3 @@
-/**
- * A whole-book proofread the server refuses (409 `proofreadUnavailable`): the row shows the server's own sentence once,
- * in place of the generic start failure, is left ready to try again, and keeps what earlier runs produced. It asks for
- * the book's tier once, and the answer decides whether the sentence is still true.
- */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';

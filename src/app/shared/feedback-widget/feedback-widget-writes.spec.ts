@@ -1,8 +1,3 @@
-/**
- * The feedback widget's three writes (vote, retract, note save) while something else happens: the widget is
- * destroyed, its target changes, a second vote overlaps the first, or the note is edited. Every request is held
- * open across the event, because each rule here is about that window.
- */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ChangeDetectorRef } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';

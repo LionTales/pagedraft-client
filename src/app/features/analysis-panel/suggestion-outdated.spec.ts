@@ -1,8 +1,3 @@
-/**
- * A suggestion whose text the author edited away before judging it: stored as `Outdated`, and shown exactly as a
- * dismissed one. Driven through the real panel, tabs, anchor service and AnalysisService, against a small server
- * that keeps the outcomes it is sent, so a reload reads back what the client stored.
- */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';

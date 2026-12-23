@@ -1,9 +1,3 @@
-/**
- * The chapter panel and a Proofread whose tier is fixed: Run is refused before the press when the server said the tier
- * is not set up, and a refusal that still arrives shows the server's sentence once and leaves the earlier result on
- * screen. A refusal re-reads the tier once, and the answer settles what is said about it. The orchestration and the tier
- * service are real; only the HTTP edge of the runs is stubbed.
- */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { HttpClientTestingModule, HttpTestingController, TestRequest } from '@angular/common/http/testing';

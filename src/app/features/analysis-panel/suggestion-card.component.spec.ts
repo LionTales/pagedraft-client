@@ -109,6 +109,13 @@ describe('SuggestionCardComponent', () => {
   });
 
   describe('consistency sub-category labels (he/en parity)', () => {
+    it('getCategoryLabel shows a code that names an inherited object member as sent', () => {
+      for (const lang of ['he', 'en'] as const) {
+        component.lang = lang;
+        expect(component.getCategoryLabel('constructor')).toBe('constructor');
+      }
+    });
+
     it('getCategoryLabel returns POV for consistency-pov when lang=en', () => {
       component.suggestion = buildSuggestion({ category: 'consistency-pov' });
       component.lang = 'en';

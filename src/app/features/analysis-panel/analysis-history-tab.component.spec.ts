@@ -81,7 +81,7 @@ describe('AnalysisHistoryTabComponent – linguistic rendering', () => {
     await TestBed.configureTestingModule({
       imports: [AnalysisHistoryTabComponent],
       providers: [
-        // Every suggestion card mounts the feedback widget, which injects this.
+        // An eligible suggestion card mounts the feedback widget, which injects this.
         { provide: FeedbackService, useValue: {} },
         LineEditParserService,
         SuggestionKeyService,

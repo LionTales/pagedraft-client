@@ -45,7 +45,7 @@ export interface BookAiTierTaskDto {
   /** This task's own override, or null when it INHERITS the book default. null is NOT the same as 'fast'. */
   storedTier: AiTierValue | null;
   /**
-   * THE TIER THAT WILL ACTUALLY ROUTE for this task, already clamped server-side (be-c01) - NOT the stored
+   * THE TIER THAT WILL ACTUALLY ROUTE for this task, already clamped server-side - NOT the stored
    * setting and NOT "the override else the book default". A task the tier cannot move (LineEdit, BookReview),
    * one whose book language always stays fast (an English book's Proofread) or one whose thinking route an
    * operator removed reads 'fast' here however the book default is set. A {@link tierFixed} task is the one

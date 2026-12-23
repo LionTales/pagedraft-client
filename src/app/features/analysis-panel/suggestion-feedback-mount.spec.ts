@@ -1,8 +1,3 @@
-/**
- * The feedback widget on the suggestion cards, driven through the real card, the real widget and the real
- * FeedbackService: which cards take a vote, what the vote carries, and what the two tabs that list cards do
- * with a note in progress when their list is rebuilt.
- */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
@@ -40,7 +35,6 @@ describe('The feedback widget on suggestion cards', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  // Also the proof that mounting a card sends nothing.
   afterEach(() => http.verify());
 
   function thumbs(fixture: ComponentFixture<unknown>): HTMLElement[] {
@@ -169,13 +163,11 @@ describe('The feedback widget on suggestion cards', () => {
       fixture.nativeElement.querySelector('.fw-note-title').click();
       expect(jumps.length).toBe(0);
 
-      // The card's own body still jumps.
       fixture.nativeElement.querySelector('.suggestion-fields').click();
       expect(jumps.length).toBe(1);
     });
   });
 
-  /** Vote down, which opens the note, and type a draft that is never saved. */
   function startNote(fixture: ComponentFixture<unknown>, index: number): void {
     thumbs(fixture)[index].click();
     fixture.detectChanges();
@@ -207,7 +199,6 @@ describe('The feedback widget on suggestion cards', () => {
       expect(thumbs(fixture).length).toBe(2);
       startNote(fixture, 1);
 
-      // The first card was dismissed and an explanation replaced the second card's object.
       fixture.componentRef.setInput('proofreadSuggestions', [proofread({ id: 'sg-2', explanation: 'why' })]);
       fixture.detectChanges();
 
