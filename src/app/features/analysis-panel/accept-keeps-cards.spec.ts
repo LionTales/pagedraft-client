@@ -319,6 +319,46 @@ for (const type of ['Proofread', 'LineEdit']) {
       expect(writes).toEqual(['beta:Outdated']);
     }));
 
+    it('puts a skipped card back before the one that followed it, whatever left the list meanwhile', fakeAsync(() => {
+      editor = 'fails-later';
+      open();
+      press('accept', 'beta');
+      press('dismiss', 'alpha');
+      tick();
+      fixture.detectChanges();
+      expect(ids()).toEqual(['beta', 'gamma-2', 'omega']);
+    }));
+
+    if (type === 'Proofread') {
+      it('accepts from the History tab only when the editor applied it, and keeps the other cards', fakeAsync(() => {
+        open();
+        const panel = fixture.componentInstance;
+        const acceptInHistory = (id: string) => {
+          const suggestion = { ...cards().find(c => c.suggestion.id === id)!.suggestion };
+          panel.onProofreadHistoryAccept({ suggestion, result: panel.latestResult! });
+          tick();
+          fixture.detectChanges();
+        };
+        const omega = cards().at(-1);
+        editor = 'fails-later';
+        acceptInHistory('beta');
+        expect(ids()).toEqual(['alpha', 'beta', 'gamma-2', 'omega']);
+        expect(writes).toEqual([]);
+
+        editor = 'applies';
+        acceptInHistory('beta');
+        expect(documentText).toBe('alpha better gamma delta gamma omega');
+        expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+        expect(cards().at(-1)).toBe(omega);
+        expect(cards().map(c => wordAt(c.suggestion))).toEqual(['alpha', 'gamma', 'omega']);
+        expect(writes).toEqual(['beta:Accepted']);
+
+        acceptInHistory('gamma-2');
+        expect(documentText).toBe('alpha better gamma delta gammaX omega');
+        expect(ids()).withContext('its word still occurs elsewhere').toEqual(['alpha', 'omega']);
+      }));
+    }
+
     it('keeps every other card when the author typed on both sides of the accepted one', fakeAsync(() => {
       documentText = 'cat dog cat dog';
       rows = [['first', 'cat', 0], ['mid', 'dog', 4, 'cat dog'], ['third', 'cat', 8], ['last', 'dog', 12]];

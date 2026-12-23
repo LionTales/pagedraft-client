@@ -12,6 +12,7 @@ import { FeedbackService } from '../../core/services/feedback.service';
 import { HebrewStyleService } from '../../core/services/hebrew-style.service';
 import { JobRegistryService } from '../../core/services/job-registry.service';
 import { StyleBaselineService } from '../../core/services/style-baseline.service';
+import { ApplyCorrectionEvent } from '../language-engine/issue-panel.component';
 
 const TEXT = 'alpha beta gamma delta';
 const WORDS = ['alpha', 'beta', 'gamma', 'delta'];
@@ -226,6 +227,47 @@ describe('The Run tab when its result is read again', () => {
     panel.selectSubTab('run');
     fixture.detectChanges();
     expect(ids()).toEqual(['alpha', 'gamma', 'delta']);
+  });
+
+  it('a redo the editor skipped stores nothing and leaves the reverted card open; an applied one is stored once', () => {
+    open('Proofread', resultOf('Proofread', { beta: 'Reverted' }));
+    const version = {
+      analysisResultId: 'r-Proofread', suggestionId: 'beta', originalText: 'beta', suggestedText: 'betaX',
+    } as Parameters<AnalysisPanelComponent['onRedoVersion']>[0];
+    const corrections: ApplyCorrectionEvent[] = [];
+    panel.applyCorrection.subscribe(e => corrections.push(e));
+
+    panel.onRedoVersion(version);
+    corrections[0].notApplied!();
+    panel.refreshHistory();
+    history(resultOf('Proofread', { beta: 'Reverted' }));
+    expect(patches).toEqual([]);
+    expect(ids()).toEqual(WORDS);
+
+    panel.onRedoVersion(version);
+    corrections[1].applied!(TEXT.replace('beta', 'betaX'));
+    corrections[1].applied!(TEXT.replace('beta', 'betaX'));
+    expect(patches.map(p => `${p.id}:${p.outcome}`)).toEqual(['beta:Accepted']);
+  });
+
+  it('a late failure of an older dismissal does not release a newer one that is still being stored', () => {
+    open('Proofread', resultOf('Proofread'));
+    press('dismiss', 'beta');
+    show({ chapterId: 'c2', documentChapterId: 'c2' });
+    show({ chapterId: 'c', documentChapterId: 'c' });
+    history(resultOf('Proofread'));
+    press('dismiss', 'beta');
+    const [older, newer] = patches;
+
+    older.answer.error(new Error('refused'));
+    panel.refreshHistory();
+    history(resultOf('Proofread'));
+    expect(ids()).toEqual(['alpha', 'gamma', 'delta']);
+
+    newer.answer.error(new Error('refused'));
+    panel.refreshHistory();
+    history(resultOf('Proofread'));
+    expect(ids()).toEqual(WORDS);
   });
 
   it('another chapter starts with no card held back', () => {

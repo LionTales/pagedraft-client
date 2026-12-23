@@ -339,11 +339,11 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /** True when documentText has changed since the last relocation pass; cleared after relocateAll runs. */
   private offsetsDirty = false;
   /**
-   * The outcome this panel gave to a suggestion it accepted, dismissed or set aside, by id, minus those reverted
-   * since. Their cards stay off the Run tab whatever a history read says: its answer can predate the write of the
-   * outcome. A write that fails takes its entry out again, see {@link storeOutcome}.
+   * Suggestions this panel accepted, dismissed or set aside, minus those reverted since, each with the attempt that
+   * settled it last. Their cards stay off the Run tab whatever a history read says: its answer can predate the
+   * write of the outcome. Only {@link settle} adds to it.
    */
-  private readonly settledSuggestions = new Map<string, SuggestionOutcome>();
+  private readonly settledSuggestions = new Map<string, object>();
   /** Snapshot of documentText at the time analysis results were loaded or last relocated; used to detect edits. */
   private lastAnalysisDocumentText = '';
   /**
@@ -1248,36 +1248,37 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       return;
     }
 
-    // Re-apply the suggestion in the editor without creating another version.
+    // Re-apply the suggestion in the editor without creating another version. It counts as accepted once the
+    // editor says that the document holds it.
+    const { bookId, chapterId } = this;
+    const id = dto.id;
+    const key = this.proofreadSuggestionKeyForDto(dto);
+    const release = this.settle(id);
+    let answered = false;
     this.applyCorrection.emit({
       text: v.suggestedText,
       originalText: v.originalText,
       analysisId,
-      skipCreatingVersion: true
+      skipCreatingVersion: true,
+      applied: () => {
+        if (answered) return;
+        answered = true;
+        if (key) this.suggestionKeyService.trackRecentOutcomeKey(key);
+        this.storeOutcome(id, 'Accepted', bookId, chapterId, stored => {
+          if (stored) {
+            // Refresh lists so Versions/History reflect new outcome and styling.
+            this.loadHistory(true);
+            this.loadVersions();
+          } else {
+            // Even if PATCH fails, refresh so UI reflects whatever the server currently has.
+            this.refreshHistory();
+            this.refreshVersions();
+          }
+        });
+      },
+      notApplied: release
     });
-
-    dto.outcome = 'Accepted';
-    this.settledSuggestions.set(dto.id, 'Accepted');
-    const key = this.proofreadSuggestionKeyForDto(dto);
-    if (key) this.suggestionKeyService.trackRecentOutcomeKey(key);
-
-    this.analysisService
-      .updateSuggestionOutcome(this.bookId, this.chapterId, dto.id, 'Accepted')
-      .subscribe({
-        next: () => {
-          // Refresh lists so Versions/History reflect new outcome and styling.
-          this.loadHistory(true);
-          this.loadVersions();
-        },
-        error: () => {
-          // Even if PATCH fails, refresh so UI reflects whatever the server currently has.
-          this.refreshHistory();
-          this.refreshVersions();
-        }
-      });
   }
-
-
 
   markSuggestionReverted(analysisId: string, originalText: string, suggestedText: string, suggestionId?: string | null): void {
     const { updatedSuggestionIds, recentKeys } = suggestionId
@@ -1346,7 +1347,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /**
    * Take an accepted card off its list and hand it to the editor. It counts as accepted only when the editor says
    * that the document holds the correction, also if the panel has moved on by then. A correction the editor
-   * skipped puts the card back, to be judged against the text like any other.
+   * skipped puts the card back, to be judged against the text like any other. `s` can be the History tab's copy of
+   * the card.
    */
   private acceptCard(
     s: AnalysisSuggestion,
@@ -1356,9 +1358,12 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     acceptedKeys: 'acceptedProofreadHistoryKeys' | 'acceptedLineEditKeys'
   ): void {
     const { bookId, chapterId } = this;
-    const place = this[list].indexOf(s);
-    this[list] = this[list].filter(x => x !== s);
-    if (s.id) this.settledSuggestions.set(s.id, 'Accepted');
+    const shown = this[list];
+    const card = shown.includes(s)
+      ? s
+      : shown.find(x => s.id ? x.id === s.id : x.original === s.original && x.suggested === s.suggested);
+    this[list] = shown.filter(x => x !== card);
+    const release = s.id ? this.settle(s.id) : null;
     this.emitCorrection(s, result?.id ?? undefined, {
       applied: () => {
         if (key) {
@@ -1368,8 +1373,13 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         if (bookId && chapterId && result?.id && s.id) this.storeOutcome(s.id, 'Accepted', bookId, chapterId);
       },
       skipped: () => {
-        if (s.id) this.settledSuggestions.delete(s.id);
-        if (place >= 0) this[list] = [...this[list].slice(0, place), s, ...this[list].slice(place)];
+        release?.();
+        if (card) {
+          const left = this[list];
+          const next = shown.slice(shown.indexOf(card) + 1).find(x => left.includes(x));
+          const place = next ? left.indexOf(next) : left.length;
+          this[list] = [...left.slice(0, place), card, ...left.slice(place)];
+        }
         this.offsetsDirty = true;
         this.reanchorShownSuggestions();
       }
@@ -1384,9 +1394,10 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   private emitCorrection(
     s: AnalysisSuggestion, analysisId: string | undefined, on: { applied: () => void; skipped: () => void }
   ): void {
-    if (this.offsetsDirty && this.documentText) {
-      // Typing since the last pass: every range, this card's included, is put on the text the edit applies to.
-      this.reanchorShownSuggestions();
+    // Typing since the last pass: every range, this card's included, is put on the text the edit applies to. The
+    // History tab's copy of a card never follows the text, so the card is placed also without typing.
+    if (this.offsetsDirty) this.reanchorShownSuggestions();
+    if (this.documentText) {
       const { relocatedStart, relocatedEnd, stale } = this.suggestionAnchorService.relocateOne(s, this.documentText);
       if (!stale) [s.startOffset, s.endOffset] = [relocatedStart, relocatedEnd];
     }
@@ -1552,23 +1563,33 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     this.allAnalyses?.forEach(r => { if (r !== this.latestResult) apply(r); });
   }
 
+  /** Keep a suggestion's card off the Run tab. The answer lets it back, unless a later attempt settled it again. */
+  private settle(suggestionId: string): () => void {
+    const attempt = {};
+    this.settledSuggestions.set(suggestionId, attempt);
+    return () => {
+      if (this.settledSuggestions.get(suggestionId) === attempt) this.settledSuggestions.delete(suggestionId);
+    };
+  }
+
   /**
    * Give a suggestion its outcome here and on the server. When the write fails the server still holds it open, so a
    * full read may show its card again; not after an accept, because the document already holds that correction.
    */
   private storeOutcome(
-    suggestionId: string, outcome: SuggestionOutcome, bookId: string | null, chapterId: string | null
+    suggestionId: string, outcome: SuggestionOutcome, bookId: string | null, chapterId: string | null,
+    done?: (stored: boolean) => void
   ): void {
-    this.settledSuggestions.set(suggestionId, outcome);
+    const release = this.settle(suggestionId);
     this.suggestionKeyService.applyOutcomeToSuggestionDtos(
       this.latestResult, this.allAnalyses, suggestionId, outcome
     );
     if (!bookId || !chapterId) return;
     this.analysisService.updateSuggestionOutcome(bookId, chapterId, suggestionId, outcome).subscribe({
+      next: () => done?.(true),
       error: () => {
-        if (outcome !== 'Accepted' && this.settledSuggestions.get(suggestionId) === outcome) {
-          this.settledSuggestions.delete(suggestionId);
-        }
+        if (outcome !== 'Accepted') release();
+        done?.(false);
       }
     });
   }
@@ -1603,26 +1624,10 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   }
 
   onProofreadHistoryAccept(event: { suggestion: AnalysisSuggestion; result: AnalysisResultDto }): void {
+    if (this.correctionAwaitingText) return;
     const { suggestion: s, result: current } = event;
-    if (s.startOffset != null && s.endOffset != null) {
-      this.applyCorrection.emit({
-        text: s.suggested,
-        startOffset: s.startOffset,
-        endOffset: s.endOffset,
-        originalText: s.original,
-        analysisId: current.id
-      });
-    } else {
-      this.applyCorrection.emit({ text: s.suggested, originalText: s.original, analysisId: current.id });
-    }
     const key = this.suggestionKeyService.proofreadSuggestionKey(current, s);
-    this.acceptedProofreadHistoryKeys = new Set([...this.acceptedProofreadHistoryKeys, key]);
-    this.suggestionKeyService.trackRecentOutcomeKey(key);
-    if (this.bookId && this.chapterId && current.id && s.id) {
-      this.storeOutcome(s.id, 'Accepted', this.bookId, this.chapterId);
-    }
-    this.proofreadSuggestions = [];
-    this.hasRestoredProofreadForCurrentContext = false;
+    this.acceptCard(s, current, key, 'proofreadSuggestions', 'acceptedProofreadHistoryKeys');
     this.emitSuggestionRanges();
   }
 
@@ -1713,7 +1718,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         const outdatedIds = new Set<string>();
         for (const s of stalePending) {
           outdatedIds.add(s.id!);
-          if (this.findSuggestionDtoById(s.id!)?.outcome) this.settledSuggestions.set(s.id!, 'Outdated');
+          if (this.findSuggestionDtoById(s.id!)?.outcome) this.settle(s.id!);
           else this.storeOutcome(s.id!, 'Outdated', this.bookId, this.chapterId);
           if (this.latestResult && type === 'Proofread') {
             const key = this.suggestionKeyService.proofreadSuggestionKey(this.latestResult, s);
