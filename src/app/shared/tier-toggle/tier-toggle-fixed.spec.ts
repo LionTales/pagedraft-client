@@ -1,7 +1,3 @@
-/**
- * A task whose tier nobody chooses (`tierFixed` on its ai-tier row) renders one sentence instead of a control and
- * never writes. The rows below are the ones the server sends for a Proofread, ready, not ready and English.
- */
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { SimpleChange } from '@angular/core';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
@@ -342,6 +338,47 @@ describe('TierToggleComponent: a task whose tier is fixed', () => {
       expect(sentence()).toBe(L['fixedProofreadThinking']);
       expect(component.checking).toBeFalse();
       expect(second.cancelled).toBeTrue();
+    });
+
+    for (const own of [false, true]) {
+      it(`the late answer of an older write${own ? ' of this control' : ''} repaints but does not settle it`, () => {
+        mount(unready(), 'LinguisticAnalysis', 'en');
+        if (own) component.confirmThinking();
+        else TestBed.inject(AiTierService).setBookDefault('book-1', 'fast').subscribe();
+        const older = http.expectOne((r) => r.method !== 'GET');
+        pick('Proofread');
+        button().click();
+        const read = http.expectOne(URL);
+        const repainted = unready();
+        older.flush(repainted);
+        fixture.detectChanges();
+        expect(component.status).toBe(repainted);
+        expect(busy()).toBe('true');
+        expect(read.cancelled).toBeFalse();
+
+        read.flush(unready());
+        http.expectOne(URL).flush(dto(row()));
+        fixture.detectChanges();
+        expect(component.checking).toBeFalse();
+        expect(sentence()).toBe(L['fixedProofreadThinking']);
+      });
+    }
+
+    it('an older write of this control that fails starts the check over', () => {
+      mount(unready(), 'LinguisticAnalysis', 'en');
+      component.confirmThinking();
+      const older = http.expectOne((r) => r.method !== 'GET');
+      pick('Proofread');
+      button().click();
+      const read = http.expectOne(URL);
+      older.flush(null, { status: 409, statusText: 'Conflict' });
+      fixture.detectChanges();
+      expect(read.cancelled).toBeTrue();
+      expect(busy()).toBe('true');
+      http.expectOne(URL).flush('x', { status: 500, statusText: 'err' });
+      fixture.detectChanges();
+      expect(busy()).toBe('false');
+      expect(el('tier-toggle-check-failed')).not.toBeNull();
     });
 
     for (const [name, change] of [

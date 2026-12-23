@@ -25,9 +25,8 @@ let popoverSeq = 0;
 export const CHECK_AGAIN_BUDGET_MS = 15_000;
 
 /**
- * Localized chrome for {@link TierToggleComponent.label}. DRAFT Hebrew (the two tier words in particular):
- * flag for native-speaker review before sign-off, matching the standing caveat on the other book-scoped
- * surfaces. No em-dash in any string, and no provider, model or version name in any string.
+ * Localized chrome for {@link TierToggleComponent.label}. No em-dash in any string, and no provider, model or
+ * version name in any string.
  *
  * Hoisted to module scope (rather than local to `label()`) so the key set is a single source of truth the
  * spec can enumerate mechanically via {@link TIER_TOGGLE_LABEL_KEYS} instead of hand-copying the list.
@@ -65,7 +64,7 @@ export const TIER_TOGGLE_LABELS_HE: Record<string, string> = {
   reasonProviderNotRegistered: 'השכבה המעמיקה אינה זמינה בשרת הזה, ולכן ריצה בה תיכשל.',
   reasonCredentialsMissing: 'לשכבה המעמיקה אין הרשאת גישה בשרת הזה, ולכן ריצה בה תיכשל.',
 
-  // DRAFT Hebrew: proofreading, whose tier nobody chooses.
+  // Proofreading, whose tier nobody chooses.
   fixedProofreadThinking: 'ההגהה של הספר הזה רצה תמיד בשכבה המעמיקה.',
   fixedProofreadFast: 'בשפת הספר הזה ההגהה רצה תמיד בשכבה המהירה.',
   fixedProofreadUnavailable: 'ההגהה אינה זמינה בשרת הזה כרגע: השכבה המעמיקה שבה היא רצה אינה מוגדרת.',
@@ -368,9 +367,9 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
       this.checkFailed = failed;
       this.cdr.detectChanges();
     };
-    // The answer paints through the channel (see `accept`); reaching `next` here means it was superseded.
-    this.readSub = this.aiTier.refresh(bookId).pipe(timeout(CHECK_AGAIN_BUDGET_MS)).subscribe({
-      next: () => end(false),
+    // The answer paints through the channel (see `accept`); this only says when the check is over.
+    this.readSub = this.aiTier.check(bookId).pipe(timeout(CHECK_AGAIN_BUDGET_MS)).subscribe({
+      complete: () => end(false),
       error: () => end(true),
     });
   }
@@ -378,8 +377,6 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
   /** Paints an answer the service accepted as current for this book, whichever toggle's call produced it. */
   private accept(bookId: string, dto: BookAiTierDto): void {
     if (this.bookId !== bookId) return; // the host switched books while the channel was still hooked up
-    // An accepted answer is never older than an open check, so it settles the check whoever asked for it.
-    if (this.checking) this.cancelRead();
     this.checkFailed = false;
     const checkButton = this.checkAgainButton?.nativeElement;
     const buttonHadFocus = !!checkButton && document.activeElement === checkButton;
@@ -649,7 +646,8 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
         // A read issued before this write landed is older by construction; without this detach it would
         // resolve afterwards and leave the spinner up over an answer that is already on screen. It does not
         // need to assign `status`: the answer arrived through the channel, which is the ONE painting path.
-        this.cancelRead();
+        // A check still open here began after this write was sent, so this answer does not settle it.
+        if (!this.checking) this.cancelRead();
         this.saving = false;
         this.showConsent = false;
         this.cdr.detectChanges();
@@ -670,12 +668,18 @@ export class TierToggleComponent implements OnChanges, OnDestroy {
         // spinner, so the last good answer stays on screen while the verdict is re-fetched. It goes through
         // `refresh`, not `get`: joining a read that was already in flight when the write was refused would be
         // joining an answer computed BEFORE the refusal, which is the stale 'ready' this exists to replace.
+        // An open check starts over instead: it is the same fresh read, and it still owes the author an answer.
+        const wasChecking = this.checking;
         this.cancelRead();
-        this.readSub = this.aiTier.refresh(bookId).subscribe({
-          // The verdict paints through the channel, so every other toggle on the book learns it too.
-          next: () => this.cdr.detectChanges(),
-          error: () => this.cdr.detectChanges(),
-        });
+        if (wasChecking) {
+          this.checkAgain();
+        } else {
+          this.readSub = this.aiTier.refresh(bookId).subscribe({
+            // The verdict paints through the channel, so every other toggle on the book learns it too.
+            next: () => this.cdr.detectChanges(),
+            error: () => this.cdr.detectChanges(),
+          });
+        }
         this.cdr.detectChanges();
       },
     });
