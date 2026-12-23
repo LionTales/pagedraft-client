@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import DiffMatchPatch from 'diff-match-patch';
 import { AnalysisSuggestion } from '../models/analysis';
 import { normalizeTextForAnalysis } from '../utils/normalize-text-for-analysis';
 
@@ -13,6 +14,13 @@ export interface TextEdit {
   start: number;
   end: number;
   replacement: string;
+}
+
+/** One changed stretch of a text: `[start, end)` of the text before it, and the length that stands there after it. */
+interface Change {
+  start: number;
+  end: number;
+  added: number;
 }
 
 const CONTEXT_WINDOW = 60;
@@ -57,45 +65,64 @@ export class SuggestionAnchorService {
   }
 
   /**
-   * Move, in place, the ranges that lie after an edit by the length the edit added or removed. A range before the
-   * edit, or one it touched, is left as it is, for the relocation pass to judge.
+   * Move, in place, every range by the length the changes before it added or removed. A range a change touched is
+   * left as it is, for the relocation pass to judge.
    *
-   * With `edit` given this is exact also for a phrase that occurs more than once. When the text holds another change
-   * as well (typing that landed with it), the edit is carried first and the rest is inferred, provided the rest lies
-   * clear of the edit; if it does not, the edit did not land where it says, and the whole change is inferred. The
-   * inferred end reaches back past the real one when the new words repeat the ones before them.
+   * With `edit` given this is exact also for a phrase that occurs more than once. When the text holds other changes
+   * as well (typing that landed with it), the edit is carried first and the others are inferred, provided they all
+   * lie clear of the edit; if one does not, the edit did not land where it says, and every change is inferred.
    */
   carryAcrossEdit(suggestions: AnalysisSuggestion[], before: string, after: string, edit?: TextEdit | null): void {
-    let from = before;
     if (edit) {
+      const editedEnd = edit.start + edit.replacement.length;
       const edited = before.slice(0, edit.start) + edit.replacement + before.slice(edit.end);
-      const rest = this.inferChange(edited, after);
-      if (edited === after || rest.start >= edit.start + edit.replacement.length || rest.end <= edit.start) {
-        this.shiftFrom(edit.end, suggestions, before, edited);
-        from = edited;
+      const others = this.inferChanges(edited, after);
+      if (others.every(c => c.end <= edit.start || c.start >= editedEnd)) {
+        this.shift(suggestions, [{ start: edit.start, end: edit.end, added: edit.replacement.length }], edited);
+        this.shift(suggestions, others, after);
+        return;
       }
     }
-    if (from !== after) this.shiftFrom(this.inferChange(from, after).end, suggestions, from, after);
+    this.shift(suggestions, this.inferChanges(before, after), after);
   }
 
-  private shiftFrom(editEnd: number, suggestions: AnalysisSuggestion[], before: string, after: string): void {
-    const delta = after.length - before.length;
+  private shift(suggestions: AnalysisSuggestion[], changes: Change[], after: string): void {
     for (const s of suggestions) {
-      if (s.startOffset == null || s.endOffset == null || s.startOffset < editEnd) continue;
-      if (after.slice(s.startOffset + delta, s.endOffset + delta) !== normalizeTextForAnalysis(s.original)) continue;
-      s.startOffset += delta;
-      s.endOffset += delta;
+      const { startOffset: start, endOffset: end } = s;
+      if (start == null || end == null || changes.some(c => c.end > start && c.start < end)) continue;
+      const delta = changes.filter(c => c.end <= start).reduce((sum, c) => sum + c.added - (c.end - c.start), 0);
+      if (after.slice(start + delta, end + delta) !== normalizeTextForAnalysis(s.original)) continue;
+      s.startOffset = start + delta;
+      s.endOffset = end + delta;
     }
   }
 
-  /** The part of `before` that `after` does not share at its start or its end; the end is matched first. */
-  private inferChange(before: string, after: string): { start: number; end: number } {
+  /**
+   * The changes that turn `before` into `after`, in order. The shared end is matched before the shared start, so
+   * words typed ahead of the same words count as typed before them.
+   */
+  private inferChanges(before: string, after: string): Change[] {
     const max = Math.min(before.length, after.length);
     let tail = 0;
     while (tail < max && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
-    let head = 0;
-    while (head < max - tail && before[head] === after[head]) head++;
-    return { start: head, end: before.length - tail };
+    const differ = new DiffMatchPatch();
+    const diffs = differ.diff_main(before.slice(0, before.length - tail), after.slice(0, after.length - tail));
+    differ.diff_cleanupSemantic(diffs);
+
+    const changes: Change[] = [];
+    let at = 0;
+    let open: Change | null = null;
+    for (const [op, text] of diffs) {
+      if (op === 0) {
+        at += text.length;
+        open = null;
+        continue;
+      }
+      if (!open) changes.push(open = { start: at, end: at, added: 0 });
+      if (op > 0) open.added += text.length;
+      else open.end = at += text.length;
+    }
+    return changes;
   }
 
   private findAllOccurrences(text: string, needle: string): number[] {

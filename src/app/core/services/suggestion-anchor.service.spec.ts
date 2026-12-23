@@ -231,6 +231,18 @@ describe('SuggestionAnchorService', () => {
       }
     });
 
+    it('carries the edit and typing on both sides of it, for repeated words too', () => {
+      const list = [at('cat', 0), at('cat', 8), at('dog', 12)];
+      service.carryAcrossEdit(list, 'cat dog cat dog', 'x cat cat dog cat dog z', { start: 4, end: 7, replacement: 'cat dog' });
+      expect(starts(list)).toEqual([2, 14, 18]);
+    });
+
+    it('moves a range between two typed places when no edit is given', () => {
+      const list = [at('cat', 0), at('dog', 4), at('cat', 8), at('dog', 12)];
+      service.carryAcrossEdit(list, 'cat dog cat dog', 'x cat dog cat dog z');
+      expect(starts(list)).toEqual([2, 6, 10, 14]);
+    });
+
     it('infers the whole change when the given edit did not land where it says', () => {
       const list = [at('one', 4), at('six', 12)];
       service.carryAcrossEdit(list, 'two one two six', 'three one two six', { start: 8, end: 11, replacement: 'three' });
