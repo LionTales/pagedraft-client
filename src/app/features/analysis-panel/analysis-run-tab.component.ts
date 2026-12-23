@@ -17,6 +17,7 @@ import { MarkdownTextComponent } from './markdown-text.component';
 import { TierToggleComponent } from '../../shared/tier-toggle/tier-toggle.component';
 import { KtivModeLockReason, KtivModeToggleComponent } from '../../shared/ktiv-mode-toggle/ktiv-mode-toggle.component';
 import { runString } from '../../core/i18n/run-strings';
+import { ownValue } from '../../core/utils/own-value';
 
 @Component({
   selector: 'app-analysis-run-tab',
@@ -150,8 +151,7 @@ export class AnalysisRunTabComponent implements OnChanges {
    * Reads from the shared ANALYSIS_TYPE_LABELS map so all surfaces stay in sync.
    */
   analysisTypeLabel(value: string): string {
-    const map = ANALYSIS_TYPE_LABELS[this.chromeLang];
-    return map[value] ?? value;
+    return ownValue(ANALYSIS_TYPE_LABELS[this.chromeLang], value) ?? value;
   }
 
   /**
@@ -304,7 +304,7 @@ export class AnalysisRunTabComponent implements OnChanges {
     };
 
     const map = lang === 'he' ? heLabels : enLabels;
-    return map[key] ?? category;
+    return ownValue(map, key) ?? category;
   }
 
   onLineEditAcceptClick(s: AnalysisSuggestion): void {

@@ -11,6 +11,7 @@ import { LiteraryResultComponent } from './literary-result.component';
 import { MarkdownTextComponent } from './markdown-text.component';
 import { resolveCardLang } from './card-lang';
 import { runString } from '../../core/i18n/run-strings';
+import { ownValue } from '../../core/utils/own-value';
 
 @Component({
   selector: 'app-analysis-history-tab',
@@ -121,8 +122,7 @@ export class AnalysisHistoryTabComponent implements OnChanges {
 
   /** Localized label for an analysis-type filter button (he default, en fallback). */
   analysisTypeLabel(value: string): string {
-    const map = ANALYSIS_TYPE_LABELS[this.chromeLang];
-    return map[value] ?? value;
+    return ownValue(ANALYSIS_TYPE_LABELS[this.chromeLang], value) ?? value;
   }
 
   ngOnChanges(changes: SimpleChanges): void {

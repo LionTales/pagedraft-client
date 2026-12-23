@@ -6,6 +6,7 @@ import { proofreadCategoryLabel } from '../../core/i18n/proofread-category';
 import { TextDirection, dominantDirection } from '../../core/i18n/text-direction';
 import { ANALYSIS_TYPE_LABELS } from '../../core/models/analysis';
 import { FeedbackSuggestionEvidenceDto } from '../../core/models/feedback';
+import { ownValue } from '../../core/utils/own-value';
 
 /**
  * The suggestion a vote is about, as the triage detail reads it: what it is, its edit class and rule, and its
@@ -91,7 +92,7 @@ export class SuggestionEvidenceComponent {
   }
 
   get typeLabel(): string {
-    return ANALYSIS_TYPE_LABELS[this.lang][this.suggestion.analysisType] ?? this.suggestion.analysisType;
+    return ownValue(ANALYSIS_TYPE_LABELS[this.lang], this.suggestion.analysisType) ?? this.suggestion.analysisType;
   }
 
   get outcomeLabel(): string {

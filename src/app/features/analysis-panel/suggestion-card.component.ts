@@ -9,6 +9,7 @@ import {
   FeedbackTargetContext,
 } from '../../core/models/feedback';
 import { FeedbackWidgetComponent } from '../../shared/feedback-widget/feedback-widget.component';
+import { ownValue } from '../../core/utils/own-value';
 
 /**
  * Localized labels for the consistency sub-categories (he/en). Hoisted to a module-level const so
@@ -683,9 +684,8 @@ export class SuggestionCardComponent implements OnChanges {
 
     if (this.proofread) return proofreadCategoryLabel(this.lang, key);
 
-    if (key in CONSISTENCY_SUB_LABELS[this.lang]) {
-      return CONSISTENCY_SUB_LABELS[this.lang][key];
-    }
+    const consistency = ownValue(CONSISTENCY_SUB_LABELS[this.lang], key);
+    if (consistency !== undefined) return consistency;
 
     const enLabels: Record<string, string> = {
       consistency: 'Consistency',
@@ -698,6 +698,6 @@ export class SuggestionCardComponent implements OnChanges {
       style: 'Style'
     };
 
-    return enLabels[key] ?? category;
+    return ownValue(enLabels, key) ?? category;
   }
 }

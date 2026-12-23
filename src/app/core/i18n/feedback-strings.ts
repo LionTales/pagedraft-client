@@ -32,6 +32,7 @@ import {
   FeedbackStatus,
   FeedbackVerdict,
 } from '../models/feedback';
+import { ownValue } from '../utils/own-value';
 
 /** Every string the two feedback surfaces can show. Closed on purpose. */
 export type FeedbackStringKey =
@@ -442,7 +443,7 @@ const OUTCOME_KEYS: Readonly<Record<string, FeedbackStringKey>> = {
 /** What became of a suggestion, in words. None stored means pending; an unknown token shows as sent. */
 export function suggestionOutcomeLabel(lang: ChatChromeLang, outcome: string | null | undefined): string {
   if (!outcome) return feedbackString(lang, 'outcomePending');
-  const key = OUTCOME_KEYS[outcome];
+  const key = ownValue(OUTCOME_KEYS, outcome);
   return key ? feedbackString(lang, key) : outcome;
 }
 
@@ -476,7 +477,7 @@ const STATUS_KEYS: Readonly<Record<FeedbackStatus, FeedbackStringKey>> = {
 
 /** A status, in words. Same unknown-token fallback as {@link feedbackVerdictLabel}. */
 export function feedbackStatusLabel(lang: ChatChromeLang, status: string | null | undefined): string {
-  const key = status ? STATUS_KEYS[status as FeedbackStatus] : undefined;
+  const key = ownValue<FeedbackStringKey>(STATUS_KEYS, status);
   return key ? feedbackString(lang, key) : (status ?? '');
 }
 

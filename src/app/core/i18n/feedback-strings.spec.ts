@@ -113,6 +113,13 @@ describe('feedback-strings (Show C2)', () => {
       expect(suggestionOutcomeLabel('en', null)).toBe('Pending');
       expect(suggestionOutcomeLabel('en', 'Escalated')).toBe('Escalated');
     });
+
+    it('shows a token that names an inherited object member as sent', () => {
+      for (const token of ['constructor', 'toString']) {
+        expect(suggestionOutcomeLabel('he', token)).toBe(token);
+        expect(feedbackStatusLabel('he', token)).toBe(token);
+      }
+    });
   });
 
   describe('the note counter', () => {
