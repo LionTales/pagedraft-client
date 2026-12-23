@@ -329,7 +329,47 @@ for (const type of ['Proofread', 'LineEdit']) {
       expect(ids()).toEqual(['beta', 'gamma-2', 'omega']);
     }));
 
+    it('keeps an open card on its own occurrence when typing and a dismissal land before the correction', fakeAsync(() => {
+      documentText = 'cat dog end';
+      rows = [['first', 'cat', 0], ['mid', 'dog', 4, 'cat dog'], ['last', 'end', 8]];
+      open();
+      press('accept', 'mid');
+      show('x cat dog end');
+      press('dismiss', 'last');
+      corrections[0].applied!('x cat cat dog end');
+      show('x cat cat dog end');
+      expect(cards().map(c => [c.suggestion.id, c.suggestion.startOffset])).toEqual([['first', 2]]);
+      fixture.destroy();
+      tick();
+    }));
+
+    it('puts a skipped card back in its place when a history read replaced the cards meanwhile', fakeAsync(() => {
+      editor = 'fails-later';
+      open();
+      press('accept', 'beta');
+      const panel = fixture.componentInstance;
+      panel.selectSubTab('history');
+      panel.refreshHistory();
+      panel.selectSubTab('run');
+      tick();
+      fixture.detectChanges();
+      expect(ids()).toEqual(['alpha', 'beta', 'gamma-2', 'omega']);
+    }));
+
     if (type === 'Proofread') {
+      it('leaves a skipped card away when it was dismissed on the History tab meanwhile', fakeAsync(() => {
+        editor = 'fails-later';
+        open();
+        const panel = fixture.componentInstance;
+        const event = { suggestion: { ...cards()[1].suggestion }, result: panel.latestResult! };
+        panel.onProofreadHistoryAccept(event);
+        panel.onProofreadHistoryDismiss(event);
+        tick();
+        fixture.detectChanges();
+        expect(ids()).toEqual(['alpha', 'gamma-2', 'omega']);
+        expect(writes).toEqual(['beta:Dismissed']);
+      }));
+
       it('accepts from the History tab only when the editor applied it, and keeps the other cards', fakeAsync(() => {
         open();
         const panel = fixture.componentInstance;

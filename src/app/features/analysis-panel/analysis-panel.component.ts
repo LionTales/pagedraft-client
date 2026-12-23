@@ -1347,8 +1347,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /**
    * Take an accepted card off its list and hand it to the editor. It counts as accepted only when the editor says
    * that the document holds the correction, also if the panel has moved on by then. A correction the editor
-   * skipped puts the card back, to be judged against the text like any other. `s` can be the History tab's copy of
-   * the card.
+   * skipped puts the card back, to be judged against the text like any other, unless it was dismissed meanwhile.
+   * `s` can be the History tab's copy of the card, and a history read can replace the cards while the editor works.
    */
   private acceptCard(
     s: AnalysisSuggestion,
@@ -1359,9 +1359,9 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   ): void {
     const { bookId, chapterId } = this;
     const shown = this[list];
-    const card = shown.includes(s)
-      ? s
-      : shown.find(x => s.id ? x.id === s.id : x.original === s.original && x.suggested === s.suggested);
+    const isSame = (a: AnalysisSuggestion) => (b: AnalysisSuggestion) =>
+      a.id ? a.id === b.id : a.original === b.original && a.suggested === b.suggested;
+    const card = shown.includes(s) ? s : shown.find(isSame(s));
     this[list] = shown.filter(x => x !== card);
     const release = s.id ? this.settle(s.id) : null;
     this.emitCorrection(s, result?.id ?? undefined, {
@@ -1373,11 +1373,11 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
         if (bookId && chapterId && result?.id && s.id) this.storeOutcome(s.id, 'Accepted', bookId, chapterId);
       },
       skipped: () => {
-        release?.();
-        if (card) {
+        const isOpenAgain = release?.() ?? true;
+        if (card && isOpenAgain) {
           const left = this[list];
-          const next = shown.slice(shown.indexOf(card) + 1).find(x => left.includes(x));
-          const place = next ? left.indexOf(next) : left.length;
+          const next = shown.slice(shown.indexOf(card) + 1).find(x => left.some(isSame(x)));
+          const place = next ? left.findIndex(isSame(next)) : left.length;
           this[list] = [...left.slice(0, place), card, ...left.slice(place)];
         }
         this.offsetsDirty = true;
@@ -1563,12 +1563,15 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
     this.allAnalyses?.forEach(r => { if (r !== this.latestResult) apply(r); });
   }
 
-  /** Keep a suggestion's card off the Run tab. The answer lets it back, unless a later attempt settled it again. */
-  private settle(suggestionId: string): () => void {
+  /**
+   * Keep a suggestion's card off the Run tab. The answer lets it back and returns true, unless a later attempt
+   * settled it again.
+   */
+  private settle(suggestionId: string): () => boolean {
     const attempt = {};
     this.settledSuggestions.set(suggestionId, attempt);
     return () => {
-      if (this.settledSuggestions.get(suggestionId) === attempt) this.settledSuggestions.delete(suggestionId);
+      return this.settledSuggestions.get(suggestionId) === attempt && this.settledSuggestions.delete(suggestionId);
     };
   }
 
@@ -1664,7 +1667,8 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
   /**
    * The open suggestions of the result on screen. If the text moved since the last pass, they are first
    * relocated in place, and those whose text is gone are set aside. An empty text normally means that no document
-   * is loaded, so it moves nothing unless `textIsKnown`.
+   * is loaded, so it moves nothing unless `textIsKnown`. Nothing moves while a correction is awaited either: its
+   * edit is given on the text of the last pass.
    */
   private reanchorShownSuggestions(textIsKnown = !!this.documentText): AnalysisSuggestion[] {
     const type = this.latestResult?.analysisType || this.latestResult?.type;
@@ -1684,7 +1688,7 @@ export class AnalysisPanelComponent implements OnChanges, OnInit, OnDestroy {
       return [];
     }
 
-    if (this.offsetsDirty && textIsKnown) {
+    if (this.offsetsDirty && textIsKnown && !this.correctionAwaitingText) {
       const relocated = this.suggestionAnchorService.relocateAll(source, this.documentText);
       const newStale = new Set<string>();
       for (let i = 0; i < source.length; i++) {
