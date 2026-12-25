@@ -153,37 +153,37 @@ export type RunStringKey =
 /**
  * Hebrew run strings. DRAFT he - needs native review.
  *
- * Every parameterized sentence uses the uniform `{type}: <state>` shape rather than inflecting the
- * analysis-type noun, because `{type}` is substituted from `ANALYSIS_TYPE_LABELS` and its gender and
- * definiteness vary ('הגהה' / 'עריכת שורה' / 'ניתוח'). A colon keeps every one of them grammatical.
+ * No word of a parameterized sentence may agree with `{type}` or need it to be a noun: it is substituted from
+ * `ANALYSIS_TYPE_LABELS`, whose gender and part of speech vary ('הגהה' / 'ניתוח' / 'לשוני'). A colon alone does
+ * not do it ('הגהה: בוטל' disagrees), so the predicate names its own subject, `ההרצה`, or has none.
  */
 export const RUN_STRINGS_HE: Record<RunStringKey, string> = {
   analysis:              'ניתוח',
   scopeChapter:          'הפרק',
   scopeScene:            'הסצנה',
 
-  runStarting:           'מריץ {type}...',
-  runStartingStreaming:  'מריץ {type} (הזרמה)...',
+  runStarting:           '{type}: ההרצה מתחילה...',
+  runStartingStreaming:  '{type}: ההרצה מתחילה (הזרמה)...',
   runChunked:            '{type}: כ-{parts} חלקים (כ-{words} מילים בכל חלק)',
   runChunkedStreaming:   '{type} בהזרמה: כ-{parts} חלקים (כ-{words} מילים בכל חלק)',
   jobStarted:            '{type}: המשימה החלה, עוקב אחר ההתקדמות...',
 
-  progressCompleted:     '{type}: {completed} מתוך {total} הושלמו',
+  progressCompleted:     '{type}, חלקים שהושלמו: {completed} מתוך {total}',
   progressAnalyzing:     '{type}: מנתח...',
   progressPreparing:     '{type}: מכין חלקים...',
-  progressRunning:       '{type}: רץ...',
+  progressRunning:       '{type}: בריצה...',
 
-  runSucceeded:          '{type}: הסתיים.',
-  runFailed:             '{type}: נכשל. ראו את פרטי השגיאה.',
-  runCanceled:           '{type}: בוטל.',
+  runSucceeded:          '{type}: ההרצה הסתיימה.',
+  runFailed:             '{type}: ההרצה נכשלה. ראו את פרטי השגיאה.',
+  runCanceled:           '{type}: ההרצה בוטלה.',
   // DRAFT he - needs native review.
-  runSuperseded:         '{type}: ההרצה הופסקה מפני שהתחלתם ניתוח חדש. תוצאה שנשמרה בשרת תופיע בהיסטוריה.',
+  runSuperseded:         '{type}: ההרצה הופסקה מפני שהתחלתם ניתוח חדש. אם השרת הספיק לשמור תוצאה, היא תופיע בהיסטוריה.',
   analysisFailed:        'הניתוח נכשל.',
   loadFinalResultFailed: 'לא ניתן לטעון את התוצאה הסופית. טוען מחדש את ההיסטוריה.',
   runStartTimedOut:      '{type}: ההרצה לא התחילה. השרת לא הגיב בזמן. סגרו את החלון ונסו שוב.',
 
-  reanalysisConfirmOne:  'הרצת ניתוח חדש תסיים את הסשן הנוכחי עבור {scope}. הצעה אחת ממתינה תימחק. להמשיך?',
-  reanalysisConfirmMany: 'הרצת ניתוח חדש תסיים את הסשן הנוכחי עבור {scope}. {count} הצעות ממתינות תימחקנה. להמשיך?',
+  reanalysisConfirmOne:  'ניתוח חדש יחליף את הניתוח הנוכחי של {scope}. הצעה אחת שממתינה תוחלף. להמשיך?',
+  reanalysisConfirmMany: 'ניתוח חדש יחליף את הניתוח הנוכחי של {scope}. {count} הצעות שממתינות יוחלפו. להמשיך?',
 
   durationSeconds:       '{seconds} שניות',
   durationSecond:        'שנייה',
@@ -211,7 +211,7 @@ export const RUN_STRINGS_HE: Record<RunStringKey, string> = {
   ktivModeRerunNote:      'כדי להחיל את מצב הכתיב הנוכחי, יש להריץ שוב הגהה.',
   ktivInfoAria:           'מידע על מצב הכתיב',
   ktivSaveFailed:         'שמירת מצב הכתיב נכשלה. נסו שוב.',
-  ktivLockedWholeBookRun: 'אי אפשר לשנות את מצב הכתיב בזמן שהגהת ספר שלם רצה.',
+  ktivLockedWholeBookRun: 'אי אפשר לשנות את מצב הכתיב בזמן הגהה של ספר שלם.',
   ktivLoadFailed:         'טעינת מצב הכתיב נכשלה.',
   ktivLoadRetry:          'נסו שוב',
   categoryKtiv:           'כתיב מלא',

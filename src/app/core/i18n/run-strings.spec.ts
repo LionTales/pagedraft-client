@@ -40,7 +40,18 @@ describe('run-strings (c02)', () => {
       expect(runString('en', 'progressCompleted', { type: 'Proofread', completed: 3, total: 10 }))
         .toBe('Proofread: 3 of 10 completed');
       expect(runString('he', 'progressCompleted', { type: 'הגהה', completed: 3, total: 10 }))
-        .toBe('הגהה: 3 מתוך 10 הושלמו');
+        .toBe('הגהה, חלקים שהושלמו: 3 מתוך 10');
+    });
+
+    it('says how a run stands with ההרצה as the subject, so no word agrees with the type', () => {
+      // The type is feminine ('הגהה'), masculine ('ניתוח') or an adjective ('לשוני'): a bare 'בוטל' fits only one.
+      const says = (key: 'runStarting' | 'runSucceeded' | 'runFailed' | 'runCanceled' | 'progressRunning') =>
+        runString('he', key, { type: 'הגהה' });
+      expect(says('runStarting')).toBe('הגהה: ההרצה מתחילה...');
+      expect(says('progressRunning')).toBe('הגהה: בריצה...');
+      expect(says('runSucceeded')).toBe('הגהה: ההרצה הסתיימה.');
+      expect(says('runFailed')).toBe('הגהה: ההרצה נכשלה. ראו את פרטי השגיאה.');
+      expect(says('runCanceled')).toBe('הגהה: ההרצה בוטלה.');
     });
 
     it('leaves an UNKNOWN placeholder verbatim rather than blanking it', () => {

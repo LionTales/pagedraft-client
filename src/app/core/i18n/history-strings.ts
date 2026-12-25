@@ -107,7 +107,7 @@ export const HISTORY_STRINGS_HE: Record<HistoryStringKey, string> = {
 
   historyOpenItem:     'פתיחת השיחה',
   historyCurrent:      'פתוחה עכשיו',
-  historyMessages:     '{0} הודעות',
+  historyMessages:     'הודעות: {0}',
   historyBookBadge:    'שיחה על ספר',
 
   historyFilterAll:    'כל השיחות',
@@ -125,12 +125,12 @@ export const HISTORY_STRINGS_HE: Record<HistoryStringKey, string> = {
   historyRenameError:  'לא הצלחתי לשנות את השם. נסו שוב בעוד רגע.',
 
   historyDelete:       'מחיקה',
-  historyDeleteConfirm: 'למחוק את השיחה הזו לצמיתות?',
+  historyDeleteConfirm: 'למחוק את השיחה הזו לצמיתות? אי אפשר לשחזר אותה אחר כך.',
   historyDeleteYes:    'כן, למחוק',
   historyDeleteCancel: 'ביטול',
   historyDeleteError:  'לא הצלחתי למחוק את השיחה. נסו שוב בעוד רגע.',
 
-  historyNearCap:      'הצטברו כאן הרבה שיחות. שום דבר לא נמחק מעצמו, אבל אולי תרצו לסדר.',
+  historyNearCap:      'הצטברו כאן הרבה שיחות. שום שיחה לא תימחק מעצמה, אבל אולי תרצו לעשות סדר.',
 
   historyResuming:     'פותח את השיחה...',
   historyResumeError:  'לא הצלחתי לפתוח את השיחה. השיחה שעל המסך נשארה כמו שהיא.',
@@ -149,7 +149,7 @@ export const HISTORY_STRINGS_EN: Record<HistoryStringKey, string> = {
 
   historyOpenItem:     'Open this conversation',
   historyCurrent:      'Open now',
-  historyMessages:     '{0} messages',
+  historyMessages:     'Messages: {0}',
   historyBookBadge:    'A book conversation',
 
   historyFilterAll:    'All conversations',

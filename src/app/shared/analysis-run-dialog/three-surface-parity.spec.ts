@@ -95,7 +95,7 @@ function readoutPercentsIn(root: HTMLElement): SurfaceTriple {
 
 /**
  * The completed/total chunk COUNTS each surface shows, normalized to `completed/total`. The dialog
- * renders a localized sentence ("הגהה: 3 מתוך 10 הושלמו") and the compact surfaces a bare "3/10", so
+ * renders a localized sentence ("הגהה, חלקים שהושלמו: 3 מתוך 10") and the compact surfaces a bare "3/10", so
  * this compares the two integers, not the strings. Module-scope so the per-KIND fence below uses the
  * SAME extractor.
  */
@@ -377,7 +377,7 @@ describe('a SYNC run is on none of the three surfaces (c02)', () => {
     host.jobId = null;
     host.open = true;
     fixture.detectChanges();
-    host.events$.next({ kind: 'status', message: 'מריץ הגהה...' });
+    host.events$.next({ kind: 'status', message: 'הגהה: ההרצה מתחילה...' });
     fixture.detectChanges();
 
     TestBed.inject(AppOverlayService).openTab('activity');

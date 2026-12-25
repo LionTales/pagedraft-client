@@ -1967,7 +1967,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
       startRun();
       // The sync route's ONLY pre-result event: one client-composed status, then silence until the
       // blocking /analyze call returns. This is the whole window the user has to escape in.
-      emit({ kind: 'status', message: 'מריץ הגהה...' });
+      emit({ kind: 'status', message: 'הגהה: ההרצה מתחילה...' });
       expect(component.state).withContext('a sync run really does sit in state (a)').toBe('starting');
       expect(el('.rd-backdrop')).withContext('and it really is blocking the app').not.toBeNull();
 
@@ -1989,7 +1989,7 @@ describe('AnalysisRunDialogComponent (Wave 1d)', () => {
     it('plays NO fly-to-bell flight, because there is no bell row to fly to', () => {
       wireEditorFlyToBell();
       startRun();
-      emit({ kind: 'status', message: 'מריץ הגהה...' });
+      emit({ kind: 'status', message: 'הגהה: ההרצה מתחילה...' });
 
       expect(ghosts()).withContext('precondition: nothing in flight yet').toBe(0);
       el('.rd-close')!.click();
