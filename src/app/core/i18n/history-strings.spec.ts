@@ -52,7 +52,7 @@ describe('history-strings (Show C1)', () => {
       // not get to decide which of an author's conversations stop mattering. Copy that read as a
       // warning about impending deletion would make the author tidy up under a threat that is not real.
       expect(HISTORY_STRINGS_EN['historyNearCap']).toMatch(/never (is )?deleted|nothing is ever deleted/i);
-      expect(HISTORY_STRINGS_HE['historyNearCap']).toMatch(/לא נמחק/);
+      expect(HISTORY_STRINGS_HE['historyNearCap']).toMatch(/לא תימחק מעצמה/);
     });
   });
 

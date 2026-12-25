@@ -188,7 +188,7 @@ export const CHAT_STRINGS_HE: Record<ChatStringKey, string> = {
   faultTitle:        'לא הצלחתי לענות מתוך המדריכים',
   faultGuidesUnavailable: 'לא הצלחתי להגיע למדריכים כרגע, ולכן לא אענה מהזיכרון שלי. נסו שוב בעוד רגע.',
   faultGuidesEmpty:  'המדריכים כאן, אבל לא הצלחתי לקרוא אף אחד מהם, ולכן אין לי ממה לענות.',
-  faultModelUnavailable: 'המדריכים לפניי, אבל המנוע שכותב את התשובות שלי לא הגיב. לא אנחש במקומו.',
+  faultModelUnavailable: 'המדריכים לפניי, אבל המודל שכותב את התשובות שלי לא הגיב. לא אנחש במקומו.',
   faultEmptyAnswer:  'המדריכים לפניי, אבל התשובה חזרה ריקה. לא אמלא אותה בעצמי.',
   faultNetwork:      'לא הצלחתי להגיע לשרת. בדקו את החיבור ונסו שוב.',
   faultUnknown:      'לא הצלחתי לבסס תשובה על המדריכים כרגע.',
@@ -203,7 +203,7 @@ export const CHAT_STRINGS_HE: Record<ChatStringKey, string> = {
   bookContextChapterAria:     'הפרק שהעוזר רואה כעת',
   bookContextChapterUnnamed:  'פרק {0}',
 
-  clarifyLabel:        'על איזה פרק שאלתם?',
+  clarifyLabel:        'לאיזה פרק התכוונתם?',
   askedAboutChapter:   'על {0}',
 
   bookMarkerNow:       'מכאן והלאה אני מסתכל על {0}.',
@@ -222,7 +222,7 @@ export const CHAT_STRINGS_HE: Record<ChatStringKey, string> = {
   artifactStatusReview:   'מצב העריכה ההתפתחותית',
   artifactStatusBaseline: 'מצב סגנון הכתיבה',
 
-  bookThinNote:        'חלק ממה שאני קורא על הספר לא היה זמין הפעם, ולכן התשובה הזו דקה מהרגיל.',
+  bookThinNote:        'חלק ממה שאני קורא על הספר לא היה זמין הפעם, ולכן התשובה הזו חלקית יותר מהרגיל.',
 
   faultBookUnavailable: 'לא הצלחתי לראות את הספר שלכם כרגע, ולכן לא אענה עליו מתוך ניחוש. נסו שוב בעוד רגע.',
   faultBookRegister:    'לא הצלחתי לקרוא את מרשם הדמויות של הספר, ולכן לא אענה על הדמויות מהזיכרון שלי.',
@@ -233,7 +233,7 @@ export const CHAT_STRINGS_HE: Record<ChatStringKey, string> = {
   faultBookHistory:     'לא הצלחתי לקרוא מה הורץ על הספר, ולכן לא אומר לכם מה כבר עשיתם.',
 
   emptyBookTitle:      'עוד לא בניתם תקצירים לספר הזה',
-  emptyBookBody:       'אני יכול לראות את הספר שלכם ברגע שהתקצירים ייבנו. עד אז אענה על המערכת עצמה מתוך המדריכים.',
+  emptyBookBody:       'אוכל לראות את הספר שלכם ברגע שהתקצירים ייבנו. עד אז אענה על המערכת עצמה מתוך המדריכים.',
   emptyBookBuild:      'בנו את תקצירי הספר',
   emptyBookExamplesTitle: 'אחר כך אפשר לשאול אותי דברים כאלה',
   bookExample1:        'מה קורה בפרק 3?',

@@ -37,7 +37,7 @@ describe('proofread-strings (f2)', () => {
       expect(proofreadCountString('he', 'doneSummary', 0, { count: 0 })).toBe('0 פרקים הוגהו');
       for (const k of ['consentBody', 'consentSkipped', 'doneSummary', 'canceled', 'staleNote'] as const) {
         expect(proofreadCountString('en', k, 1, { chapters: 1, skipped: 1, count: 1, done: 1 }))
-          .withContext(k).not.toMatch(/1 chapters/);
+          .withContext(k).not.toMatch(/\b1 chapters\b/);
       }
     });
 
@@ -69,6 +69,23 @@ describe('proofread-strings (f2)', () => {
       for (const lang of ['he', 'en'] as const) {
         expect(proofreadCountString(lang, 'unreliableNote', 2, { count: 2 }))
           .not.toBe(proofreadCountString(lang, 'staleNote', 2, { count: 2 }));
+      }
+    });
+
+    it('counts the chapters done without a verb that has to agree with them, so 1 of 12 reads right too', () => {
+      expect(proofreadCountString('he', 'coverage', 12, { done: 1, total: 12 })).toBe('פרקים שהוגהו: 1 מתוך 12');
+      expect(proofreadCountString('he', 'coverage', 1, { done: 1, total: 1 })).toBe('פרקים שהוגהו: 1 מתוך 1');
+      expect(proofreadString('he', 'partial', { done: 1, total: 12 }))
+        .toBe('ההגהה הסתיימה חלקית. פרקים שהוגהו: 1 מתוך 12.');
+    });
+
+    it('words every Hebrew button as a verbal noun, never as an imperative to one gender', () => {
+      const buttons = [
+        'startButton', 'runAgainButton', 'consentConfirm', 'cancelButton', 'downloadLink',
+        'retryFailedButton', 'retryFailedButtonOne',
+      ] as const;
+      for (const key of buttons) {
+        expect(PROOFREAD_STRINGS_HE[key]).withContext(key).toMatch(/^(הגהת|הגהה|התחלת|עצירת|הורדת) /);
       }
     });
 
