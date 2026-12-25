@@ -182,8 +182,8 @@ export const RUN_STRINGS_HE: Record<RunStringKey, string> = {
   loadFinalResultFailed: 'לא ניתן לטעון את התוצאה הסופית. טוען מחדש את ההיסטוריה.',
   runStartTimedOut:      '{type}: ההרצה לא התחילה. השרת לא הגיב בזמן. סגרו את החלון ונסו שוב.',
 
-  reanalysisConfirmOne:  'ניתוח חדש יחליף את הניתוח הנוכחי של {scope}. הצעה אחת שממתינה תימחק. להמשיך?',
-  reanalysisConfirmMany: 'ניתוח חדש יחליף את הניתוח הנוכחי של {scope}. {count} הצעות שממתינות יימחקו. להמשיך?',
+  reanalysisConfirmOne:  'ניתוח חדש יחליף את הניתוח הנוכחי של {scope}. הצעה אחת שממתינה תוחלף. להמשיך?',
+  reanalysisConfirmMany: 'ניתוח חדש יחליף את הניתוח הנוכחי של {scope}. {count} הצעות שממתינות יוחלפו. להמשיך?',
 
   durationSeconds:       '{seconds} שניות',
   durationSecond:        'שנייה',
